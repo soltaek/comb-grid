@@ -20,6 +20,10 @@ export interface ChooserTarget<R = AnyRow> {
   freeze?: { count: number; offset: number; default?: number }
   /** 머리글 줄 수: 지금 값·최대 (칸에 묶음이 있을 때만 줌). 바깥 묶음 줄부터 숨김 */
   headerRows?: { value: number; max: number }
+  /** 내용에 맞는 너비 px (지금 안 보이는 컬럼이면 null). 없으면 너비를 바꿀 수 없는 표 */
+  fit?(key: string): number | null
+  /** 긴 글자를 자르는 중인지 (줄 수 "기본"이 뜻하는 것) */
+  clip?(): boolean
   /** 미리 보기: 바꿀 때마다 뒤의 표를 바로 바꿈. cancelPreview = 원래대로 */
   preview?(columns: ColumnSetting[] | null, extra: { freeze?: number; headerRows?: number }): void
   cancelPreview?(): void
@@ -32,8 +36,15 @@ interface Item {
   group?: string | string[]
   visible: boolean
   locked: boolean
-  /** 사용자가 바꾼 너비 (기본과 같으면 없음) */
+  /** 사용자가 정한 너비 (없으면 기본) */
   width?: number
+  /** 개발자가 정한 너비 (없으면 자동), 가장 좁은 너비, 바꿀 수 있는지 */
+  baseWidth?: number | string
+  minWidth: number
+  resizable: boolean
+  /** 사용자가 정한 줄 수 (없으면 기본), 줄 수를 고를 수 있는 컬럼인지 */
+  lines?: number
+  hasLines: boolean
   /** 설정한 뒤에 새로 생긴 칸 */
   isNew?: boolean
 }
@@ -62,9 +73,17 @@ const toItems = <R>(list: ResolvedColumn<R>[]): Item[] =>
     group: resolved.column.group,
     visible: resolved.visible,
     locked: resolved.column.hideable === false,
-    width: typeof resolved.width === 'number' && resolved.width !== resolved.column.width ? resolved.width : undefined,
+    width: resolved.ownWidth,
+    baseWidth: resolved.column.width,
+    minWidth: resolved.column.minWidth ?? 40,
+    resizable: resolved.column.resizable !== false,
+    lines: resolved.lines,
+    hasLines: !resolved.column.noClip && resolved.column.type !== 'button' && resolved.column.editor !== 'checkbox',
     isNew: resolved.isNew,
   }))
+
+/** 직접 넣을 수 있는 가장 넓은 너비 px */
+const WIDTH_LIMIT = 2000
 
 /** 칸 탭 내용: 설명 + 목록. 적용·기본으로는 창이 부른다 */
 export interface ColumnPanel {
@@ -81,7 +100,8 @@ export interface ColumnPanel {
  * 컬럼 고르기 목록 (③ 사용자 설정을 바꾸는 곳)
  * - 묶음(group)별로 나눠 보이고, 묶음 줄 체크로 묶음 전체 켜고 끄기(일부면 반 체크)·켜진 수·접기
  * - 줄을 끌어 순서(마우스는 줄 어디든, 손가락은 ⋮⋮ 손잡이). 묶음 칸은 묶음 안에서만, 묶음 줄을 끌면 묶음째
- * - ▲▼·너비는 마우스를 올리거나 포커스가 있을 때만 (휴대폰은 늘)
+ * - 줄마다 너비 칸(비우면 기본)·[맞춤]·줄 수
+ * - ▲▼는 마우스를 올리거나 포커스가 있을 때만 (휴대폰은 늘)
  * - 칸이 15개 넘으면 찾기 칸 (찾는 중에는 끌기 없음)
  * - 📌 여기까지 고정, 묶음 머리글 줄 보이기·숨기기
  * - 바꾸면 뒤의 표가 바로 따라 바뀌고(미리 보기), 취소하면 원래대로. "적용"을 눌러야 저장된다
@@ -107,7 +127,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
   })
   const _headerChoice = buildElement('div', { className: 'cg-chooser-options' })
 
-  const _settings = (): ColumnSetting[] | null => (_isDefault ? null : _items.map((it) => ({ key: it.key, visible: it.visible || it.locked, ...(it.width ? { width: it.width } : {}) })))
+  const _settings = (): ColumnSetting[] | null => (_isDefault ? null : _items.map((it) => ({ key: it.key, visible: it.visible || it.locked, ...(it.width ? { width: it.width } : {}), ...(it.lines !== undefined ? { lines: it.lines } : {}) })))
   const _extra = () => ({ ...(_freeze !== undefined ? { freeze: _freeze } : {}), ...(_headerRows !== undefined ? { headerRows: _headerRows } : {}) })
   /** 바꿀 때마다: 다시 그리고 뒤의 표에 미리 보기 */
   const _changed = (focusKey?: string) => {
@@ -119,6 +139,56 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     _items = next
     _isDefault = false
     _changed(focusKey)
+  }
+
+  /** 너비·줄 수만 바꿈: 목록을 다시 그리지 않는다 (Tab으로 다음 칸에 갈 때 갈 곳이 사라지지 않게) */
+  const _patchItem = (key: string, patch: Partial<Item>) => {
+    _items = _items.map((x) => (x.key === key ? { ...x, ...patch } : x))
+    _isDefault = false
+    _isDirty = true
+    target.preview?.(_settings(), _extra())
+  }
+
+  /** 너비 칸·[맞춤]·줄 수 */
+  const _sizeTools = (item: Item): HTMLElement[] => {
+    const _tools: HTMLElement[] = []
+    if (target.fit && item.resizable) {
+      const _base = item.baseWidth === undefined ? _texts.chooserWidthAuto : typeof item.baseWidth === 'number' ? String(item.baseWidth) : item.baseWidth
+      const _input = buildElement('input', {
+        type: 'text', inputmode: 'numeric', className: 'cg-chooser-width-input', placeholder: _texts.chooserWidthDefault.replace('{n}', _base),
+        'aria-label': `${item.title} ${_texts.chooserWidth} (px)`, title: `${_texts.chooserWidth} (px)`, 'data-key': `width:${item.key}`,
+      })
+      _input.value = item.width ? String(item.width) : ''
+      const _setWidth = (width: number | undefined) => {
+        _input.value = width === undefined ? '' : String(width)
+        _patchItem(item.key, { width })
+      }
+      _input.addEventListener('change', () => {
+        const _number = Math.round(Number(_input.value.replace(/px$/i, '').trim()))
+        _setWidth(_number > 0 ? Math.min(WIDTH_LIMIT, Math.max(item.minWidth, _number)) : undefined)
+      })
+      const _isShown = item.visible || item.locked
+      _tools.push(_input, buildElement('button', {
+        type: 'button', className: 'cg-chooser-fit', text: _texts.chooserFit, title: _texts.chooserFitHint, 'aria-label': `${item.title} ${_texts.chooserFitHint}`, 'data-key': `fit:${item.key}`, disabled: !_isShown,
+        onclick: () => {
+          const _width = target.fit!(item.key)
+          if (_width) _setWidth(_width)
+        },
+      }))
+    }
+    if (item.hasLines) {
+      const _isClip = target.clip?.() ?? false
+      const _count = (n: number) => _texts.linesCount.replace('{n}', String(n))
+      const _select = buildElement('select', { className: 'cg-chooser-lines', 'aria-label': `${item.title} ${_texts.chooserLines}`, title: _texts.chooserLines, 'data-key': `lines:${item.key}` }, [
+        buildElement('option', { value: '', text: _texts.valueDefault.replace('{v}', _isClip ? _count(1) : _texts.linesAll) }),
+        ...[1, 2, 3].map((n) => buildElement('option', { value: String(n), text: _count(n) })),
+        buildElement('option', { value: '0', text: _texts.linesAll }),
+      ])
+      _select.value = item.lines === undefined ? '' : String(item.lines)
+      _select.addEventListener('change', () => _patchItem(item.key, { lines: _select.value === '' ? undefined : Number(_select.value) }))
+      _tools.push(_select)
+    }
+    return _tools.length ? [buildElement('span', { className: 'cg-chooser-size' }, _tools)] : []
   }
 
   /** 보이는 칸 중 몇 번째인지 (고정 계산용, 숨긴 칸은 -1) */
@@ -167,15 +237,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
         ...(item.locked ? [buildElement('span', { className: 'cg-chooser-lock', text: ` (${_texts.chooserLocked})` })] : []),
       ]),
     ]
-    if (item.width) {
-      _parts.push(buildElement('span', { className: 'cg-chooser-width' }, [
-        `${_texts.chooserWidth} ${item.width}px`,
-        buildElement('button', {
-          type: 'button', className: 'cg-chooser-width-reset', title: _texts.chooserWidthReset, 'aria-label': `${item.title} ${_texts.chooserWidthReset}`, text: '↺', 'data-key': `width:${item.key}`,
-          onclick: () => _setItems(_items.map((x, j) => (j === i ? { ...x, width: undefined } : x))),
-        }),
-      ]))
-    }
+    _parts.push(..._sizeTools(item))
     if (_freeze !== undefined && _shown) {
       _parts.push(buildElement('button', {
         type: 'button', className: 'cg-chooser-pin', 'aria-pressed': String(_isLastFrozen), 'data-key': `pin:${item.key}`,
@@ -344,6 +406,9 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     element: buildElement('div', { className: 'cg-chooser-panel' }, [
       buildElement('p', { className: 'cg-chooser-help', text: _texts.chooserHelp }),
       _headerChoice,
+      ...(target.fit ? [buildElement('div', { className: 'cg-chooser-options' }, [
+        buildElement('button', { type: 'button', className: 'cg-chooser-width-reset', 'data-key': 'width-reset-all', text: _texts.chooserWidthResetAll, onclick: () => _setItems(_items.map((x) => ({ ...x, width: undefined }))) }),
+      ])] : []),
       ...(_search ? [_search] : []),
       _list,
     ]),

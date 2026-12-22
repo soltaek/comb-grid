@@ -10,7 +10,8 @@ import { buildExportTable, exportLayoutOf, toCsv, type ExportLayout, type Export
 import { toXlsx } from './core/xlsx.js'
 import { groupPath, groupRuns, moveItem, moveRun } from './core/columnOrder.js'
 import { buildTreeIndex, descendantKeys, flattenTree, withAncestors, type TreeIndex } from './core/tree.js'
-import { appearanceVars, FONT_SIZES, normalizeAppearance, saveAppearance, subscribeAppearance, THEMES, type Appearance } from './core/appearance.js'
+import { appearanceVars, FONT_SIZES, normalizeAppearance, PRESET_LIMIT, saveAppearance, subscribeAppearance, THEMES, type Appearance, type AppearancePreset, type SharedAppearance, type TableAppearance } from './core/appearance.js'
+import { layerAppearance, patchTableAppearance, presetName, presetsOf, sharedFrom, tableFromValues } from './core/layers.js'
 import { activeFilters, filterKindOf, filterOptionsOf, filterRows, isFilterActive, type ColumnFilter, type FilterKind, type GridFilters } from './core/filter.js'
 import type {
   ActivateEvent, CellAddress, CellChange, CellError, AnyRow, CopyEvent, ColumnSetting, CombGridColumn, CombGridEvents, CombGridOptions, CombGridTexts, GridSettings, PasteResult, ResolvedColumn,
@@ -33,6 +34,28 @@ const TEMP_KEY = Symbol('comb-grid.tempKey')
 const isEmptyKey = (raw: unknown) => raw === null || raw === undefined || raw === ''
 
 const cellId = (rowKey: string, colKey: string) => `${rowKey}\u0000${colKey}`
+
+/** 표 설정에 보기 설정만 바꿔 넣기 (남은 것이 없으면 null) */
+function withAppearance(settings: GridSettings | null, appearance: TableAppearance | undefined): GridSettings | null {
+  const { appearance: _old, ...rest } = settings ?? { v: 1 as const }
+  const _next: GridSettings = { ...rest, v: 1, ...(appearance ? { appearance } : {}) }
+  return Object.keys(_next).length > 1 ? _next : null
+}
+
+/** 겹치지 않는 세팅 id: p1, p2 … */
+function newPresetId(presets: AppearancePreset[]): string {
+  for (let i = presets.length + 1; ; i++) if (!presets.some((p) => p.id === `p${i}`)) return `p${i}`
+}
+
+/** 화면에 쓸 컬럼 → 저장할 모양 (사용자가 정한 너비·줄 수만) */
+function settingOf<R>(resolved: ResolvedColumn<R>): ColumnSetting {
+  return {
+    key: resolved.column.key,
+    visible: resolved.visible,
+    ...(resolved.ownWidth !== undefined ? { width: resolved.ownWidth } : {}),
+    ...(resolved.lines !== undefined ? { lines: resolved.lines } : {}),
+  }
+}
 
 let gridSeq = 0
 
@@ -129,7 +152,7 @@ export class CombGrid<R = AnyRow> {
       resizeEnd: (column, width, others) => this.handleResizeEnd(column, width, others),
       columnMove: (key, beforeKey, freeze) => this.moveColumn(key, beforeKey, freeze),
       groupMove: (firstKey, beforeKey, level) => this.moveGroup(firstKey, beforeKey, level),
-      columnTexts: (column) => (this.options.rows ?? []).map((row) => this.copyTextOf(row, column)),
+      columnTexts: (column, limit) => (this.options.rows ?? []).slice(0, limit).map((row) => this.copyTextOf(row, column)),
       select: (row, rowKey, event) => this.handleSelect(row, rowKey, event),
       rowAux: (rowKey) => this.handleRowAux(rowKey),
       selectAll: () => this.handleSelectAll(),
@@ -145,7 +168,9 @@ export class CombGrid<R = AnyRow> {
         else if (item === 'excel') void this.exportExcel()
         else if (item === 'csv') void this.exportCsv()
         else if (item === 'filter') this.toggleFilterRow()
+        else if (item === 'oneLine') this.setOneLine(!this.isOneLine())
       },
+      columnLines: (key, lines) => this.setColumnLines(key, lines),
       filterChange: (key, filter) => this.setFilter(key, filter),
       filterClear: () => this.clearFilters(),
       filterOptions: (key) => {
@@ -216,45 +241,106 @@ export class CombGrid<R = AnyRow> {
 
   // ------------------------------------------------------------------ 보기 설정
 
-  /** 보기 설정 (사용자: 그 사용자의 모든 그리드 공통, appearanceGroup이면 그 묶음) */
-  private sharedAppearance: Appearance = { v: 1 }
+  /** 사용자의 기본값과 세팅 목록 (그 사용자의 모든 그리드가 같이 씀, appearanceGroup이면 그 묶음) */
+  private sharedAppearance: SharedAppearance = { v: 1 }
   private unsubscribeAppearance: (() => void) | null = null
   private unsubscribeLocale: (() => void) | null = null
+  /** 겹친 결과 (셋 중 하나가 바뀔 때만 다시 만듦) */
+  private layered: { table: unknown; shared: unknown; developer: unknown; value: Appearance } | null = null
 
-  /** 지금 쓰는 보기 설정: "이 표만 다르게"면 이 표 설정, 아니면 공통 (우선순위: 이 표 > 묶음 > 공통 > 개발자 기본) */
+  /** 지금 쓰는 보기 설정: 항목마다 이 표에서 고른 값 → 사용자의 기본값 → 개발자가 정한 값 */
   private get appearance(): Appearance {
-    return this.settings?.appearance ?? this.sharedAppearance
+    const _table = this.settings?.appearance
+    const _developer = this.options.defaultAppearance
+    const _last = this.layered
+    if (_last && _last.table === _table && _last.shared === this.sharedAppearance && _last.developer === _developer) return _last.value
+    const _value = layerAppearance(_developer, this.sharedAppearance, _table)
+    this.layered = { table: _table, shared: this.sharedAppearance, developer: _developer, value: _value }
+    return _value
   }
 
   getAppearance(): Appearance {
     return this.appearance
   }
 
-  /** 이 표만 따로 보기 설정을 쓰는지 */
+  /**
+   * 이 표의 보기 설정 바꾸기 (바꿀 항목만). 값이 undefined인 항목은 "기본"(사용자의 기본값을 따름), null이면 모든 항목을 기본으로.
+   * 이 표 설정에만 저장한다. settingsId가 없는 표는 화면을 닫을 때까지만 남는다
+   */
+  setAppearance(patch: Partial<Appearance> | null): void {
+    this.setTableAppearance(patch === null ? undefined : patchTableAppearance(this.settings?.appearance, patch))
+  }
+
+  /** @deprecated 보기 설정은 이제 늘 표마다 따로다. 이 표에서 고른 값이 있는지 */
   isOwnAppearance(): boolean {
     return !!this.settings?.appearance
   }
 
-  /** "이 표만 다르게" 켜고 끄기: 켜면 지금 공통 값을 이 표 설정으로 복사, 끄면 지움 (공통을 따름) */
+  /** @deprecated 켜면 지금 모양을 이 표에 굳히고, 끄면 이 표에서 고른 값을 모두 지운다 (setAppearance(null)과 같음) */
   setOwnAppearance(on: boolean): void {
-    if (on === this.isOwnAppearance()) return
-    const { appearance: _old, ...rest } = this.settings ?? { v: 1 as const }
-    const _next: GridSettings = on ? { ...rest, v: 1, appearance: { ...this.sharedAppearance } } : { ...rest, v: 1 }
-    this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
+    if (on !== this.isOwnAppearance()) this.setTableAppearance(on ? tableFromValues(this.currentLook()) : undefined)
+  }
+
+  private setTableAppearance(appearance: TableAppearance | undefined): void {
+    this.saveSettings(withAppearance(this.settings, appearance))
     this.render()
   }
 
-  /**
-   * 보기 설정 바꾸기 (덮어쓸 것만, null = 모두 기본으로). 공통이면 같은 화면의 다른 그리드도 바로 바뀌고,
-   * "이 표만 다르게"면 이 표 설정에만 저장
-   */
-  setAppearance(patch: Partial<Appearance> | null): void {
-    // 보기 탭 기본으로(null)도 언어는 남김 (언어는 탭 맨 위 따로 고름)
-    const _next: Appearance = patch === null ? { v: 1, locale: this.sharedAppearance.locale } : { ...this.appearance, ...patch, v: 1 }
-    for (const key of Object.keys(_next) as (keyof Appearance)[]) if (_next[key] === undefined) delete _next[key]
-    if (this.isOwnAppearance()) this.saveSettings({ ...(this.settings ?? { v: 1 }), v: 1, appearance: normalizeAppearance(_next) })
-    else this.sharedAppearance = saveAppearance(this.options.appearanceGroup ?? '', _next)
+  // ------------------------------------------------------------------ 내 세팅 (이름을 붙여 저장한 보기 설정)
+
+  /** 저장한 세팅 목록. star = 기본값으로 쓰는 세팅의 id */
+  getPresets(): { presets: AppearancePreset[]; star?: string } {
+    return structuredClone(presetsOf(this.sharedAppearance, this.texts.presetMine))
+  }
+
+  private savePresets(presets: AppearancePreset[], star: string | undefined): void {
+    this.sharedAppearance = saveAppearance(this.options.appearanceGroup ?? '', sharedFrom(presets, star, this.sharedAppearance.locale))
     this.render()
+  }
+
+  /** 지금 이 표의 모양 (개발자가 정한 값을 따르는 항목은 뺌) */
+  private currentLook(): Appearance {
+    return layerAppearance(undefined, this.sharedAppearance, this.settings?.appearance)
+  }
+
+  /** 지금 이 표의 모양을 세팅으로 저장. id를 주면 그 세팅에 덮어쓴다. 저장한 세팅의 id를 돌려준다(목록이 꽉 찼으면 null) */
+  savePreset(name: string, id?: string): string | null {
+    const { presets: _presets, star: _star } = this.getPresets()
+    const _index = id === undefined ? -1 : _presets.findIndex((p) => p.id === id)
+    const _name = presetName(name, _presets, this.texts.presetDefaultName.replace('{n}', String(_presets.length + 1)), id)
+    if (_index >= 0) _presets[_index] = { ..._presets[_index], name: _name, values: this.currentLook() }
+    else {
+      if (_presets.length >= PRESET_LIMIT) return null
+      _presets.push({ id: newPresetId(_presets), name: _name, values: this.currentLook() })
+    }
+    this.savePresets(_presets, _star)
+    return _presets[_index >= 0 ? _index : _presets.length - 1].id
+  }
+
+  /** 세팅을 이 표에 적용 (값을 복사). 이 표에서 따로 고른 값은 모두 바뀐다 */
+  applyPreset(id: string): void {
+    const _preset = this.getPresets().presets.find((p) => p.id === id)
+    if (_preset) this.setTableAppearance(tableFromValues(_preset.values))
+  }
+
+  renamePreset(id: string, name: string): void {
+    const { presets: _presets, star: _star } = this.getPresets()
+    const _preset = _presets.find((p) => p.id === id)
+    if (!_preset) return
+    _preset.name = presetName(name, _presets, _preset.name, id)
+    this.savePresets(_presets, _star)
+  }
+
+  /** 세팅 지우기. 이미 적용한 표는 그대로. 기본값으로 쓰던 세팅이면 기본값은 개발자가 정한 값으로 돌아간다 */
+  removePreset(id: string): void {
+    const { presets: _presets, star: _star } = this.getPresets()
+    this.savePresets(_presets.filter((p) => p.id !== id), _star === id ? undefined : _star)
+  }
+
+  /** 기본값으로 쓸 세팅 고르기 (null = 쓰지 않음) */
+  setDefaultPreset(id: string | null): void {
+    const { presets: _presets } = this.getPresets()
+    this.savePresets(_presets, id ?? undefined)
   }
 
   // ------------------------------------------------------------------ 공개 API
@@ -496,24 +582,17 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
-  /** 설정 옮기기용 보기 설정 (언어는 뺌 — 받는 사람 언어를 바꾸지 않게) */
-  private sharedAppearanceForCopy(): Appearance {
-    const { locale: _locale, ...rest } = this.appearance
-    return rest
-  }
-
-  /** 붙여 넣은 설정 글을 보기 설정으로 (이상한 값은 normalizeAppearance가 버림). 성공하면 지금 값 */
-  private applyCopiedAppearance(text: string): Appearance | null {
+  /** 붙여 넣은 설정 글을 이 표에 적용 (이상한 값은 normalizeAppearance가 버림). 설정 글이 아니면 false */
+  private applyCopiedAppearance(text: string): boolean {
     let _raw: unknown
     try {
       _raw = JSON.parse(text)
     } catch {
-      return null
+      return false
     }
-    if (!_raw || typeof _raw !== 'object' || (_raw as { v?: unknown }).v !== 1) return null
-    const { locale: _locale, ...rest } = normalizeAppearance(_raw)
-    this.setAppearance({ ...rest, locale: this.sharedAppearance.locale })
-    return this.appearance
+    if (!_raw || typeof _raw !== 'object' || (_raw as { v?: unknown }).v !== 1) return false
+    this.setTableAppearance(tableFromValues(normalizeAppearance(_raw)))
+    return true
   }
 
   /** 합계 줄을 보이는지 (사용자가 표마다 끌 수 있음) */
@@ -702,7 +781,9 @@ export class CombGrid<R = AnyRow> {
     const { columns: _old, ...rest } = base ?? { v: 1 as const }
     const _next: GridSettings = { ...rest, v: 1 }
     if (columns) _next.columns = toColumnSettings(resolveColumns(this.options.columns, normalizeSettings({ v: 1, columns })))
-    if (extra.freeze !== undefined) _next.freeze = extra.freeze
+    // 기본으로 되돌리면서 고정 수도 기본이면 지운다 (개발자가 기본을 바꾸면 따라가게)
+    if (!columns && extra.freeze === (this.options.defaultFreeze ?? 0)) delete _next.freeze
+    else if (extra.freeze !== undefined) _next.freeze = extra.freeze
     if (extra.headerRows !== undefined) {
       delete _next.groupHeader
       if (extra.headerRows >= this.groupDepth() + 1) delete _next.headerRows
@@ -746,55 +827,64 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
-  /** 설정 창 "이 표" 묶음: 쪽 크기·쪽 모양·트리·합치기·합계 (없는 것은 빠짐, 다 없으면 undefined) */
-  private settingsTableTarget(): SettingsTarget<R>['table'] {
+  /** 설정 창에서 표에만 저장하는 항목: 쪽 크기·트리·합치기·합계 (이 표에 없는 것은 빠짐) */
+  private settingsTableTarget(): NonNullable<SettingsTarget<R>['table']> {
     const _paging = this.pagingOptions()
-    const _sizes = _paging && _paging.pageSizes.length ? _paging.pageSizes : undefined
-    const _tree = this.isTree() && !this.options.tree?.view
-    const _merge = this.hasMergeColumns()
-    const _summary = this.hasSummary()
-    if (!_paging && !_tree && !_merge && !_summary && this.options.appearanceSettings === false) return undefined
+    const _sizes = _paging && _paging.pageSizes.length > 1 ? _paging.pageSizes : undefined
+    const _hasTree = this.isTree() && !this.options.tree?.view
+    const _hasMerge = this.hasMergeColumns()
+    const _hasSummary = this.hasSummary()
     return {
       sizes: _sizes,
-      blockSize: _paging?.blockSize,
-      get: () => ({
-        ...(_sizes ? { pageSize: this.getPageSize(), pagingStyle: this.getPagingStyle() } : {}),
-        ...(_tree ? { tree: this.getTreeView() === 'tree' } : {}),
-        ...(_merge ? { merge: this.isMerged() } : {}),
-        ...(_summary ? { summary: this.isSummaryShown() } : {}),
-      }),
-      set: {
-        pageSize: (n) => this.setPageSize(n),
-        pagingStyle: (style) => this.setPagingStyle(style),
-        tree: (on) => this.setTreeView(on ? 'tree' : 'flat'),
-        merge: (on) => this.setMerge(on),
-        summary: (on) => this.setSummaryShown(on),
+      get: () => {
+        const _s = this.settings
+        const _size = _s?.pageSize && _sizes?.includes(_s.pageSize) ? _s.pageSize : undefined
+        return {
+          ...(_sizes ? { pageSize: { own: _size, base: _paging!.pageSize ?? _sizes[0] } } : {}),
+          ...(_hasTree ? { tree: { own: _s?.treeView === undefined ? undefined : _s.treeView === 'tree', base: (this.options.tree!.defaultView ?? 'tree') === 'tree' } } : {}),
+          ...(_hasMerge ? { merge: { own: _s?.merge, base: true } } : {}),
+          ...(_hasSummary ? { summary: { own: _s?.summary, base: true } } : {}),
+        }
       },
-      reset: () => this.resetTableSettings(),
-      changed: () => ['pageSize', 'pagingStyle', 'treeView', 'merge', 'summary'].some((key) => this.settings?.[key as keyof GridSettings] !== undefined),
+      set: (patch) => {
+        const _next: Partial<GridSettings> = {}
+        if ('pageSize' in patch) _next.pageSize = patch.pageSize
+        if ('tree' in patch) _next.treeView = patch.tree === undefined ? undefined : patch.tree ? 'tree' : 'flat'
+        if ('merge' in patch) _next.merge = patch.merge
+        if ('summary' in patch) _next.summary = patch.summary
+        this.changeSettings({ ...(this.settings ?? { v: 1 }), ..._next, v: 1 })
+      },
     }
   }
 
-  /** 이 표 설정(쪽 크기·쪽 모양·트리·합치기·합계)을 기본으로. 보이는 칸·순서·폭은 그대로 */
-  private resetTableSettings(): void {
+  /** 설정을 통째로 바꿔 저장하고, 쪽 크기·트리 보기가 달라졌으면 알린다. 값이 undefined인 항목은 지운다 */
+  private changeSettings(settings: GridSettings | null): void {
+    const _pageSize = this.getPageSize()
     const _tree = this.getTreeView()
-    const { pageSize: _size, pagingStyle: _style, treeView: _treeView, merge: _merge, summary: _summary, ...rest } = this.settings ?? { v: 1 as const }
-    this.saveSettings(Object.keys(rest).length > 1 ? { ...rest, v: 1 } : null)
+    const _next = Object.fromEntries(Object.entries(settings ?? {}).filter(([, value]) => value !== undefined)) as unknown as GridSettings
+    this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
     if (this.options.tree && this.getTreeView() !== _tree) {
       this.events.emit('treeViewChange', { view: this.getTreeView() })
       this.options.onTreeViewChange?.(this.getTreeView())
     }
-    this.currentPage = 1
-    this.emitPageChange()
+    if (this.getPageSize() !== _pageSize) {
+      this.currentPage = 1
+      this.emitPageChange()
+    }
     this.render()
   }
 
-  /** 설정 창 취소: 연 때의 이 표 설정·보기 설정으로 (바뀐 것만 저장) */
-  private revertSettings(snapshot: { settings: GridSettings | null; shared: Appearance; page: number; tree: TreeView; version: number }): void {
+  /** 이 표의 설정을 모두 처음으로. 취소선·필터·정렬은 설정이 아니라 자료를 보던 상태라 남긴다 */
+  private resetAllSettings(): void {
+    const { marks, filters, sort } = this.settings ?? { v: 1 as const }
+    this.changeSettings({ v: 1, marks, filters, sort })
+  }
+
+  /** 설정 창 취소: 연 때의 이 표 설정으로 (바뀐 것만 저장) */
+  private revertSettings(snapshot: { settings: GridSettings | null; page: number; tree: TreeView; version: number }): void {
     if (this.isDestroyed) return
     const _pageSize = this.getPageSize()
     if (this.settings !== snapshot.settings || this.settingsVersion !== snapshot.version) this.saveSettings(snapshot.settings)
-    if (this.sharedAppearance !== snapshot.shared) this.sharedAppearance = saveAppearance(this.options.appearanceGroup ?? '', snapshot.shared)
     if (this.options.tree && this.getTreeView() !== snapshot.tree) {
       this.events.emit('treeViewChange', { view: snapshot.tree })
       this.options.onTreeViewChange?.(snapshot.tree)
@@ -804,6 +894,33 @@ export class CombGrid<R = AnyRow> {
       this.emitPageChange()
     }
     this.render()
+  }
+
+  /** 이 컬럼이 내용에 딱 맞는 너비 px (글자 크기 "보통" 기준). 지금 안 보이는 컬럼이면 null */
+  private fitWidthOf(key: string): number | null {
+    const _width = this.view.fitWidth(key)
+    return _width === null ? null : Math.round(_width / this.fontScale())
+  }
+
+  /** 컬럼의 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두, undefined = "긴 글자" 설정대로. 이 표 설정에 저장 */
+  setColumnLines(key: string, lines: number | undefined): void {
+    this.setColumnSettings(this.getColumns().map((resolved) => {
+      const _setting = settingOf(resolved)
+      if (_setting.key === key) _setting.lines = lines
+      return _setting
+    }))
+  }
+
+  /** 한 줄로 보기가 켜졌는지 */
+  isOneLine(): boolean {
+    return !!this.appearance.oneLine
+  }
+
+  /** 한 줄로 보기: 글자가 한 줄에 들어가게 모자란 컬럼을 최대 폭까지 늘린다. 끄면 원래 폭으로 (이 표 설정에 저장) */
+  setOneLine(on: boolean): void {
+    if (on === this.isOneLine()) return
+    this.setAppearance({ oneLine: undefined })
+    if (on !== this.isOneLine()) this.setAppearance({ oneLine: on })
   }
 
   /** 컬럼 고르기 창 열기. 적용하면 설정을 저장하고 다시 그린다 */
@@ -818,8 +935,12 @@ export class CombGrid<R = AnyRow> {
   openSettings(start: SettingsTab = 'columns', onlyColumns = false): { close(): void } {
     const _paging = this.pagingOptions()
     // 취소하면 되돌릴 값 (바꾸면 바로 보이고, 저장해야 남는다)
-    const _snapshot = { settings: this.settings, shared: this.sharedAppearance, page: this.currentPage, tree: this.getTreeView(), version: this.settingsVersion }
+    const _snapshot = { settings: this.settings, page: this.currentPage, tree: this.getTreeView(), version: this.settingsVersion }
     const _showView = !onlyColumns && this.options.appearanceSettings !== false
+    /** 세팅을 적용하기 전 이 표의 보기 설정 (되돌리기용) */
+    let _beforePreset: { appearance: TableAppearance | undefined } | null = null
+    /** 세팅 적용·되돌리기는 바로 저장된다: 창을 취소해도 남게 되돌릴 값도 같이 바꾼다 */
+    const _commitAppearance = () => { _snapshot.settings = withAppearance(_snapshot.settings, this.settings?.appearance) }
     // 언어를 고르면: 표들이 다시 그려진 뒤 이 창을 새 언어로 다시 연다 (보기 탭)
     let _handle: { close(): void } | null = null
     let _offLocale: (() => void) | null = null
@@ -853,13 +974,15 @@ export class CombGrid<R = AnyRow> {
         groupMove: this.options.groupMove,
         freeze: this.isFreezable() ? { count: this.getFreeze(), offset: this.getColumns().filter((r) => r.visible && isSelectColumn(r.column)).length, default: this.options.defaultFreeze } : undefined,
         headerRows: this.groupDepth() > 0 ? { value: this.getHeaderRows(), max: this.groupDepth() + 1 } : undefined,
+        fit: this.options.resizable === false ? undefined : (key) => this.fitWidthOf(key),
+        clip: () => this.appearance.cellText === 'clip',
         preview: (columns, extra) => this.previewColumnSettings(columns, extra),
         cancelPreview: () => this.cancelColumnPreview(),
         apply: (columns, extra) => this.applyColumnSettings(columns, extra),
       },
       appearance: _showView
         ? {
-            value: this.appearance,
+            state: () => ({ table: this.settings?.appearance, shared: this.sharedAppearance, base: layerAppearance(this.options.defaultAppearance, this.sharedAppearance, undefined), now: this.appearance, uncolored: layerAppearance(this.options.defaultAppearance, this.sharedAppearance, this.settings?.appearance && { ...this.settings.appearance, colors: undefined }) }),
             themes: this.options.themes ?? THEMES,
             developerTheme: this.options.theme,
             freezable: this.options.freezable !== false,
@@ -867,26 +990,46 @@ export class CombGrid<R = AnyRow> {
             hasSummary: this.hasSummary(),
             rowFreezeByDefault: (this.options.defaultFreezeRows ?? 0) > 0,
             cardView: !!this.options.cardView,
-            effective: { striped: this.options.striped !== false, sortAlways: (this.sortIndicator ?? this.options.sortIndicator) === 'always', floatingHeader: this.settings?.floatingHeader ?? this.options.floatingHeader ?? true },
-            change: (patch) => {
-              this.setAppearance(patch)
-              return this.appearance
+            fallback: {
+              striped: this.options.striped !== false,
+              sortAlways: (this.sortIndicator ?? this.options.sortIndicator) === 'always',
+              floatingHeader: this.settings?.floatingHeader ?? this.options.floatingHeader ?? true,
+              pagingStyle: _paging?.style ?? 'block',
+              fitMax: this.options.maxFitWidth ?? 600,
             },
-            own: this.isOwnAppearance(),
-            paging: !!_paging,
+            change: (patch) => this.setAppearance(patch),
+            paging: _paging ? { blockSize: _paging.blockSize ?? 10 } : undefined,
             editable: this.options.columns.some((c) => !!c.editable),
             hasConfirm: this.options.columns.some((c) => c.buttons?.some((b) => b.confirm && !b.confirmAlways)),
             mine: {
-              text: () => JSON.stringify(this.sharedAppearanceForCopy()),
+              text: () => JSON.stringify(this.currentLook()),
               apply: (text: string) => this.applyCopiedAppearance(text),
             },
             ...(_language ? { language: _language } : {}),
-            setOwn: (on) => {
-              this.setOwnAppearance(on)
-              return this.appearance
-            },
           }
         : undefined,
+      presets: _showView
+        ? {
+            get: () => this.getPresets(),
+            isFull: () => this.getPresets().presets.length >= PRESET_LIMIT,
+            apply: (id) => {
+              _beforePreset = { appearance: this.settings?.appearance }
+              this.applyPreset(id)
+              _commitAppearance()
+            },
+            undo: () => {
+              if (!_beforePreset) return
+              this.setTableAppearance(_beforePreset.appearance)
+              _beforePreset = null
+              _commitAppearance()
+            },
+            save: (name, id) => void this.savePreset(name, id),
+            rename: (id, name) => this.renamePreset(id, name),
+            remove: (id) => this.removePreset(id),
+            setDefault: (id) => this.setDefaultPreset(id),
+          }
+        : undefined,
+      resetAll: onlyColumns ? undefined : () => this.resetAllSettings(),
       table: onlyColumns ? undefined : this.settingsTableTarget(),
       revert: () => this.revertSettings(_snapshot),
       closed: () => {
@@ -931,7 +1074,7 @@ export class CombGrid<R = AnyRow> {
     return this.appearance.floatingHeader ?? this.settings?.floatingHeader ?? this.options.floatingHeader ?? true
   }
 
-  /** 사용자 선택으로 저장 (보기 설정, 모든 표 공통) */
+  /** 사용자 선택으로 저장 (이 표의 보기 설정) */
   setFloatingHeader(on: boolean): void {
     this.setAppearance({ floatingHeader: on })
   }
@@ -1241,12 +1384,11 @@ export class CombGrid<R = AnyRow> {
 
   /** 쪽 넘김 모양 (사용자 설정 → 옵션 → block) */
   getPagingStyle(): PagingStyle {
-    return this.settings?.pagingStyle ?? this.pagingOptions()?.style ?? 'block'
+    return this.appearance.pagingStyle ?? this.pagingOptions()?.style ?? 'block'
   }
 
   setPagingStyle(style: PagingStyle): void {
-    this.saveSettings({ ...(this.settings ?? { v: 1 }), pagingStyle: style })
-    this.render()
+    this.setAppearance({ pagingStyle: style })
   }
 
   private emitPageChange(): void {
@@ -2015,8 +2157,14 @@ export class CombGrid<R = AnyRow> {
     }
   }
 
-  private applyLoaded(settings: GridSettings | null): void {
+  private applyLoaded(loaded: GridSettings | null): void {
     const _sizeBefore = this.getPageSize()
+    let settings = loaded
+    if (loaded?.pagingStyle) {
+      // 예전 자리에 저장된 쪽 번호 모양은 보기 설정으로 옮긴다
+      const { pagingStyle: _style, ...rest } = loaded
+      settings = withAppearance(rest, patchTableAppearance(loaded.appearance, { pagingStyle: loaded.appearance?.pagingStyle ?? _style }))
+    }
     this.settings = settings
     if (this.options.rememberSort && settings?.sort?.length) this.ownSort = [...settings.sort]
     if (this.options.rememberFilters && settings?.filters) this.ownFilters = activeFilters(settings.filters)
@@ -2103,6 +2251,25 @@ export class CombGrid<R = AnyRow> {
     }
   }
 
+  /** 한 줄로 보기: 폭을 처음부터 다시 맞출 때마다 하나 느는 번호와, 그때의 행·쪽·건수 */
+  private fitEpoch = { value: 0, rows: null as R[] | null, page: 0, total: 0 }
+
+  /**
+   * 새로 불러온 행이면 번호를 올린다(폭을 줄이기도 함). 쪽만 넘겼거나 그리드에서 고친 행이면 그대로(늘리기만 해서 폭이 흔들리지 않게).
+   * 서버 쪽 넘김은 쪽을 넘겨도 행 배열이 바뀌므로 쪽 번호와 전체 건수로 가른다
+   */
+  private nextFitEpoch(): number {
+    const _last = this.fitEpoch
+    const _rows = this.options.rows ?? null
+    const _page = this.getPage()
+    const _paging = this.pagingOptions()
+    const _total = _paging?.mode === 'server' ? _paging.total ?? 0 : _rows?.length ?? 0
+    const _isPageMove = _paging?.mode === 'server' && _page !== _last.page && _total === _last.total
+    const _isNew = _rows !== _last.rows && _rows !== this.lastEmitted && !_isPageMove
+    this.fitEpoch = { value: _last.value + (_isNew ? 1 : 0), rows: _rows, page: _page, total: _total }
+    return this.fitEpoch.value
+  }
+
   private render(): void {
     if (this.isDestroyed) return
     const _cardWidth = this.options.cardView === true ? 600 : typeof this.options.cardView === 'number' ? this.options.cardView : 0
@@ -2172,10 +2339,12 @@ export class CombGrid<R = AnyRow> {
       summaryRows: this.isSummaryShown() ? this.buildSummaryRows() : [],
       display: {
         clip: this.appearance.cellText === 'clip',
+        lines: Object.fromEntries(this.getColumns().filter((r) => r.lines !== undefined).map((r) => [r.column.key, r.lines!])),
+        fit: this.appearance.oneLine ? { epoch: this.nextFitEpoch() } : null,
         headWrap: !!this.appearance.headWrap,
         negativeRed: !!this.appearance.negativeRed,
         empty: this.appearance.emptyMark === 'dash' ? '-' : this.appearance.emptyMark === 'none' ? this.texts.emptyNone : '',
-        date: this.appearance.dateFormat,
+        date: this.appearance.dateFormat === 'iso' ? undefined : this.appearance.dateFormat,
         enterMove: this.appearance.enterMove === 'right' ? 'right' : this.appearance.enterMove === 'stay' ? 'stay' : 'down',
         pagerTop: this.appearance.pagerPosition === 'top',
         summaryStick: this.appearance.summaryPosition !== 'end',
@@ -2204,7 +2373,7 @@ export class CombGrid<R = AnyRow> {
       emptyClassName: this.options.emptyClassName,
       resizable: this.options.resizable !== false,
       columnMove: this.options.columnMove !== false && this.options.saveColumns !== 'width',
-      maxFitWidth: this.options.maxFitWidth ?? 600,
+      maxFitWidth: this.appearance.fitMax ?? this.options.maxFitWidth ?? 600,
       floating: { header: this.getFloatingHeader(), scrollbar: this.options.floatingScrollbar !== false, top: this.options.stickyTop ?? 0 },
       aligns: { align: this.options.align, headerAlign: this.options.headerAlign, valign: this.options.valign, headerValign: this.options.headerValign },
       selection: {
@@ -2227,7 +2396,7 @@ export class CombGrid<R = AnyRow> {
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
+      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()
@@ -2271,9 +2440,11 @@ export class CombGrid<R = AnyRow> {
     const _scale = this.fontScale()
     const _unscale = (n: number | null | undefined) => (typeof n === 'number' && _scale !== 1 ? Math.round(n / _scale) : n)
     const _list = this.getColumns().map((resolved) => {
-      const _setting: ColumnSetting = { key: resolved.column.key, visible: resolved.visible }
-      const _width = resolved.column.key === column.key ? _unscale(width) : others[resolved.column.key] !== undefined ? _unscale(others[resolved.column.key]) : resolved.width
+      const _setting = settingOf(resolved)
+      const _key = resolved.column.key
+      const _width = _key === column.key ? _unscale(width) : others[_key] !== undefined ? _unscale(others[_key]) : resolved.ownWidth
       if (typeof _width === 'number') _setting.width = _width
+      else delete _setting.width
       return _setting
     })
     this.setColumnSettings(_list)
@@ -2287,11 +2458,7 @@ export class CombGrid<R = AnyRow> {
    * freeze를 주면 고정 수도 같이 바꾼다 (고정 안으로 넣음 +1, 밖으로 뺌 -1). 순서·고정 수를 한 번에 저장한다
    */
   moveColumn(key: string, beforeKey: string | null, freeze?: number): void {
-    const _list: ColumnSetting[] = this.getColumns().map((resolved) => {
-      const _setting: ColumnSetting = { key: resolved.column.key, visible: resolved.visible }
-      if (typeof resolved.width === 'number') _setting.width = resolved.width
-      return _setting
-    })
+    const _list: ColumnSetting[] = this.getColumns().map(settingOf)
     const _from = _list.findIndex((c) => c.key === key)
     if (_from < 0 || key === beforeKey) return
     // 묶음 규칙: 묶음 칸은 자기 묶음 안에서만 (groupMove: 'free'면 자유)
@@ -2331,10 +2498,7 @@ export class CombGrid<R = AnyRow> {
   /** 묶음째 옮기기 (묶음 머리글 끌기): firstKey 칸이 든 level 단계 묶음 덩어리를 beforeKey 앞으로 (null = 맨 끝) */
   moveGroup(firstKey: string, beforeKey: string | null, level = 0): void {
     const _groupOf = new Map(this.options.columns.map((c) => [c.key, c.group]))
-    const _items = this.getColumns().map((resolved) => ({
-      key: resolved.column.key, visible: resolved.visible, group: _groupOf.get(resolved.column.key),
-      ...(typeof resolved.width === 'number' ? { width: resolved.width } : {}),
-    }))
+    const _items = this.getColumns().map((resolved) => ({ ...settingOf(resolved), group: _groupOf.get(resolved.column.key) }))
     const _index = _items.findIndex((c) => c.key === firstKey)
     const _run = groupRuns(_items, level).find((r) => _index >= r.start && _index <= r.end)
     if (!_run) return

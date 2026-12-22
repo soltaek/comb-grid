@@ -3,12 +3,22 @@ import type { GridSettings, SettingsStore } from './types.js'
 
 const PREFIX = 'comb-grid:'
 
+/**
+ * 읽은 값 다듬기. 보기 설정(appearance, appearance:묶음)은 표 설정과 모양이 달라 그대로 넘긴다
+ * (받는 쪽이 보기 설정 규칙으로 다듬음)
+ */
+function cleanLoaded(id: string, raw: unknown): GridSettings | null {
+  const _isAppearance = /^(http:)?appearance(:|$)/.test(id)
+  if (_isAppearance) return raw && typeof raw === 'object' ? (raw as GridSettings) : null
+  return normalizeSettings(raw)
+}
+
 /** 브라우저(localStorage)에 저장. 그 브라우저에만 남는다 */
 export const localSettingsStore: SettingsStore = {
   load(id) {
     try {
       const _raw = globalThis.localStorage?.getItem(PREFIX + id)
-      return _raw ? normalizeSettings(JSON.parse(_raw)) : null
+      return _raw ? cleanLoaded(id, JSON.parse(_raw)) : null
     } catch {
       return null // 저장소가 없거나(사생활 보호 모드) 값이 깨졌으면 기본으로
     }
@@ -79,7 +89,7 @@ export function httpSettingsStore(options: HttpSettingsStoreOptions): SettingsSt
     const _response = await _doFetch(options.url(id), { credentials: 'same-origin', headers: { Accept: 'application/json', ...options.headers?.() } })
     if (!_response.ok) throw new Error(`settings load ${_response.status}`)
     const _text = await _response.text()
-    return _text ? normalizeSettings(JSON.parse(_text)) : null
+    return _text ? cleanLoaded(id, JSON.parse(_text)) : null
   }
 
   // keepalive: 창을 닫는 중에도 브라우저가 끝까지 보낸다 (본문 64KB까지, 설정은 훨씬 작다)

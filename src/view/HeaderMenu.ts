@@ -4,6 +4,10 @@
  */
 export interface HeaderMenuItem {
   label: string
+  /** 여럿 중 하나를 고르는 항목: 지금 고른 것인지 */
+  checked?: boolean
+  /** 위에 나누는 선 */
+  separated?: boolean
   run(): void
 }
 
@@ -19,7 +23,9 @@ export function openHeaderMenu(button: HTMLElement, items: HeaderMenuItem[], lab
     const _item = document.createElement('button')
     _item.type = 'button'
     _item.className = 'cg-head-menu-item'
-    _item.setAttribute('role', 'menuitem')
+    _item.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio')
+    if (item.checked !== undefined) _item.setAttribute('aria-checked', String(item.checked))
+    if (item.separated) _item.dataset.separated = ''
     _item.tabIndex = -1
     _item.textContent = item.label
     _item.addEventListener('click', (event) => {

@@ -45,7 +45,7 @@ export function CombGrid<R = AnyRow>(props: CombGridProps<R>) {
         return {
           ..._column,
           render: (context) => {
-            _pending.current.push({ key: `${context.rowKey}\u0000${column.key}`, cell: context.cell, node: _cell(context.row, context.rowKey) })
+            _pending.current.push({ key: `${context.rowKey}\u0000${column.key}`, cell: context.content ?? context.cell, node: _cell(context.row, context.rowKey) })
           },
         }
       })

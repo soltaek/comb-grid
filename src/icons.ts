@@ -7,6 +7,7 @@ export type IconName =
   | 'columns'
   | 'settings'
   | 'filter'
+  | 'oneLine'
   | 'download'
   | 'chevronRight'
   | 'chevronLeft'
@@ -27,6 +28,8 @@ const BUILT_IN: Record<IconName, string> = {
   settings: '<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
   // funnel
   filter: '<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>',
+  // move-horizontal
+  oneLine: '<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>',
   // download
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',

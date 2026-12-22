@@ -586,7 +586,7 @@ test('정렬 표시 색: 미리 정한 이름·직접 고른 색은 남기고 �
   const { normalizeAppearance, appearanceVars } = await import('../dist/core/appearance.js')
   assert.equal(normalizeAppearance({ sortColor: 'purple' }).sortColor, 'purple')
   assert.equal(normalizeAppearance({ sortColor: '#ab12cd' }).sortColor, '#ab12cd')
-  assert.equal(normalizeAppearance({ sortColor: 'text' }).sortColor, undefined)
+  assert.equal(normalizeAppearance({ sortColor: 'text' }).sortColor, 'text') // 기본과 같은 색도 고른 값이면 남는다
   assert.equal(normalizeAppearance({ sortColor: 'red;background:url(x)' }).sortColor, undefined)
   assert.equal(appearanceVars({ v: 1, sortColor: 'purple' })['--cg-sort-color'], '#7b4fd6')
   assert.equal(appearanceVars({ v: 1, sortColor: '#ab12cd' })['--cg-sort-color'], '#ab12cd')
@@ -598,7 +598,7 @@ test('보기 설정 더하기: 허용 값만 남기고, 선·머리글·카드 �
   const { displayText } = await import('../dist/core/edit.js')
   const a = normalizeAppearance({ v: 1, gridLines: 'rows', lineTone: 'strong', cellText: 'clip', headWeight: 'normal', headWrap: true, negativeRed: true, emptyMark: 'dash', dateFormat: 'dot', enterMove: 'right', askConfirm: false, pagerPosition: 'top', cardSize: 'wide' })
   assert.deepEqual(Object.keys(a).sort(), ['askConfirm', 'cardSize', 'cellText', 'dateFormat', 'emptyMark', 'enterMove', 'gridLines', 'headWeight', 'headWrap', 'lineTone', 'negativeRed', 'pagerPosition', 'v'].sort())
-  assert.deepEqual(normalizeAppearance({ v: 1, gridLines: 'x', askConfirm: true, cardSize: 9, dateFormat: 'yy' }), { v: 1 })
+  assert.deepEqual(normalizeAppearance({ v: 1, gridLines: 'x', askConfirm: 'yes', cardSize: 9, dateFormat: 'yy' }), { v: 1 })
   const vars = appearanceVars(a)
   assert.equal(vars['--cg-line-v'], 'transparent')
   assert.equal(vars['--cg-line'], '#d3d9e1')

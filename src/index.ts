@@ -3,7 +3,7 @@ export { openColumnChooser, openSettingsDialog } from './view/SettingsDialog.js'
 export type { SettingsTab, SettingsTarget } from './view/SettingsDialog.js'
 export type { ChooserTarget } from './view/ColumnChooser.js'
 export { THEMES, COLOR_CHOICES, SORT_COLORS, appearanceVars, normalizeAppearance, saveAppearance, subscribeAppearance } from './core/appearance.js'
-export type { Appearance, GridTheme, ColorChoice, ColorItem, ColorName, SortColor, FontSize, Density } from './core/appearance.js'
+export type { Appearance, AppearancePreset, SharedAppearance, TableAppearance, GridTheme, ColorChoice, ColorItem, ColorName, SortColor, FontSize, Density } from './core/appearance.js'
 // 다국어: 언어 파일(ko·en·zh 기본), 페이지 언어 바꾸기
 export { ko, en, zh, addLocale, getLocale, getLocales, setLocale, currentLocale, onLocaleChange, linkLocale } from './i18n/index.js'
 export type { CombGridLocale, CombGridLocaleInput } from './i18n/index.js'

@@ -151,3 +151,26 @@ test('Vue: 속성·이벤트·v-model:rows·슬롯 셀·바뀐 값만 넘기기�
   app.unmount()
   assert.equal(core, null, 'unmount 때 gridRef(null)')
 })
+
+test('columnSelect: 만든 뒤에 켜고 꺼도 머리글 메뉴 단추가 바로 생기고 없어진다', () => {
+  const el = host()
+  const grid = new CombGrid(el, { rowKey: 'id', rows: [{ id: 1, name: '가' }], settings: false, columns })
+  const menus = () => el.querySelectorAll('.cg-head-menu').length
+  assert.equal(menus(), 0)
+  grid.setOptions({ columnSelect: true })
+  assert.equal(menus(), 2)
+  grid.setOptions({ columnSelect: false })
+  assert.equal(menus(), 0)
+  grid.destroy()
+})
+
+test('묶음 머리글: 줄의 마지막 칸이라도 표의 마지막 컬럼이 아니면 오른쪽 선을 남긴다', () => {
+  const el = document.body.appendChild(document.createElement('div'))
+  const col = (key, group) => ({ key, title: key, ...(group ? { group } : {}) })
+  const grid = new CombGrid(el, { rowKey: 'id', rows: [{ id: 1 }], settings: false, columns: [col('a'), col('b', 'G'), col('c', 'G'), col('d')] })
+  const inner = () => [...el.querySelector('thead').rows].map((r) => [...r.cells].at(-1).classList.contains('cg-inner-end'))
+  assert.deepEqual(inner(), [false, true])
+  grid.setColumns([col('a'), col('b', 'G'), col('c', 'G')])
+  assert.deepEqual(inner(), [false, false])
+  grid.destroy()
+})

@@ -54,7 +54,7 @@ export const CombGrid = defineComponent({
         return {
           ...column,
           render: (context) => {
-            _pending.push({ key: `${context.rowKey}\u0000${column.key}`, cell: context.cell, row: context.row, rowKey: context.rowKey })
+            _pending.push({ key: `${context.rowKey}\u0000${column.key}`, cell: context.content ?? context.cell, row: context.row, rowKey: context.rowKey })
           },
         }
       })

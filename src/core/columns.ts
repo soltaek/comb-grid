@@ -1,4 +1,4 @@
-import { normalizeAppearance } from './appearance.js'
+import { normalizeTableAppearance } from './layers.js'
 import { isSelectColumn } from './selection.js'
 import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, ResolvedColumn } from './types.js'
 
@@ -17,10 +17,18 @@ export function resolveColumns<R = AnyRow>(all: CombGridColumn<R>[], settings?: 
   const _data = all.filter((c) => !isSelectColumn(c))
   if (mode === 'width') {
     // 너비만 따름: 순서·보이기는 정의대로, 너비는 설정에 있으면 그것
-    const _widths = new Map((settings?.columns ?? []).filter((s) => s.width !== undefined).map((s) => [s.key, s.width]))
-    return [..._fixed, ..._data.map((c) => ({ column: c, visible: c.visible !== false || c.hideable === false, width: _widths.get(c.key) ?? c.width }))]
+    const _byKey = new Map((settings?.columns ?? []).map((s) => [s.key, s]))
+    return [..._fixed, ..._data.map((c) => ({ column: c, visible: c.visible !== false || c.hideable === false, width: c.width, ...ownParts(_byKey.get(c.key)) }))]
   }
   return [..._fixed, ...resolveDataColumns(_data, settings)]
+}
+
+/** 사용자가 정한 것만: 너비·줄 수 */
+function ownParts(setting: ColumnSetting | undefined): { width?: number; ownWidth?: number; lines?: number } {
+  return {
+    ...(setting?.width !== undefined ? { width: setting.width, ownWidth: setting.width } : {}),
+    ...(setting?.lines !== undefined ? { lines: setting.lines } : {}),
+  }
 }
 
 function resolveDataColumns<R>(columns: CombGridColumn<R>[], settings?: GridSettings | null): ResolvedColumn<R>[] {
@@ -35,7 +43,7 @@ function resolveDataColumns<R>(columns: CombGridColumn<R>[], settings?: GridSett
     if (_used.has(_setting.key)) continue
     _used.add(_setting.key)
     const _column = _byKey.get(_setting.key)!
-    _result.push({ column: _column, visible: _setting.visible || _column.hideable === false, width: _setting.width ?? _column.width })
+    _result.push({ column: _column, visible: _setting.visible || _column.hideable === false, width: _column.width, ...ownParts(_setting) })
   }
   // 설정에 없는 칸 = 설정한 뒤에 새로 생긴 칸: 정의에서 바로 앞 칸 뒤에 넣는다(같은 묶음 근처에 오게). 앞 칸이 없으면 맨 앞.
   // 기본은 숨김(사용자가 고른 화면을 함부로 안 바꿈), newVisible이면 보임
@@ -56,12 +64,14 @@ function resolveDataColumns<R>(columns: CombGridColumn<R>[], settings?: GridSett
 
 /**
  * 화면 상태 → 저장할 설정 컬럼 (정의에 있는 것만, 순서 그대로)
- * 너비는 사용자가 바꾼 것(정의와 다른 숫자)만 저장한다. 그래야 관리자가 기본 너비를 바꾸면 따라간다.
+ * 너비는 사용자가 정한 것만 저장한다. 그래야 관리자가 기본 너비를 바꾸면 따라간다.
  */
 export function toColumnSettings<R = AnyRow>(resolved: ResolvedColumn<R>[]): ColumnSetting[] {
   return resolved.filter((r) => !isSelectColumn(r.column)).map((entry) => {
     const _setting: ColumnSetting = { key: entry.column.key, visible: entry.visible }
-    if (typeof entry.width === 'number' && entry.width !== entry.column.width) _setting.width = entry.width
+    const _width = entry.ownWidth ?? (typeof entry.width === 'number' && entry.width !== entry.column.width ? entry.width : undefined)
+    if (_width !== undefined) _setting.width = _width
+    if (entry.lines !== undefined) _setting.lines = entry.lines
     return _setting
   })
 }
@@ -78,6 +88,7 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
       .map((entry) => {
         const _setting: ColumnSetting = { key: entry.key as string, visible: entry.visible !== false }
         if (typeof entry.width === 'number' && entry.width > 0) _setting.width = entry.width
+        if (typeof entry.lines === 'number' && [0, 1, 2, 3].includes(entry.lines)) _setting.lines = entry.lines
         return _setting
       })
   }
@@ -97,9 +108,9 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   if (typeof _object.groupHeader === 'boolean') _result.groupHeader = _object.groupHeader
   if (typeof _object.headerRows === 'number' && [1, 2, 3].includes(_object.headerRows)) _result.headerRows = _object.headerRows
   if (_object.treeView === 'tree' || _object.treeView === 'flat') _result.treeView = _object.treeView
-  if (_object.merge === false) _result.merge = false
-  if (_object.summary === false) _result.summary = false
-  if (_object.appearance && typeof _object.appearance === 'object') _result.appearance = normalizeAppearance(_object.appearance)
+  if (typeof _object.merge === 'boolean') _result.merge = _object.merge
+  if (typeof _object.summary === 'boolean') _result.summary = _object.summary
+  if (_object.appearance && typeof _object.appearance === 'object') _result.appearance = normalizeTableAppearance(_object.appearance)
   const _marks = _object.marks as { strike?: unknown } | undefined
   if (_marks && Array.isArray(_marks.strike)) {
     const _strike = [...new Set(_marks.strike.filter((k): k is string => typeof k === 'string'))].slice(-500)

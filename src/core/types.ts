@@ -1,6 +1,6 @@
 import type { ExportLayout } from './export.js'
 import type { FilterKind, GridFilters } from './filter.js'
-import type { Appearance, GridTheme } from './appearance.js'
+import type { Appearance, GridTheme, TableAppearance } from './appearance.js'
 import type { CombGrid } from '../CombGrid.js'
 
 /**
@@ -38,8 +38,8 @@ export interface SortItem {
  */
 export type SortMode = 'server' | 'page' | 'client' | 'none'
 
-/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
-export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'excel' | 'csv'
+/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
+export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'excel' | 'csv'
 
 /**
  * 엑셀·CSV 저장 (도구 줄 excel·csv 단추, exportExcel()·exportCsv()).
@@ -127,6 +127,8 @@ export interface CellContext<R = AnyRow> {
   column: CombGridColumn<R>
   /** 이 칸의 요소 (표면 td, 카드 보기면 span). render가 직접 채워도 된다 */
   cell: HTMLElement
+  /** 내용을 직접 넣을 자리. 보통 cell과 같고, 보일 줄 수를 제한한 컬럼이면 칸 안의 상자 */
+  content?: HTMLElement
   /** 이 행의 이름 (제목 칸 글자). 화면 읽기용 단추 이름 등에 ("삭제: 볼펜") */
   rowLabel?: () => string
 }
@@ -159,6 +161,8 @@ export interface CombGridColumn<R = AnyRow> {
    * 긴 글(제목·비고)은 줄이고, 짧은 코드 칸은 넓게 안 벌어지게 칸마다 정한다. 끌어서 넓히는 건 막지 않는다
    */
   maxFitWidth?: number
+  /** 글자를 자르지 않기 (계약번호·금액 등). 사용자가 긴 글자를 …로 자르거나 줄 수를 줄여도 이 컬럼은 다 보인다 */
+  noClip?: boolean
   /**
    * 사용자가 컬럼 설정을 저장한 뒤에 새로 생긴 칸을 바로 보이게 (기본 false = 숨김으로 붙고 "컬럼" 단추에 점·고르기 창에 "새" 표시).
    * 꼭 봐야 하는 새 칸(새 업무 항목 등)에만 켠다. visible: false인 칸은 켜도 숨김
@@ -298,7 +302,10 @@ export type EditorOption = string | number | { value: string | number; label: st
 export interface ColumnSetting {
   key: string
   visible: boolean
+  /** 사용자가 정한 너비 px. 없으면 개발자가 정한 너비 */
   width?: number
+  /** 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두. 없으면 "긴 글자" 설정대로 */
+  lines?: number
 }
 
 /** 사용자 설정 (저장되는 JSON) */
@@ -316,7 +323,7 @@ export interface GridSettings {
   wideView?: GridView
   /** 한 쪽 행 수 (paging, 개발자가 정한 pageSizes 안에서) */
   pageSize?: number
-  /** 쪽 넘김 모양 */
+  /** 쪽 넘김 모양 (예전 자리. 읽을 때 appearance.pagingStyle로 옮긴다) */
   pagingStyle?: PagingStyle
   /** 거르기 줄을 보일지 (도구 줄 filter 단추로 바꿈) */
   filterRow?: boolean
@@ -326,11 +333,11 @@ export interface GridSettings {
   groupHeader?: boolean
   /** 머리글 줄 수 (1 = 칸 제목만, 2 = 안쪽 묶음 + 제목, 3 = 모두). 바깥 묶음 줄부터 숨김 */
   headerRows?: number
-  /** 이 표만 다른 보기 설정 ("이 표만 다르게"). 있으면 공통 보기 설정 대신 */
-  appearance?: Appearance
-  /** 같은 값 합치기(mergeSame) 끄기 (사용자 선택, false = 칸마다 값). 없으면 합침 */
+  /** 이 표에서 고른 보기 설정 (고른 항목만). 없는 항목은 사용자의 기본값, 그것도 없으면 개발자가 정한 값 */
+  appearance?: TableAppearance
+  /** 같은 값 합치기(mergeSame) (사용자 선택, false = 칸마다 값). 없으면 합침 */
   merge?: boolean
-  /** 합계 줄 숨기기 (사용자 선택, false = 숨김). 없으면 보임 */
+  /** 합계 줄 보이기 (사용자 선택, false = 숨김). 없으면 보임 */
   summary?: boolean
   /** 트리 보기 모양 (사용자 선택): flat = 평평하게(부모 아래로 모으지 않음). 없으면 tree.defaultView, 그것도 없으면 tree */
   treeView?: TreeView
@@ -402,7 +409,12 @@ export interface TreeOptions<R = AnyRow> {
 export interface ResolvedColumn<R = AnyRow> {
   column: CombGridColumn<R>
   visible: boolean
+  /** 화면에 쓸 너비 (사용자가 정한 것, 없으면 정의) */
   width?: number | string
+  /** 사용자가 정한 너비 (정의와 같은 숫자여도 있음). 없으면 정의를 따른다 */
+  ownWidth?: number
+  /** 사용자가 정한 줄 수 (ColumnSetting.lines) */
+  lines?: number
   /** 저장된 설정이 있는데 거기에 없는 칸 = 사용자가 설정한 뒤에 새로 생긴 칸 (고르기 창 "새" 표시) */
   isNew?: boolean
 }
@@ -752,6 +764,57 @@ export interface CombGridTexts {
   chooserGroupHeader: string
   chooserHeaderRows: string
   chooserGroupToggle: string
+  /** 컬럼마다 너비·줄 수. {n} = 개발자가 정한 너비 */
+  chooserWidthDefault: string
+  chooserWidthAuto: string
+  chooserFit: string
+  chooserFitHint: string
+  chooserWidthResetAll: string
+  chooserLines: string
+  linesDefault: string
+  /** {n} = 줄 수 */
+  linesCount: string
+  linesAll: string
+  linesNext: string
+  /** 한 줄로 보기 */
+  toolbarOneLine: string
+  viewOneLine: string
+  viewOneLineHelp: string
+  viewFitMax: string
+  /** 설정마다 맨 앞에 있는 "기본". {v} = 지금 기본으로 쓰이는 값 */
+  valueDefault: string
+  valueOn: string
+  valueOff: string
+  themeSite: string
+  secPage: string
+  secManage: string
+  resetAll: string
+  resetAllHelp: string
+  resetAllDone: string
+  /** 내 세팅 */
+  secPreset: string
+  presetHelp: string
+  /** 목록이 생기기 전에 저장한 공통 설정의 이름 */
+  presetMine: string
+  /** 이름을 안 적었을 때. {n} = 번호 */
+  presetDefaultName: string
+  presetName: string
+  presetSave: string
+  presetEmpty: string
+  presetFull: string
+  presetApply: string
+  /** {name} = 세팅 이름 */
+  presetApplied: string
+  presetUndo: string
+  presetStar: string
+  presetUnstar: string
+  presetStarred: string
+  presetOverwrite: string
+  presetOverwriteAsk: string
+  presetRename: string
+  presetRemove: string
+  presetRemoveAsk: string
+  presetRemoveStarAsk: string
   resizeHint: string
   selectAll: string
   selectRow: string
@@ -831,7 +894,7 @@ export interface CombGridOptions<R = AnyRow> {
   sortIndicator?: 'active' | 'always'
   /**
    * 표 위 도구 줄에 그리드가 그려 주는 단추 (기본 없음: 호스트가 직접 단추를 달고 openColumnChooser 등을 부른다).
-   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
+   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
    */
   toolbar?: boolean | ToolbarItem[]
   /** 엑셀·CSV 저장 설정 (없어도 저장은 됨: 그리드가 가진 행으로) */
@@ -913,11 +976,16 @@ export interface CombGridOptions<R = AnyRow> {
   /** 테마 목록 바꾸기·더하기 (브랜드 색 등). 기본은 6개 */
   themes?: GridTheme[]
   /**
-   * 보기 설정(테마·색·글자·행 높이 등) 묶음 이름. 기본은 그 사용자의 모든 CombGrid 공통 하나.
+   * 개발자가 정한 보기 설정 (글자 크기·행 높이·긴 글자·한 줄로 보기 등 아무 항목이나).
+   * 사용자가 이 표에서 고른 값 → 사용자의 기본값 → 이 값 → 그리드 기본값 순서로 쓴다
+   */
+  defaultAppearance?: Partial<Omit<Appearance, 'v' | 'locale'>>
+  /**
+   * 사용자의 기본값과 세팅 목록을 나누는 묶음 이름. 기본은 그 사용자의 모든 CombGrid가 같이 쓴다.
    * 성격이 다른 화면(입력 화면은 선명하게 등)을 나눌 때만 준다
    */
   appearanceGroup?: string
-  /** 보기 설정 서버 저장소 (없으면 이 브라우저 localStorage만). 있으면 서버가 원본, localStorage는 빠른 사본 */
+  /** 사용자의 기본값과 세팅 목록을 둘 서버 저장소 (없으면 이 브라우저 localStorage만). 있으면 서버가 원본, localStorage는 빠른 사본 */
   appearanceStore?: SettingsStore
   /** 설정 창의 보기 탭을 보일지 (기본 true) */
   appearanceSettings?: boolean

@@ -1,11 +1,12 @@
 import { isKnownFont } from '../i18n/index.js'
 /**
  * 보기 설정: 테마·항목별 색·글자 크기·글꼴·행 높이·줄무늬·정렬 표시·떠 있는 머리글·틀 고정·지금 행 표시.
- * 사용자 한 명에 하나(그 사용자의 모든 CombGrid 공통). 개발자가 appearanceGroup으로 화면 묶음을 나누면 묶음마다 따로.
+ * 표마다 고른 값은 그 표 설정(GridSettings.appearance)에 있고, 여기 저장소에는 사용자의 기본값과 세팅 목록이 있다.
+ * 겹치는 순서는 layers.ts. 개발자가 appearanceGroup으로 화면 묶음을 나누면 묶음마다 따로.
  * 기본 저장소는 localStorage, 개발자가 서버 저장소를 주면 서버가 원본 + localStorage는 빠른 사본(열 때 깜빡임 없게).
  * DOM 없음(localStorage만 있으면 씀).
  */
-import type { SettingsStore } from './types.js'
+import type { PagingStyle, SettingsStore } from './types.js'
 
 export type FontSize = 'small' | 'normal' | 'large' | 'xlarge'
 export type Density = 'compact' | 'normal' | 'comfortable'
@@ -33,33 +34,39 @@ export interface Appearance {
   /** 스크롤: page = 페이지 전체, inner = 표 안(화면 높이에 맞춤). 없으면 개발자가 정한 대로 (height·maxHeight가 있으면 표 안) */
   scrollMode?: 'page' | 'inner'
   /** 합계 줄 자리: end = 표 맨 끝(같이 스크롤). 없으면 아래에 고정(표 안 스크롤은 표 아래, 페이지 스크롤은 화면 아래에 떠 있음) */
-  summaryPosition?: 'end'
+  summaryPosition?: 'stick' | 'end'
   /** 지금 보는 행(마지막에 누른 행)을 옅게 칠함 */
   currentRow?: boolean
   /** 칸 선: rows = 가로선만, none = 선 없음 (없으면 모두) */
-  gridLines?: 'rows' | 'none'
+  gridLines?: 'all' | 'rows' | 'none'
   /** 선 진하기 (없으면 보통) */
-  lineTone?: 'light' | 'strong'
+  lineTone?: 'light' | 'normal' | 'strong'
   /** 긴 글자: clip = 한 줄로 자르고 … (없으면 칸 안에서 줄바꿈) */
-  cellText?: 'clip'
+  cellText?: 'wrap' | 'clip'
+  /** 한 줄로 보기: 글자가 한 줄에 들어가게 모자란 컬럼을 최대 폭까지 늘림. 그래도 넘치면 cellText대로 */
+  oneLine?: boolean
+  /** 내용에 맞춤·한 줄로 보기의 최대 폭 px (없으면 개발자 maxFitWidth). 컬럼에 따로 정한 maxFitWidth가 이김 */
+  fitMax?: number
   /** 머리글 글자 굵기 (normal = 보통, 없으면 굵게) */
-  headWeight?: 'normal'
+  headWeight?: 'bold' | 'normal'
   /** 긴 머리글 줄바꿈 (없으면 한 줄) */
   headWrap?: boolean
   /** 음수 숫자는 빨간색 */
   negativeRed?: boolean
   /** 빈 값 표시: dash = '-', none = '(없음)' (없으면 빈칸). 표에서만 (카드는 빈 칸을 숨김) */
-  emptyMark?: 'dash' | 'none'
-  /** 날짜 모양 (값이 2026-12-20 꼴인 날짜 칸): dot 2026.12.20 · slash 2026/12/20 · short 26.12.20 (없으면 2026-12-20) */
-  dateFormat?: 'dot' | 'slash' | 'short'
+  emptyMark?: 'blank' | 'dash' | 'none'
+  /** 날짜 모양 (값이 2026-12-20 꼴인 날짜 칸): dot 2026.12.20 · slash 2026/12/20 · short 26.12.20 (없으면 iso 2026-12-20) */
+  dateFormat?: 'iso' | 'dot' | 'slash' | 'short'
   /** 고친 뒤 Enter로 갈 곳: right = 오른쪽, stay = 그대로 (없으면 아래, 엑셀과 같음) */
-  enterMove?: 'right' | 'stay'
+  enterMove?: 'down' | 'right' | 'stay'
   /** false = 지우기 같은 단추 누를 때 묻지 않음 (개발자가 confirmAlways로 늘 묻게 한 단추는 물음) */
   askConfirm?: boolean
   /** 쪽 넘김 줄 자리 (top = 표 위, 없으면 아래) */
-  pagerPosition?: 'top'
+  pagerPosition?: 'bottom' | 'top'
+  /** 쪽 번호 모양 (없으면 개발자 paging.style) */
+  pagingStyle?: PagingStyle
   /** 카드 폭: narrow 260px · wide 420px (없으면 320px). 넓은 화면에서 여러 장 깔 때 */
-  cardSize?: 'narrow' | 'wide'
+  cardSize?: 'narrow' | 'normal' | 'wide'
   /** 정렬 표시(▲▼) 색 (없으면 머리글 글자색) */
   sortColor?: SortColor
   /** 넓은 화면(PC)에서도 [카드로 보기] 단추 보이기 (기본 끔, cardView를 켠 표에서만) */
@@ -67,6 +74,30 @@ export interface Appearance {
   /** 사용자가 설정 창에서 고른 언어 (모든 표 공통 보기 설정에만 저장) */
   locale?: string
 }
+
+/** 이름을 붙여 저장한 세팅 (보기 설정 한 벌). 표에 적용하면 값이 복사된다 */
+export interface AppearancePreset {
+  id: string
+  name: string
+  /** 고른 항목만 (없는 항목 = 개발자가 정한 값) */
+  values: Appearance
+}
+
+/** 사용자 한 명의 기본값(항목들)과 세팅 목록. star가 있으면 항목들은 그 세팅의 값과 같다 */
+export interface SharedAppearance extends Appearance {
+  presets?: AppearancePreset[]
+  /** 기본값으로 쓰는 세팅의 id */
+  star?: string
+}
+
+/** 표 하나에서 고른 보기 설정 */
+export interface TableAppearance extends Appearance {
+  /** 사용자 기본값을 건너뛰고 개발자가 정한 값을 쓰는 항목 (세팅을 적용했을 때 그 세팅에 없던 항목) */
+  dev?: AppearanceKey[]
+}
+
+/** 표마다 고를 수 있는 항목 (언어는 페이지 공통이라 뺌) */
+export type AppearanceKey = Exclude<keyof Appearance, 'v' | 'locale'>
 
 /**
  * 정렬 표시 색 고르기. 표시는 SVG 모양을 CSS 마스크로 잘라
@@ -282,6 +313,9 @@ export const FONT_SIZES: Record<FontSize, number> = { small: 12, normal: 13, lar
 /** 행 높이: 칸 여백 */
 export const DENSITY_PADDING: Record<Density, string> = { compact: '4px 8px', normal: '7px 10px', comfortable: '11px 12px' }
 
+/** 최대 폭 고르기 후보 px */
+export const FIT_MAX_CHOICES = [300, 400, 600, 800]
+
 /** 저장 값 다듬기 (모르는 값은 버림) */
 export function normalizeAppearance(raw: unknown): Appearance {
   const _result: Appearance = { v: 1 }
@@ -301,23 +335,50 @@ export function normalizeAppearance(raw: unknown): Appearance {
   if (_object.density === 'compact' || _object.density === 'normal' || _object.density === 'comfortable') _result.density = _object.density
   for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
   if (_object.sortIndicator === 'active' || _object.sortIndicator === 'always') _result.sortIndicator = _object.sortIndicator
-  if (typeof _object.sortColor === 'string' && _object.sortColor !== 'text' && (/^#[0-9a-f]{6}$/i.test(_object.sortColor) || SORT_COLORS.some((c) => c.name === _object.sortColor))) _result.sortColor = _object.sortColor as SortColor
+  if (typeof _object.sortColor === 'string' && (/^#[0-9a-f]{6}$/i.test(_object.sortColor) || SORT_COLORS.some((c) => c.name === _object.sortColor))) _result.sortColor = _object.sortColor as SortColor
   const _pick = <K extends keyof Appearance>(key: K, allowed: readonly unknown[]) => { if (allowed.includes(_object[key])) (_result as unknown as Record<string, unknown>)[key] = _object[key] }
-  _pick('gridLines', ['rows', 'none'])
-  _pick('lineTone', ['light', 'strong'])
-  _pick('cellText', ['clip'])
-  _pick('headWeight', ['normal'])
-  _pick('headWrap', [true])
-  _pick('negativeRed', [true])
-  _pick('emptyMark', ['dash', 'none'])
-  _pick('dateFormat', ['dot', 'slash', 'short'])
-  _pick('enterMove', ['right', 'stay'])
-  _pick('askConfirm', [false])
-  _pick('pagerPosition', ['top'])
-  _pick('cardSize', ['narrow', 'wide'])
+  _pick('gridLines', ['all', 'rows', 'none'])
+  _pick('lineTone', ['light', 'normal', 'strong'])
+  _pick('cellText', ['wrap', 'clip'])
+  _pick('oneLine', [true, false])
+  _pick('fitMax', FIT_MAX_CHOICES)
+  _pick('headWeight', ['bold', 'normal'])
+  _pick('headWrap', [true, false])
+  _pick('negativeRed', [true, false])
+  _pick('emptyMark', ['blank', 'dash', 'none'])
+  _pick('dateFormat', ['iso', 'dot', 'slash', 'short'])
+  _pick('enterMove', ['down', 'right', 'stay'])
+  _pick('askConfirm', [true, false])
+  _pick('pagerPosition', ['bottom', 'top'])
+  _pick('pagingStyle', ['block', 'slide'])
+  _pick('cardSize', ['narrow', 'normal', 'wide'])
   _pick('scrollMode', ['page', 'inner'])
-  _pick('summaryPosition', ['end'])
+  _pick('summaryPosition', ['stick', 'end'])
   if (typeof _object.locale === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(_object.locale)) _result.locale = _object.locale
+  return _result
+}
+
+/** 세팅 개수·이름 길이 상한 */
+export const PRESET_LIMIT = 30
+export const PRESET_NAME_LIMIT = 40
+
+/** 사용자 기본값 + 세팅 목록 다듬기 */
+export function normalizeSharedAppearance(raw: unknown): SharedAppearance {
+  const _result: SharedAppearance = normalizeAppearance(raw)
+  const _object = (raw ?? {}) as Record<string, unknown>
+  if (!Array.isArray(_object.presets)) return _result
+  const _used = new Set<string>()
+  const _presets: AppearancePreset[] = []
+  for (const each of _object.presets as unknown[]) {
+    const _preset = (each ?? {}) as Record<string, unknown>
+    if (typeof _preset.id !== 'string' || !_preset.id || _used.has(_preset.id) || typeof _preset.name !== 'string') continue
+    _used.add(_preset.id)
+    const { locale: _locale, ..._values } = normalizeAppearance(_preset.values)
+    _presets.push({ id: _preset.id, name: _preset.name.slice(0, PRESET_NAME_LIMIT), values: _values })
+    if (_presets.length >= PRESET_LIMIT) break
+  }
+  _result.presets = _presets
+  if (typeof _object.star === 'string' && _used.has(_object.star)) _result.star = _object.star
   return _result
 }
 
@@ -371,7 +432,7 @@ export function appearanceVars(appearance: Appearance, developerTheme: string | 
   if (appearance.gridLines === 'rows' || appearance.gridLines === 'none') _vars['--cg-line-v'] = 'transparent'
   if (appearance.gridLines === 'none') _vars['--cg-line'] = 'transparent'
   if (appearance.headWeight === 'normal') _vars['--cg-head-weight'] = '400'
-  if (appearance.cardSize) _vars['--cg-card-min'] = appearance.cardSize === 'narrow' ? '260px' : '420px'
+  if (appearance.cardSize && appearance.cardSize !== 'normal') _vars['--cg-card-min'] = appearance.cardSize === 'narrow' ? '260px' : '420px'
   const _sortColor = sortColorValue(appearance.sortColor)
   if (_sortColor) _vars['--cg-sort-color'] = _sortColor
   if (appearance.fontSize) _vars['--cg-font-size'] = `${FONT_SIZES[appearance.fontSize]}px`
@@ -382,12 +443,14 @@ export function appearanceVars(appearance: Appearance, developerTheme: string | 
 
 // ------------------------------------------------------------------ 저장소 (화면의 모든 그리드가 함께 씀)
 
-type Listener = (appearance: Appearance) => void
+type Listener = (appearance: SharedAppearance) => void
 interface Shared {
-  value: Appearance
+  value: SharedAppearance
   listeners: Set<Listener>
   server?: SettingsStore
   loaded: boolean
+  /** 이 화면에서 바꿨는지 (늦게 온 서버 값으로 덮지 않게) */
+  touched?: boolean
 }
 const shared = new Map<string, Shared>()
 const LOCAL_PREFIX = 'comb-grid:appearance'
@@ -395,10 +458,10 @@ const LOCAL_PREFIX = 'comb-grid:appearance'
 const localKey = (group: string) => (group ? `${LOCAL_PREFIX}:${group}` : LOCAL_PREFIX)
 const serverId = (group: string) => (group ? `appearance:${group}` : 'appearance')
 
-function readLocal(group: string): Appearance {
+function readLocal(group: string): SharedAppearance {
   try {
     const _text = globalThis.localStorage?.getItem(localKey(group))
-    return _text ? normalizeAppearance(JSON.parse(_text)) : { v: 1 }
+    return _text ? normalizeSharedAppearance(JSON.parse(_text)) : { v: 1 }
   } catch {
     return { v: 1 }
   }
@@ -416,7 +479,7 @@ function writeLocal(group: string, value: Appearance): void {
  * 보기 설정 구독: 지금 값을 돌려주고, 바뀌면(이 화면의 다른 그리드가 바꿔도) listener를 부른다. 끝낼 때 unsubscribe.
  * server가 있으면 처음 한 번 서버 값을 받아 다르면 바꾼다
  */
-export function subscribeAppearance(group: string, listener: Listener, server?: SettingsStore): { value: Appearance; unsubscribe(): void } {
+export function subscribeAppearance(group: string, listener: Listener, server?: SettingsStore): { value: SharedAppearance; unsubscribe(): void } {
   let _entry = shared.get(group)
   if (!_entry) {
     _entry = { value: readLocal(group), listeners: new Set(), loaded: false }
@@ -430,8 +493,8 @@ export function subscribeAppearance(group: string, listener: Listener, server?: 
     try {
       void Promise.resolve(_shared.server.load(serverId(group)))
         .then((raw) => {
-          if (raw === null || raw === undefined) return
-          const _value = normalizeAppearance(raw)
+          if (raw === null || raw === undefined || _shared.touched) return
+          const _value = normalizeSharedAppearance(raw)
           if (JSON.stringify(_value) === JSON.stringify(_shared.value)) return
           _shared.value = _value
           writeLocal(group, _value)
@@ -445,15 +508,26 @@ export function subscribeAppearance(group: string, listener: Listener, server?: 
   return { value: _shared.value, unsubscribe: () => _shared.listeners.delete(listener) }
 }
 
-/** 보기 설정 바꾸기 (null = 모두 기본으로). 사본·서버에 저장하고 이 화면의 모든 그리드에 알린다 */
-export function saveAppearance(group: string, value: Appearance | null): Appearance {
-  const _value = normalizeAppearance(value ?? { v: 1 })
+/**
+ * 사용자 기본값 바꾸기 (null = 세팅 목록까지 모두 지움). 사본·서버에 저장하고 이 화면의 모든 그리드에 알린다.
+ * presets를 안 주면 목록은 그대로 두고, 기본값으로 쓰는 세팅의 값만 같이 바꾼다
+ */
+export function saveAppearance(group: string, value: SharedAppearance | null): SharedAppearance {
+  const _value = normalizeSharedAppearance(value ?? { v: 1 })
   let _shared = shared.get(group)
+  const _before = _shared?.value ?? readLocal(group)
+  if (value && !value.presets && _before.presets) {
+    const { locale: _locale, presets: _none, star: _noStar, ..._items } = _value
+    const _star = _before.star
+    _value.presets = _before.presets.map((p) => (p.id === _star ? { ...p, values: _items } : p))
+    if (_star) _value.star = _star
+  }
   if (!_shared) {
     _shared = { value: _value, listeners: new Set(), loaded: true }
     shared.set(group, _shared)
   }
   _shared.value = _value
+  _shared.touched = true
   writeLocal(group, _value)
   if (_shared.server) {
     try {
