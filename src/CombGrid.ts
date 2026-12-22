@@ -28,6 +28,10 @@ import { setIcons } from './icons.js'
 export const DEFAULT_TEXTS: CombGridTexts = ko.texts
 
 const UNDO_LIMIT = 100
+/** 빈 키 행의 임시 키를 담는 자리. 심볼이라 {...row} 복사에는 따라가고 JSON·Object.keys에는 안 나온다 */
+const TEMP_KEY = Symbol('comb-grid.tempKey')
+const isEmptyKey = (raw: unknown) => raw === null || raw === undefined || raw === ''
+
 const cellId = (rowKey: string, colKey: string) => `${rowKey}\u0000${colKey}`
 
 let gridSeq = 0
@@ -105,6 +109,9 @@ export class CombGrid<R = AnyRow> {
   /** 마지막 rows 받기의 판단: load = 새로 불러옴, first = 처음 들어온 행, keep = 다른 배열이지만 기준 유지, same = 그리드가 낸 배열 그대로 */
   protected rowsDecision: 'load' | 'first' | 'keep' | 'same' | null = null
   private newSeq = 0
+  /** 빈 키 행 → 임시 키 (호스트가 준 행 객체는 고치지 않는다) */
+  private tempKeys = new WeakMap<object, string>()
+  private isDuplicateWarned = false
 
   constructor(host: HTMLElement, options: CombGridOptions<R>) {
     if (!host) throw new Error('CombGrid: host element is required')
@@ -113,6 +120,7 @@ export class CombGrid<R = AnyRow> {
     this.store = pickStore(options.settings)
     this.ownSort = options.defaultSort ? [...options.defaultSort] : []
     this.ownSelected = options.defaultSelected ? [...options.defaultSelected] : []
+    this.claimTempKeys(this.options.rows ?? [])
     this.resetBaseline()
     this.view = new TableView<R>(host, {
       headerClick: (column, event) => this.handleHeaderClick(column, event),
@@ -269,6 +277,7 @@ export class CombGrid<R = AnyRow> {
     this.options.columns = _columnsChanged ? this.expand(_source) : _expanded
     this.rowsDecision = null
     if ('rows' in patch || _load) {
+      this.claimTempKeys(this.options.rows ?? [])
       this.pruneSelection()
       const _same = 'rows' in patch && patch.rows === this.lastEmitted
       // 호스트가 다른 행을 넘기면 되돌리기 기록은 뜻이 없다
@@ -670,7 +679,8 @@ export class CombGrid<R = AnyRow> {
       const _parent = _rows.find((r) => this.rowKeyOf(r) === parentRowKey)
       const _rowKey = this.options.rowKey
       const _raw = _parent && typeof _rowKey === 'string' ? (_parent as Record<string, unknown>)[_rowKey] : parentRowKey
-      _row = { ..._row, [_parentKey]: _raw } as R
+      // 부모도 아직 키가 없으면 임시 키로 잇는다
+      _row = { ..._row, [_parentKey]: isEmptyKey(_raw) ? parentRowKey : _raw } as R
     }
     const _index = this.treeIndex()
     const _after = [parentRowKey, ...descendantKeys(_index, this.rowKeyOf, parentRowKey)]
@@ -1651,6 +1661,8 @@ export class CombGrid<R = AnyRow> {
     }
     _error ??= checkValue(column, cellValue(column, _next), _next, _texts)
     if (_error === _texts.required && this.isBlankRow(_next)) _error = undefined // 빈 줄은 필수 검사 안 함
+    // 고친 행은 새 객체라 임시 키를 옮겨 준다
+    if (isEmptyKey(this.rawKeyOf(row))) Object.assign(_next as object, { [TEMP_KEY]: this.rowKeyOf(row) })
     return { row: _next, error: _error }
   }
 
@@ -1722,9 +1734,26 @@ export class CombGrid<R = AnyRow> {
     if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift()
     this.redoStack = []
     this.applyRows(next, reason)
+    if (reason === 'add' || reason === 'paste') this.warnDuplicateKeys(next)
+  }
+
+  /** 새 행의 키가 다른 행과 같으면 콘솔에 한 번 알린다 (빈 키는 임시 키로 갈리므로 해당 없음) */
+  private warnDuplicateKeys(rows: R[]): void {
+    if (this.isDuplicateWarned) return
+    const _seen = new Set<string>()
+    for (const _row of rows) {
+      const _key = this.rowKeyOf(_row)
+      if (_seen.has(_key)) {
+        this.isDuplicateWarned = true
+        console.warn(`CombGrid: duplicate row key "${_key}". Editing or removing one row affects every row with the same key. Return a unique or empty (null) key from createRow.`)
+        return
+      }
+      _seen.add(_key)
+    }
   }
 
   private applyRows(next: R[], reason: RowsChangeReason): void {
+    this.claimTempKeys(next)
     const _changes = this.events.has('cellChange') || this.options.onCellChange ? this.diffCells(this.options.rows ?? [], next) : []
     this.options = { ...this.options, rows: next }
     this.lastEmitted = next
@@ -2034,10 +2063,44 @@ export class CombGrid<R = AnyRow> {
   /** saveSettings 횟수 (설정 창 취소 때 저장소까지 되돌릴지) */
   private settingsVersion = 0
 
-  private rowKeyOf = (row: R): string => {
+  private rawKeyOf(row: R): unknown {
     const _rowKey = this.options.rowKey
+    return typeof _rowKey === 'function' ? _rowKey(row) : (row as Record<string, unknown>)[_rowKey]
+  }
+
+  private rowKeyOf = (row: R): string => {
+    const _raw = this.rawKeyOf(row)
     // 함수가 숫자를 돌려줘도 키는 늘 글자 (트리 부모 찾기·선택 등이 글자로 비교)
-    return String(typeof _rowKey === 'function' ? _rowKey(row) : (row as Record<string, unknown>)[_rowKey])
+    return isEmptyKey(_raw) ? this.tempKeyOf(row) : String(_raw)
+  }
+
+  /** 키가 빈 행의 임시 키. 행의 값은 그대로 두고 그리드 안에서만 행을 가른다 */
+  private tempKeyOf(row: R): string {
+    let _key = this.tempKeys.get(row as object) ?? (row as Record<symbol, string | undefined>)[TEMP_KEY]
+    if (!_key) {
+      _key = `~new-${++this.newSeq}`
+      this.tempKeys.set(row as object, _key)
+    }
+    return _key
+  }
+
+  /** 행 목록이 들어올 때: 새 행을 {...row}로 복사해 넣어 임시 키가 겹치면 복사본에 새 키를 준다 */
+  private claimTempKeys(rows: R[]): void {
+    const _empty = rows.filter((r) => isEmptyKey(this.rawKeyOf(r)))
+    if (!_empty.length) return
+    const _used = new Set<string>()
+    const _unclaimed: R[] = []
+    for (const _row of _empty) {
+      const _key = this.tempKeys.get(_row as object)
+      if (_key) _used.add(_key)
+      else _unclaimed.push(_row)
+    }
+    for (const _row of _unclaimed) {
+      let _key = (_row as Record<symbol, string | undefined>)[TEMP_KEY]
+      while (!_key || _used.has(_key)) _key = `~new-${++this.newSeq}`
+      this.tempKeys.set(_row as object, _key)
+      _used.add(_key)
+    }
   }
 
   private render(): void {

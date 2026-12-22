@@ -1033,7 +1033,8 @@ export interface CombGridOptions<R = AnyRow> {
   /** 편집 끄기 (컬럼 editable이 있어도 읽기 전용, 기본 false) */
   readOnly?: boolean
   /**
-   * 새 행 만들기 (붙여넣기로 행이 모자랄 때·addRow). 행 키가 겹치지 않게 만든다.
+   * 새 행 만들기 (붙여넣기로 행이 모자랄 때·addRow). 행 키는 겹치지 않게 만들거나 비워 둔다(null).
+   * 비워 두면 그리드 안에서만 임시 키로 구분하고 행의 값은 그대로 둔다.
    * 없으면 rowKey가 필드 이름일 때 { [rowKey]: 'new-1' } 모양으로 만든다
    */
   createRow?: () => R

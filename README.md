@@ -150,7 +150,7 @@ There is no separate edit mode. Mark columns `editable` and users edit in place:
 ```js
 const grid = new CombGrid(el, {
   rowKey: 'id', rows,
-  createRow: () => ({ id: crypto.randomUUID() }),  // rows added by paste / addRow
+  createRow: () => ({ id: crypto.randomUUID() }),  // rows added by paste / addRow (unique id, or null: the grid tells them apart internally)
   onRowsChange: (rows, reason) => save(rows),       // edits produce a new array
   columns: [
     { key: 'item', title: 'Item', editable: true, required: true, maxLength: 100 },   // required → red * in the header

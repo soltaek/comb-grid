@@ -74,11 +74,11 @@ test('디버그: values:true면 값도, maskKeys면 키를 가린다', () => {
 test('디버그: 빈 키·겹친 키 경고 (같은 경고는 한 번만)', () => {
   let grid
   const out = capture(() => {
-    grid = new CombGrid(host(), { rowKey: 'id', rows: [{ id: null }, { id: null }, { id: 3 }], settings: false, columns, plugins: [debug()] })
-    grid.setRows([{ id: null }, { id: null }, { id: 3 }])
+    grid = new CombGrid(host(), { rowKey: 'id', rows: [{ id: null }, { id: null }, { id: 3 }, { id: 3 }], settings: false, columns, plugins: [debug()] })
+    grid.setRows([{ id: null }, { id: null }, { id: 3 }, { id: 3 }])
   })
   assert.equal((out.match(/빈 키 2행/g) ?? []).length, 1)
-  assert.match(out, /겹친 키 1개: null/)
+  assert.match(out, /겹친 키 1개: 3/)
   grid.destroy()
 })
 

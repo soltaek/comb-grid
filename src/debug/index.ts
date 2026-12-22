@@ -180,7 +180,7 @@ function warnKeys(entry: Entry, inner: Inner<AnyRow>): void {
   const _sign = `${_check.empty}|${_check.duplicate.join(',')}`
   if (_sign === entry.lastKeyWarn) return
   entry.lastKeyWarn = _sign
-  if (_check.empty) record(entry, '키 경고', `빈 키 ${_check.empty}행 (rowKey 값이 null·undefined·''): 선택·편집·오류 표시가 한 행으로 몰린다`, 'warn')
+  if (_check.empty) record(entry, '키 경고', `빈 키 ${_check.empty}행 (rowKey 값이 null·undefined·''): 그리드 안에서만 임시 키(~new-n)로 구분한다`, 'warn')
   if (_check.duplicate.length) record(entry, '키 경고', `겹친 키 ${_check.duplicate.length}개: ${_check.duplicate.slice(0, 10).join(', ')}`, 'warn')
 }
 
