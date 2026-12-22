@@ -1,0 +1,59 @@
+import { cellValue } from './columns.js'
+import { isBlank } from './edit.js'
+import type { AnyRow, CombGridColumn, SummaryKind } from './types.js'
+import { formatNumber } from '../i18n/index.js'
+
+/**
+ * 합계 행 계산 (DOM 없음).
+ * 숫자는 원래 값 row[key]로 계산한다: 칸 값(value)으로 "1,234원"처럼 꾸몄어도 합이 맞게.
+ * 원래 값이 글자면 쉼표를 빼고 숫자로 읽어 보고, 숫자가 아니면 건너뛴다(개수는 센다).
+ */
+
+/** 계산에 쓸 숫자 (숫자가 아니면 null) */
+export function numberOf<R>(column: CombGridColumn<R>, row: R): number | null {
+  const _raw = (row as Record<string, unknown> | null)?.[column.key]
+  const _value = _raw !== undefined ? _raw : cellValue(column, row)
+  if (typeof _value === 'number') return Number.isFinite(_value) ? _value : null
+  if (typeof _value === 'string') {
+    const _text = _value.replace(/,/g, '').trim()
+    if (_text === '' || !/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(_text)) return null
+    return Number(_text)
+  }
+  return null
+}
+
+/** 칸 하나의 합계 값. 값이 하나도 없으면 null (빈 칸으로 보임) */
+export function summarize<R = AnyRow>(column: CombGridColumn<R>, rows: R[]): unknown {
+  const _kind = column.summary
+  if (!_kind) return null
+  if (typeof _kind === 'function') return _kind(rows)
+  if (_kind === 'count') return rows.filter((r) => !isBlank(cellValue(column, r))).length
+  const _numbers = rows.map((r) => numberOf(column, r)).filter((n): n is number => n !== null)
+  if (_kind === 'min' || _kind === 'max') {
+    if (_numbers.length) return _kind === 'min' ? Math.min(..._numbers) : Math.max(..._numbers)
+    // 날짜처럼 글자로 크기를 비교하는 칸 (YYYY-MM-DD)
+    const _texts = rows.map((r) => cellValue(column, r)).filter((v) => !isBlank(v)).map(String).sort()
+    return _texts.length ? (_kind === 'min' ? _texts[0] : _texts[_texts.length - 1]) : null
+  }
+  if (!_numbers.length) return null
+  const _sum = sumOf(_numbers)
+  return _kind === 'avg' ? _sum / _numbers.length : _sum
+}
+
+/** 소수 더하기 오차(0.1 + 0.2)를 줄인다: 가장 긴 소수 자릿수에서 반올림 */
+function sumOf(numbers: number[]): number {
+  const _places = Math.min(10, Math.max(0, ...numbers.map((n) => (String(n).split('.')[1] ?? '').length)))
+  const _scale = 10 ** _places
+  return Math.round(numbers.reduce((a, b) => a + b, 0) * _scale) / _scale
+}
+
+/** 합계 값 → 화면 글자. 칸의 summaryFormat이 이긴다. 숫자는 천 단위 쉼표, 평균은 소수 둘째 자리까지(금액은 정수) */
+export function formatSummary<R = AnyRow>(column: CombGridColumn<R>, value: unknown, kind: SummaryKind | 'custom' = 'custom'): string {
+  if (column.summaryFormat) return column.summaryFormat(value)
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number') {
+    const _decimals = column.decimals ?? (column.editor === 'money' ? 0 : kind === 'avg' ? 2 : 10)
+    return formatNumber(value, { maximumFractionDigits: _decimals })
+  }
+  return String(value)
+}

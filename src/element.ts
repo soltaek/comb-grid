@@ -1,0 +1,88 @@
+import { CombGrid } from './CombGrid.js'
+import type { AnyRow, CombGridEvents, CombGridOptions } from './core/types.js'
+
+/**
+ * <comb-grid> 웹 컴포넌트: 핵심(CombGrid) 위의 얇은 층. 프레임워크 없이 HTML에서 쓴다.
+ *
+ *   <comb-grid id="list" row-key="id" settings-id="notice" card-view="600"></comb-grid>
+ *   list.columns = [...]; list.rows = [...]
+ *   list.addEventListener('rowclick', (e) => e.detail.row)
+ *
+ * - 속성(attribute): row-key, settings-id, sort-mode, card-view, max-height, height, striped, read-only
+ * - 프로퍼티: columns, rows, options(나머지 옵션 전부), grid(핵심 인스턴스: openColumnChooser·validate 등)
+ * - 이벤트: 핵심 이벤트 이름을 소문자로 (rowclick, cellclick, sortchange, selectionchange, rowschange, paste, settingschange, freezechange, freezerowschange, viewchange, activecellchange, pagechange, filterchange, columnmove, markchange, treetoggle, treeviewchange, celldblclick, rowdblclick, celleditstart, celleditend, cellchange, cellkeydown, cellcopy, columnresize)
+ * - 그림자 DOM을 쓰지 않는다: comb-grid.css와 페이지 CSS가 그대로 먹는다
+ */
+export class CombGridElement<R = AnyRow> extends HTMLElement {
+  static observedAttributes = ['row-key', 'settings-id', 'sort-mode', 'card-view', 'max-height', 'height', 'striped', 'read-only', 'toolbar']
+
+  private core: CombGrid<R> | null = null
+  #columns: CombGridOptions<R>['columns'] = []
+  #rows: R[] = []
+  #options: Partial<CombGridOptions<R>> = {}
+
+  /** 핵심 인스턴스 (붙기 전엔 null) */
+  get grid(): CombGrid<R> | null {
+    return this.core
+  }
+
+  get columns() { return this.#columns }
+  set columns(column) { this.#columns = column ?? []; this.update({ columns: this.#columns }) }
+
+  get rows(): R[] { return this.core ? this.core.getRows() : this.#rows }
+  set rows(value: R[]) { this.#rows = value ?? []; this.update({ rows: this.#rows }) }
+
+  /** 속성으로 못 넘기는 옵션 (함수 등). 넘긴 것만 바뀐다 */
+  get options() { return this.#options }
+  set options(value: Partial<CombGridOptions<R>>) { this.#options = { ...value }; this.update(this.#options) }
+
+  connectedCallback(): void {
+    if (this.core) return
+    // 컬럼이 아직 없어도 만든다 (나중에 columns를 넣으면 그린다)
+    this.core = new CombGrid<R>(this, { ...this.readAttributes(), ...this.#options, columns: this.#columns, rows: this.#rows } as CombGridOptions<R>)
+    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
+    for (const _name of _names) {
+      this.core.on(_name, (detail) => {
+        if (_name === 'rowsChange') this.#rows = (detail as CombGridEvents<R>['rowsChange']).rows
+        this.dispatchEvent(new CustomEvent(_name.toLowerCase(), { detail, bubbles: true }))
+      })
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.core?.destroy()
+    this.core = null
+  }
+
+  attributeChangedCallback(): void {
+    // .options가 속성보다 앞선다 (붙을 때와 같은 순서). 안 그러면 속성 하나만 바꿔도 .options로 준 값이 풀린다
+    this.update({ ...this.readAttributes(), ...this.#options })
+  }
+
+  private update(patch: Partial<CombGridOptions<R>>): void {
+    this.core?.setOptions(patch)
+  }
+
+  private readAttributes(): Partial<CombGridOptions<R>> {
+    const _options: Partial<CombGridOptions<R>> = {}
+    const _readAttribute = (n: string) => this.getAttribute(n)
+    const _toNumber = (v: string | null) => (v === null ? undefined : /^\d+$/.test(v) ? Number(v) : v)
+    if (_readAttribute('row-key') !== null) _options.rowKey = _readAttribute('row-key')!
+    if (_readAttribute('settings-id') !== null) _options.settingsId = _readAttribute('settings-id')!
+    if (_readAttribute('sort-mode') !== null) _options.sortMode = _readAttribute('sort-mode') as CombGridOptions<R>['sortMode']
+    if (_readAttribute('card-view') !== null) _options.cardView = _readAttribute('card-view') === '' ? true : Number(_readAttribute('card-view'))
+    if (_readAttribute('max-height') !== null) _options.maxHeight = _toNumber(_readAttribute('max-height'))
+    if (_readAttribute('height') !== null) _options.height = _toNumber(_readAttribute('height'))
+    // 줄무늬는 기본 켬: striped="false"일 때만 끔 (속성이 없으면 기본값 그대로)
+    _options.striped = this.hasAttribute('striped') ? _readAttribute('striped') !== 'false' : undefined
+    _options.readOnly = this.hasAttribute('read-only')
+    // toolbar (빈 값 = 컬럼 단추) 또는 toolbar="columns"
+    _options.toolbar = this.hasAttribute('toolbar') ? (_readAttribute('toolbar') ? (_readAttribute('toolbar')!.split(/[\s,]+/).filter(Boolean) as CombGridOptions<R>['toolbar']) : true) : undefined
+    return _options
+  }
+}
+
+/** <comb-grid> 등록 (이미 있으면 그대로) */
+export function defineCombGridElement(tag = 'comb-grid'): void {
+  if (typeof customElements !== 'undefined' && !customElements.get(tag)) customElements.define(tag, CombGridElement)
+}

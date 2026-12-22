@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 정렬·묶음 머리글·병합·폭 조정</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    h2 { margin-top: 28px; font-size: 17px; }
+    p { color: #555; font-size: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>정렬 · 묶음 머리글 · 같은 값 병합 · 폭 조정</h1>
+
+  <h2>1. 계약 목록: 묶음 머리글(group) + 같은 값 병합(mergeSame)</h2>
+  <p>계약번호가 같은 행은 계약번호·계약명·계약일이 한 칸으로 보입니다. 계약명·계약일은 같은 계약번호 안에서만 병합합니다(mergeBy). 예산 4칸은 "예산" 아래에 묶였습니다. 머리글은 가운데, 칸은 위쪽 정렬(그리드 기본값).</p>
+  <div id="contracts"></div>
+
+  <h2>2. 게시판: 제목 칸만 폭이 없음 (폭 조정은 한쪽으로만)</h2>
+  <p>가운데 칸(볼 사람)의 오른쪽 끝을 끌어 보세요. 왼쪽 칸은 움직이지 않고 끈 칸의 오른쪽 끝만 따라옵니다.</p>
+  <div id="board"></div>
+</main>
+<script type="module">
+  import { CombGrid } from '../dist/index.js'
+
+  // 가짜 자료 (실제 이름 아님)
+  const contracts = [
+    { no: 'CN-0001', date: '2025-03-02', name: '토너 외 2건 구입', item: '토너 검정', spec: 'TN-100', qty: 2, price: 120000, unit: '1231', detail: '300', mok: '210', semok: '13', supplier: '가나상사' },
+    { no: 'CN-0001', date: '2025-03-02', name: '토너 외 2건 구입', item: '토너 파랑', spec: 'TN-100C', qty: 1, price: 130000, unit: '1231', detail: '300', mok: '210', semok: '13', supplier: '가나상사' },
+    { no: 'CN-0001', date: '2025-03-02', name: '토너 외 2건 구입', item: '복사지', spec: 'A4 80g', qty: 10, price: 25000, unit: '1231', detail: '300', mok: '210', semok: '13', supplier: '가나상사' },
+    { no: 'CN-0002', date: '2025-03-05', name: '시험용 장갑 구입', item: '니트릴 장갑', spec: 'M\n100매', qty: 5, price: 9000, unit: '1133', detail: '302', mok: '210', semok: '13', supplier: '다라물산' },
+    { no: 'CN-0003', date: '2025-03-05', name: '시험용 장갑 구입', item: '니트릴 장갑', spec: 'L', qty: 5, price: 9000, unit: '1133', detail: '302', mok: '210', semok: '13', supplier: '다라물산' },
+  ]
+  new CombGrid(document.getElementById('contracts'), {
+    rowKey: (r) => r.no + r.item + r.spec,
+    headerAlign: 'center',
+    valign: 'top',
+    sortMode: 'client',
+    columns: [
+      { key: 'no', title: '계약번호', width: 100, mergeSame: true, sortable: true },
+      { key: 'name', title: '계약명', width: 150, mergeSame: true, mergeBy: 'no' },
+      { key: 'date', title: '계약일', width: 100, mergeSame: true, mergeBy: 'no', align: 'center' },
+      { key: 'item', title: '품명', width: 120, sortable: true },
+      { key: 'spec', title: '규격', width: 100 },
+      { key: 'qty', title: '수량', width: 60, editor: 'number' },
+      { key: 'price', title: '단가', width: 90, editor: 'money', headerAlign: 'right' },
+      { key: 'unit', title: '단위사업', width: 80, group: '예산', align: 'center' },
+      { key: 'detail', title: '세부사업', width: 80, group: '예산', align: 'center' },
+      { key: 'mok', title: '목', width: 60, group: '예산', align: 'center' },
+      { key: 'semok', title: '세목', width: 60, group: '예산', align: 'center' },
+      { key: 'supplier', title: '공급자', width: 100, valign: 'bottom' },
+    ],
+    rows: contracts,
+  })
+
+  const board = Array.from({ length: 5 }, (_, i) => ({ id: i + 1, where: i ? '전체' : '고정', title: `연습 글 ${i + 1}`, audience: '모두', writer: '홍길동', date: `2026-12-0${i + 1}`, views: i * 3 }))
+  new CombGrid(document.getElementById('board'), {
+    rowKey: (r) => r.id,
+    settingsId: 'example.layout.board',
+    columns: [
+      { key: 'where', title: '구분', width: 150 },
+      { key: 'title', title: '제목', hideable: false },
+      { key: 'audience', title: '볼 사람', width: 120 },
+      { key: 'writer', title: '쓴 사람', width: 100 },
+      { key: 'date', title: '등록일', width: 95 },
+      { key: 'views', title: '조회', width: 60, align: 'right' },
+    ],
+    rows: board,
+  })
+</script>
+</body>
+</html>

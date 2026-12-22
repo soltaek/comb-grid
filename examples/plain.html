@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 일반 웹 예제</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .cg-table th, .cg-table td { border-bottom: 1px solid #e3e6eb; padding: 6px 8px; text-align: left; }
+    .cg-table th { background: #f3f5f8; }
+    .num { text-align: right; }
+    #list .cg-table { min-width: 1100px; } /* 고정(프리징) 시험용: 일부러 넓게 해서 가로 스크롤이 생기게 */
+      .selbar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; margin-bottom: 6px; background: #eaf1ff; border-radius: 6px; font-size: 14px; }
+    .selbar[hidden] { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <!-- 빌드 없이 쓰는 예: comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 (file://로는 모듈이 안 열림) -->
+  <h1>CombGrid 일반 웹 예제</h1>
+  <div class="bar">
+    <button id="choose">컬럼</button>
+    <span id="status"></span>
+  </div>
+  <!-- 고른 행이 있을 때만 보이는 일괄 작업 줄 (선택 개수 · 해제 · 삭제) -->
+  <div id="selbar" class="selbar" hidden role="region" aria-label="고른 글 작업">
+    고른 글 <b id="selcount">0</b>건
+    <button id="selclear" type="button">선택 해제</button>
+    <button id="seldelete" type="button">고른 글 삭제</button>
+  </div>
+  <div id="list"></div>
+
+  <h2>라디오 (하나만)</h2>
+  <p>고른 사람: <b id="picked"></b></p>
+  <div id="pick"></div>
+
+  </main>
+<script type="module">
+    import { CombGrid } from '../dist/index.js'
+
+    // ② 이 화면이 내놓는 컬럼 (가짜 자료)
+    const columns = [
+      { key: 'sel', title: '선택', type: 'check' }, // 체크박스 = 여러 행 선택 (머리글은 전체 선택)
+      { key: 'no', title: '번호', width: 60, align: 'right', sortable: true, firstDirection: 'DESC' },
+      { key: 'title', title: '제목', hideable: false, sortable: true },
+      { key: 'writer', title: '쓴 사람', width: 100, sortable: true, action: 'showUser' }, // 누르면 등록한 동작
+      { key: 'date', title: '등록일', width: 110, sortable: true, firstDirection: 'DESC' },
+      { key: 'views', title: '조회', width: 70, align: 'right', sortable: true, firstDirection: 'DESC' },
+      { key: 'dept', title: '부서', width: 100, visible: false, sortable: true },
+      { key: 'memo', title: '메모', width: 260 },
+      { key: 'tag', title: '태그', width: 160 },
+    ]
+    const rows = [
+      { no: 1, title: '시작합니다', writer: '홍길동', date: '2026-12-01', views: 12, dept: '영업', memo: '가로로 스크롤해 보세요', tag: '공지' },
+      { no: 2, title: '2월 일정', writer: '김철수', date: '2026-12-03', views: 5, dept: '구매' },
+      { no: 3, title: '10월 결산', writer: '이영희', date: '2026-12-05', views: 40, dept: '회계' },
+      { no: 4, title: '연말 안내', writer: '박민수', date: '', views: 0, dept: '영업' },
+      ...Array.from({ length: 8 }, (_, i) => ({ no: 5 + i, title: `연습 글 ${5 + i}`, writer: '최', date: `2026-11-${String(20 + i).padStart(2, '0')}`, views: i, dept: '구매' })),
+    ]
+
+    const grid = new CombGrid(document.querySelector('#list'), {
+      columns, rows, rowKey: 'no',
+      sortMode: 'page',            // 받은 행 안에서 브라우저가 정렬
+      settingsId: 'example.plain', // 이 브라우저 localStorage에 저장
+      rememberSort: true,
+      isSelectable: (r) => r.writer !== '박민수', // 예: 남의 글은 못 고름
+      striped: true, // 홀짝 줄무늬 (짝수 행 기본 #f6f8fb)
+      maxHeight: 180, // 넘치면 표 안에서 스크롤, 머리글 고정
+      multiSort: true, // Shift+누름으로 여러 컬럼 정렬
+      actions: { showUser: ({ row }) => { document.querySelector('#status').textContent = `${row.writer} 정보 보기` } },
+    })
+    const status = document.querySelector('#status')
+    grid.on('rowClick', ({ row }) => { status.textContent = `${row.no}번 클릭` })
+    grid.on('settingsChange', () => { status.textContent = '설정 저장됨' })
+    grid.on('selectionChange', ({ keys }) => { status.textContent = `선택 ${keys.length}건: ${keys.join(',')}` })
+    document.querySelector('#choose').addEventListener('click', () => grid.openColumnChooser())
+    // 일괄 작업 줄: selectionChange로 개수를 보이고, 삭제는 고른 행을 빼고 다시 넣는다(서버라면 삭제 API 뒤 다시 불러오기)
+    const selbar = document.querySelector('#selbar')
+    grid.on('selectionChange', ({ keys }) => {
+      selbar.hidden = keys.length === 0
+      document.querySelector('#selcount').textContent = keys.length
+    })
+    document.querySelector('#selclear').addEventListener('click', () => grid.clearSelection())
+    document.querySelector('#seldelete').addEventListener('click', () => {
+      const gone = new Set(grid.getSelected())
+      if (!gone.size || !confirm(`${gone.size}건을 지울까요?`)) return
+      grid.setRows(grid.getRows().filter((r) => !gone.has(String(r.no))))
+      grid.clearSelection()
+    })
+    window.grid = grid // 시험용
+
+    // 라디오 = 하나만 선택 (예: 담당자 고르기)
+    const pick = new CombGrid(document.querySelector('#pick'), {
+      rowKey: 'id',
+      columns: [
+        { key: 'pick', title: '', type: 'radio' },
+        { key: 'name', title: '이름' },
+        { key: 'dept', title: '부서', width: 100 },
+      ],
+      rows: [{ id: 'u1', name: '홍길동', dept: '영업' }, { id: 'u2', name: '김철수', dept: '구매' }, { id: 'u3', name: '이영희', dept: '회계' }],
+      selectOnRowClick: true, // 행 어디를 눌러도 고름
+      striped: true,
+      colors: { header: '#fff4d6', odd: '#ffffff', even: '#fffaf0', hover: '#fff0c2', selected: '#ffe08a' }, // 색 직접 지정 예
+      onSelectionChange: (keys, rows) => { document.querySelector('#picked').textContent = rows.map((r) => r.name).join(',') },
+    })
+    window.pick = pick
+  </script>
+</body>
+</html>

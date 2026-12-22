@@ -1,0 +1,370 @@
+# CombGrid
+
+**0.x — early release.** Options and the saved-settings format may still change before 1.0; changes are noted in the release notes.
+
+A data grid for React, Vue 3 and plain web pages with per-user column personalization.
+
+- An administrator (or your code) decides which columns a screen offers; each user picks, orders and resizes the columns they want, and the choice is saved. Double-click (or double-tap) a column edge to fit it to its content (`maxFitWidth`, default 600px); `saveColumns: 'width'` keeps only the widths.
+- Sorting on the server, within the current page, or off.
+- One TypeScript core with no framework; a React component on top. A `<comb-grid>` web component is planned.
+- Planned: cell editing, and later a spreadsheet mode.
+
+Like cells in a honeycomb, it starts as a grid of cells and grows from there.
+
+## Plain JavaScript
+
+```js
+import { CombGrid } from 'comb-grid'
+import 'comb-grid/comb-grid.css'
+
+const grid = new CombGrid(document.querySelector('#list'), {
+  rowKey: 'id',
+  columns: [
+    { key: 'title', title: 'Title', hideable: false, sortable: true },
+    { key: 'writer', title: 'Writer', width: 100 },
+    { key: 'date', title: 'Date', width: 100, sortable: true, firstDirection: 'DESC' },
+  ],
+  rows: [],
+  sortMode: 'server',
+  settingsId: 'my-app.board.list', // saved in localStorage by default
+})
+grid.on('sortChange', ({ sort }) => load(sort))
+grid.setRows(rows)
+grid.openColumnChooser()
+```
+
+## One script file / web component
+
+No build tools and no modules? Use the single-file bundle:
+
+```html
+<link rel="stylesheet" href="comb-grid/dist/comb-grid.css">
+<script src="comb-grid/dist/comb-grid.iife.min.js"></script>  <!-- window.CombGrid, <comb-grid> -->
+
+<comb-grid id="list" row-key="id" sort-mode="page" card-view="600"></comb-grid>
+<script>
+  list.columns = [{ key: 'title', title: 'Title' }]
+  list.rows = [{ id: 1, title: 'Hello' }]
+  list.addEventListener('rowclick', (e) => console.log(e.detail.row))
+</script>
+```
+
+With a bundler, import the element from `comb-grid/element` and call `defineCombGridElement()`. Events are the core event names in lower case (`rowclick`, `rowschange`, `selectionchange`, ...). `list.grid` is the core instance.
+
+## React
+
+```tsx
+import { CombGrid } from 'comb-grid/react'
+
+<CombGrid rowKey="id" columns={columns} rows={rows} sortMode="server" sort={sort}
+  onSortChange={setSort} settingsId="my-app.board.list"
+  gridRef={(g) => (gridRef.current = g)} />
+```
+
+A column's `cell(row)` may return JSX; it is rendered into the cell with a portal.
+
+When you handle `onRowsChange`, pass the array you receive back as `rows` (a mapped copy also works, but resets undo). When you load new data, change `rowsVersion` (any value, such as a query id) so that `getChanges()` starts over: `<CombGrid rows={rows} rowsVersion={queryId} />`.
+
+## Vue 3
+
+**Experimental** (since 0.2.0): covered by tests, not yet used in a real app. Please report problems.
+
+```vue
+<script setup>
+import { ref } from 'vue'
+import { CombGrid } from 'comb-grid/vue'
+import 'comb-grid/comb-grid.css'
+const rows = ref([])
+</script>
+
+<template>
+  <CombGrid :columns="columns" v-model:rows="rows" row-key="id" settings-id="my-app.board.list"
+    :read-only="false" @row-click="open">
+    <template #cell-status="{ row }"><StatusBadge :value="row.status" /></template>
+  </CombGrid>
+</template>
+```
+
+- Options other than `columns` and `rows` are plain attributes (`row-key` → `rowKey`). An attribute with no value (`read-only`) means `true`.
+- Events use the option names: `@rows-change` = `onRowsChange`, `@row-click` = `onRowClick`, and so on.
+- `v-model:rows` gives you the edited rows back. Reactive proxies are unwrapped before they reach the grid.
+- Slot `#cell-<column key>` renders Vue content into that column's cells.
+- The core instance: a template ref's `getGrid()`, or `:grid-ref="(g) => …"`.
+- Only the values that changed are passed on when the parent re-renders, so a new event handler on every render does not redraw the grid.
+
+You can also use the core directly (`new CombGrid(div, options)` in `onMounted`, `destroy()` in `onUnmounted`) or `<comb-grid>` (set `isCustomElement` for the tag).
+
+Angular: use `<comb-grid>` with `CUSTOM_ELEMENTS_SCHEMA`.
+
+## Debug mode
+
+A separate plugin for tracking down problems. It is not in the main bundle, so production builds stay the same size.
+
+```js
+import { debug } from 'comb-grid/debug'
+new CombGrid(el, { ..., plugins: [debug()] })   // debug({ enabled, name, values, maskKeys, limit })
+```
+
+Without a bundler, add `dist/comb-grid.debug.iife.js` after the main script and use `plugins: [CombGridDebug.debug()]`.
+
+- Every action prints one console line (`[CombGrid list] rowsChange edit · 3행`; debug messages are in Korean for now), including decisions made inside the grid: change tracking reset because `rows` was a new array, edit commits (old/new value types), paste input shape, empty or duplicate row keys.
+- An error inside the grid (or anywhere on the page) is printed with the last actions (30 by default).
+- Console commands: `CombGridDebug.on()` / `off()` / `dump(name?)` / `copy(name?)` (state and log as text for a bug report) / `list()`.
+- On a deployed page, `localStorage['cg-debug'] = '1'` and reload turns it on; `'0'` forces it off.
+- Cell values are never printed unless `values: true` (only with test data). `maskKeys: true` hides row keys.
+
+## Row selection (checkbox / radio)
+
+```js
+columns: [
+  { key: 'sel', title: 'Select', type: 'check' }, // many rows; header = select all; Shift+click = range
+  // or { key: 'pick', title: '', type: 'radio' } for one row
+  ...
+],
+isSelectable: (row) => row.mine,
+onSelectionChange: (keys, rows) => { ... },
+```
+
+Clicking a selection cell never fires `rowClick`. Selection columns stay first and are not part of the user's column settings. Use `selected` for controlled selection, `getSelectedRows()` to read it, `keepSelection: true` to keep choices across server pages.
+
+## More options
+
+- **Freeze columns**: users drag the small ice icon above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`.
+- **Striped rows and colors**: rows alternate background by default (`striped: false` to turn off), `colors: { background, header, odd, even, hover, selected }` (or CSS variables).
+- **Fixed header**: give `height` or `maxHeight`; the grid scrolls inside and the header stays.
+- **Keyboard**: arrow keys, Home/End, PageUp/PageDown, Enter (row click, or edit on editable cells), Space (select).
+- **Sorting**: `sortMode: 'server' | 'page' | 'client' | 'none'`, `multiSort` (Shift+click), `isPinned` rows stay on top.
+- **Cell actions**: column `action: 'name'` + grid `actions: { name: fn }`.
+- **Card view (phones)**: `cardView: 600` draws cards instead of a table when the grid is narrower than 600px. Place columns with `card: 'title' | 'lead' | 'meta' | 'hidden'`. On an editable grid, tapping a card opens an edit sheet; on a grid with no row click (`onRowClick`, `rowHref`), it opens a read-only **detail sheet** listing every column with its name (`cardDetail: false` turns it off); `cardInline: true` (default for checkboxes) edits a short value right on the card. While narrow, a **Table view / Card view** button above the grid lets users see the same table as on a PC; the choice is saved as `view` in user settings (`getView()`, `setView()`, `viewChange` event). Grids that save no settings can pass `defaultView` and remember `onViewChange` themselves.
+- **Card view on wide screens (user's choice)**: in the View tab, users can turn on *Show the Card view button on wide screens too* (off by default, only on grids with `cardView`). The wide-screen choice is saved separately (`wideView`, `getWideView()`, `setWideView()`), so cards on a PC don't change the phone, and vice versa. Wide cards are laid out several per row (`--cg-card-min`, default 320px). Tapping a card on a read-only grid opens a **quick view panel** on the right (the cards narrow to one column; tap again, × or Esc closes); on phones it is the bottom detail sheet.
+- **Buttons per row state**: a button's `visible(row)` hides it for that row (table and cards), `disabled(row)` greys it out.
+- **Virtual scrolling**: with `height`/`maxHeight` and 200+ rows (`virtual`), only the visible rows are drawn. Keyboard, ranges, copy, frozen columns and editing still work across the whole list. `virtual: false` turns it off.
+- **Theme**: colors are CSS variables, set on the grid's container or `:root`. `--cg-accent` alone derives stripes, hover, current and selected row colors. Others: `--cg-bg`, `--cg-head-bg`, `--cg-head-color`, `--cg-text`, `--cg-muted`, `--cg-border`, `--cg-line`, `--cg-line-v`, `--cg-radius`, `--cg-hover-bg`, `--cg-selected-bg`, `--cg-range-bg`, `--cg-error`, `--cg-error-bg`, `--cg-added`, `--cg-modified`, `--cg-freeze`, `--cg-primary`, `--cg-cell-padding`.
+- **Buttons and your page's CSS** (since 0.2.0): the grid's own buttons ignore page-wide rules such as `button { … }`, `button:hover` or `.content button { … }`. Rules with an id (`#app button`) still win. To restyle them on purpose, use the `--cg-*` variables, or a selector stronger than four classes. Buttons you render yourself inside cells or dialogs are left alone.
+- **Accessibility**: checked with axe-core; virtual rows carry `aria-rowindex`, paste and validation results are announced through a live region.
+
+## Data grid: editing and Excel paste
+
+There is no separate edit mode. Mark columns `editable` and users edit in place: double-click, Enter, F2 or just start typing (a tap on phones). Enter commits and moves down, Tab moves right, Esc cancels.
+
+```js
+const grid = new CombGrid(el, {
+  rowKey: 'id', rows,
+  createRow: () => ({ id: crypto.randomUUID() }),  // rows added by paste / addRow
+  onRowsChange: (rows, reason) => save(rows),       // edits produce a new array
+  columns: [
+    { key: 'item', title: 'Item', editable: true, required: true, maxLength: 100 },   // required → red * in the header
+    { key: 'qty', title: 'Qty', editable: true, editor: 'number', validate: (v) => (v <= 0 ? 'must be > 0' : null) },
+    { key: 'price', title: 'Price', editable: true, editor: 'money' },             // always 1,234 · integer by default · accepts "1,200원"
+    { key: 'rate', title: 'Rate', editable: true, editor: 'number', decimals: 2 },  // comma: false turns off the thousands separator
+    { key: 'due', title: 'Due', editable: true, editor: 'date', pasteAliases: ['Due date'] },
+    { key: 'state', title: 'State', editable: true, editor: 'select', options: ['OPEN', 'DONE'] },
+  ],
+})
+grid.validate()      // marks invalid cells, returns [{ rowKey, colKey, message }]
+grid.getChanges()    // { added, modified, removed } since load / acceptChanges()
+grid.setRows(data, { reset: true })   // newly loaded: start change tracking over
+```
+
+Change tracking starts from the first rows and is reset only by `acceptChanges()`, `setRows(rows, { reset: true })` or a new `rowsVersion`. Passing a different array alone keeps it, so edits survive a host that maps the rows it gets from `onRowsChange`. On a grid created empty, the first rows passed in become the base.
+
+Copy a range in Excel, click a cell and press Ctrl+V: cells fill from there and missing rows are created. If the copied range includes the header row, columns are matched by name (`title`, `label`, `pasteAliases`). Values are converted to the column's `editor` type; cells that do not fit stay as typed and are marked red. Ranges (Shift+arrows, drag), Ctrl+C/X, Delete and Ctrl+Z/Y work too. Use `setValue(row, text)` when one spreadsheet cell maps to several fields.
+
+Pasting 100+ lines (`pastePreview`) first shows which Excel column goes where and the first rows, with Paste / Cancel. Server-side row errors after saving: `grid.setErrors([{ rowKey, colKey, message }])`. Date cells have a calendar button (Alt+↓); select lists longer than 10 become type-to-search.
+
+### Cell events (since 0.2.0)
+
+| Option | Event (`grid.on`) | When |
+|---|---|---|
+| `onCellDblClick(e)` / `onRowDblClick(row, rowKey, event)` | `cellDblClick` / `rowDblClick` | double-click on a cell that is not editable (on editable cells a double-click starts editing) |
+| `onCellEditStart(e)` / `onCellEditEnd(e)` | `cellEditStart` / `cellEditEnd` | a cell editor opens / closes (`e.cancelled` when not committed) |
+| `onCellChange(changes, reason)` | `cellChange` | cell values changed by one action (edit, paste, clear, fill, undo, redo): `[{ rowKey, row, column, oldValue, value }]`. New and removed rows come only through `rowsChange` |
+| `onCellKeyDown(event, cell)` | `cellKeyDown` | a key on a cell (outside the editor). Call `event.preventDefault()` and the grid does not handle the key |
+| `onCellCopy(e)` | `cellCopy` | Ctrl+C / Ctrl+X and quick copies. Change `e.text` to copy other text, `e.cancel()` to copy nothing (a cancelled cut clears nothing). `e.cut` is true for cut |
+| `onColumnResize(key, width)` | `columnResize` | a column width was dragged or fitted (`width` null = default) |
+
+```js
+// a pick-list popup: double-click a row = OK
+new CombGrid(el, { rowKey: 'id', rows, columns, select: 'row', onRowDblClick: (row) => choose(row) })
+```
+
+Examples: `examples/plain.html` (list), `examples/datagrid.html` (editing), `examples/element.html` (single script / web component), `examples/react.html` (React, build with `npm run example:react`).
+
+## Column types and button columns
+
+A column type is a bundle of column defaults (and how to draw the cell). Register it once, then write only `type` in each column — this also works for column definitions stored as JSON.
+
+```js
+CombGrid.defineColumnType('link', { width: 200, render: ({ row, column }) => makeLink(row[column.key]) })
+// columns: { key: 'url', title: '구매 링크', type: 'link', editable: true }   — values written on the column win
+```
+
+Per-grid types go in the `columnTypes` option. A type may build on another (`{ type: 'button', buttons: [...] }`).
+
+The built-in `button` type draws buttons in each row:
+
+```js
+{ key: '_act', title: '', type: 'button', buttons: [
+  { name: 'copy', text: '복사' },
+  { name: 'toggle', text: (row) => (row.off ? '되살리기' : '빼기') },
+  { name: 'remove', text: '삭제', tone: 'danger', confirm: '이 줄을 지울까요?', disabled: (row) => row.done },
+] }
+// actions: { copy: ({ row, rowKey }) => ..., toggle: ... }   — `remove` is built in (removeRows)
+```
+
+Pressing a button runs `actions[name]` (or the built-in `remove`) after the optional confirm dialog, and fires `buttonClick` / `onButtonClick` (`buttonclick` on the web component). Button columns are not sortable, hideable, resizable, copied or pasted. Keyboard: on a button cell, Enter/Space presses the button, ←→ picks among several. On cards they sit in a row at the bottom (`card: 'actions'`). See `examples/buttons.html`.
+
+## Alignment, header groups and merged cells
+
+```js
+new CombGrid(el, {
+  headerAlign: 'center', valign: 'top',            // grid defaults (a column value wins)
+  columns: [
+    { key: 'no', title: 'Order no.', mergeSame: true },                    // same values one under another → one cell (rowspan)
+    { key: 'name', title: 'Customer', mergeSame: true, mergeBy: 'no' },    // …only inside the same order no.
+    { key: 'price', title: 'Price', editor: 'money', headerAlign: 'right' },
+    { key: 'city', title: 'City', group: 'Ship to' },                      // neighbours with the same group get one header cell above (colspan)
+    { key: 'zip', title: 'Zip', group: 'Ship to', valign: 'bottom' },
+  ],
+})
+```
+
+- `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. Order: column → grid → type default (numbers and money right). A header follows its cell alignment unless `headerAlign` is given.
+- `group`: header groups, one level. Ungrouped headers span both header rows. Groups follow the current column order (moving a column out splits the group).
+- `mergeSame`: display only — editable columns are not merged; empty values are not merged; merges are recomputed after sorting. Keyboard ↑↓ treats a merged cell as one cell.
+- Free cell merging (colspan/rowspan from a function) is left for the spreadsheet add-on.
+- Drag a header to move the column (`columnMove`, default on; off with `saveColumns: 'width'`; `movable: false` per column). Dropping it left of the freeze line freezes it too, dragging a frozen column out unfreezes it (the freeze count goes up or down by one). Esc cancels. The order is saved in the user settings; `columnMove` / `onColumnMove` report it.
+- Resizing a column moves only its right edge: columns on its left keep their width (a width-less column on the left is fixed at its current width when you let go).
+
+See `examples/layout.html`.
+
+## Personal settings (the settings window)
+
+CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'settings', 'excel', 'csv', 'columns']`).
+
+The window works like a phone's settings app: a list of sections on the left, the chosen section on the right (on phones, a list screen and a section screen with *‹ All settings*). The list is split by how often people touch things:
+
+- **Often changed · this table**: *Columns* (opens first) and *This table* (rows per page, page-number style, tree or flat, merge same values, total row, "This table only").
+- **Set once · all tables**: *Look*, *Text & values*, *Behavior*, *Cards* (grids with `cardView`), *Language & transfer*.
+
+Every change previews on the grid right away. **Save** and **Cancel** sit in a footer that never scrolls away: Save keeps everything, Cancel (or Esc, or a click outside) puts everything back as it was when the window opened. *Reset this section* resets only the open section. Sections that differ from the defaults get a dot in the list, and *Find a setting* searches every section. `openSettings('look')` opens a given section (`'view'` and `'paging'` still work).
+
+
+- **Columns**: show/hide, order, width. Columns are listed by header group (a group checkbox toggles the whole group, half-checked when mixed, with a 4/5 count and a fold arrow). Drag a row to reorder (mouse: anywhere on the row; touch: the ⋮⋮ grip); drag a group row to move the whole group. A search box appears above 15 columns. 📌 freezes up to that column. "Group header row: show / hide" lets users drop the group row. The table behind the window previews every change; **Cancel** (or Esc) restores it and **Apply** saves it.
+- **View**: theme, per-item colors (header, second row, hover, current row, selected row — only colors that suit the theme are offered), font size (4 steps), font (only fonts installed on this PC), row height (3 steps), stripes, "always show ▲▼", floating header, freeze on/off, "shade the current row". Changes apply immediately to **every CombGrid on the page** and are saved per user. Per table, users can also turn off **merge same values** (cells merged with `mergeSame` show one value per row, on screen and in Excel; `setMerge()`) and switch a tree to the flat view. Turn on **This table only** to give one table its own look (saved with that table's settings).
+- **This table**: rows per page and page-number style, plus the per-table switches above.
+
+The View tab is grouped into **Look / Text & values / Behavior / Cards / Move my settings**, and shows only what applies to that grid. Besides theme, colors, font and row height, users can pick: grid lines (all · rows only · none) and line strength; long text wrapped or cut to one line with … (full text on hover); empty values as blank, `-` or *(none)*; date format (2026-12-20 · 2026.12.20 · 2026/12/20 · 26.12.20 — display only, copy and Excel keep the value); negative numbers in red; header bold and wrapping; where Enter goes after editing (down · right · stay); pager above or below; whether to ask before actions like delete (a button with `confirmAlways: true` always asks); card width on wide screens; and, per table, whether to show the total row. **Move my settings** shows the appearance as text to copy into another PC's or a colleague's settings window (works on plain-http sites too).
+
+The View tab also offers a **sort mark color** (text color by default, theme accent and 14 more — `SORT_COLORS` — or any color from the browser's color picker; saved as `sortColor`, CSS variable `--cg-sort-color`). With *always show ▲▼* on, the mark works like a traffic light: both dim when unsorted, only the top or bottom lit when sorted.
+
+Themes: `basic` (default), `gray`, `nature`, `warm`, `navy` (dark header), `vivid`. Give only `--cg-accent` and the stripe, hover, current-row and selected colors are mixed from it automatically. `examples/theme.html` lets you pick colors, preview them and copy the CSS variables or a `themes` entry. Developers pick a starting theme with `theme: 'nature'`, add company themes with `themes: [...]`, split appearance by screen type with `appearanceGroup: 'input'`, or hide the View tab with `appearanceSettings: false`. Until a user picks a theme, your own CSS variables stay in charge.
+
+On phones, bottom sheets (card edit/detail, confirm) have a **grab handle**: drag it down to close (a short drag snaps back).
+
+Appearance is stored in `localStorage`; pass `appearanceStore` (for example the same `httpSettingsStore`) to keep it on the server too — the local copy is used for an instant first paint, then the server copy wins if it differs.
+
+## Paging, export and header filters
+
+- **Paging** `paging: true | { mode: 'local' | 'server', style: 'block' | 'slide', blockSize, pageSizes, pageSize, total, page, limit: { count, pages }, onLimit }`. `block` shows 10 pages at a time (« ‹ 1 … 10 › »). In `server` mode the grid only draws the pager and fires `pageChange` / `onPageChange(page, pageSize)`. `limit` stops counting at e.g. "1,000+" and asks users to narrow the search — **enforce the same limits on the server**; the screen value is only a hint. Rows per page is saved per user.
+- **Excel / CSV** `toolbar: ['excel', 'csv']`, `excel: { fileName, sheetName, rows, onExport }`. The `.xlsx` is written without any library and keeps what the user sees: chosen columns, order, widths, header groups, merged cells, frozen panes, number/date formats and the summary row. CSV starts with a BOM and guards against formula injection (`= + - @`). For data the browser does not hold (server paging), `onExport(layout)` hands you the layout so the server can build the same file.
+- **Header filters** `toolbar: ['filter']` adds a filter row (column option `filter: true | 'text' | 'number' | 'date' | 'select'`). Text matches every word; numbers and dates take `10~20`, `>=100`, `2025-01~03`; select columns open a checklist (`{ values }` = keep these; when a column has more than 500 distinct values the list is cut and unchecking gives `{ except }` = drop these, so values outside the list stay). `filterMode: 'server'` only reports `filterChange` — apply the **same rules and an allow-list of columns** on the server.
+
+## Scrolling, freezing and merged cells
+
+- **Floating header** (default on): when the page scrolls past the header, the real header (sorting, resizing, filters still work) sticks to the top. `stickyTop: 56` or a function for sites with a fixed top bar.
+- **Floating horizontal scrollbar** (default on): a wide table's scrollbar stays at the bottom of the window. `height: 'fill'` fits the table to the rest of the window instead.
+- **Total row position**: users pick *Total row: Pinned to the bottom* (default) or *At the end of the table* under Settings → Behavior (`summaryPosition`). Pinned keeps the total rows at the bottom of an inner-scrolling table, and on page-scrolling tables floats them at the bottom of the screen (above the floating scrollbar) until the table's end comes into view. Excel output is the same either way.
+- **Freeze rows**: off by default — users turn on *Freeze rows (drag ❄ down)* under Settings → Behavior, then drag the handle on the left edge down (`freezeRows` in settings). It needs scrolling inside the table, so turning it on also switches *Scrolling* to *Inside the table (fits the screen)*. Users pick *Scrolling: Whole page / Inside the table* themselves (`scrollMode`); the default follows your `height`/`maxHeight`. `defaultFreezeRows` turns row freezing on by default. Column freezing stays on by default (*Freeze columns*).
+- **Merged cell text** follows the scroll inside long merged blocks, both in inner-scroll tables and when the page scrolls (it stays under the floating header and stops at the end of the block).
+
+## Selection, copying and marks
+
+- `select: 'none' | 'row' | 'rows' | 'cell' | 'cells'`. `rows` works like a file explorer (click = only this row, Ctrl+click = add/remove, Shift+click = range); `row` follows the arrow keys; `cell` disables range dragging; `cells` is the Excel-like range (the default without the option).
+- `rowHref: (row) => url` makes rows behave like links: Ctrl/⌘+click (except in `rows` / `cells`, where Ctrl+click adds to the selection) or middle-click opens a new tab.
+- **Quick copy**: Alt+click copies a cell, Alt+Shift+click a row, Alt+double-click selects a cell's text. Double-click and **hold** (mouse only; on phones use the system long-press copy): at 700 ms the whole cell text is selected, at 1300 ms it is copied. *Why 700 and 1300? Both are primes. The author's first program printed primes, and 13 felt just right.* Ctrl+Space selects the column, Shift+Space the row.
+- Excel keys: Ctrl+arrows, Ctrl+Shift+arrows, Ctrl+D / Ctrl+R (fill), Ctrl+Enter (fill the range), Ctrl+; (today).
+- **Strikethrough** (Ctrl+5, as in Excel): users strike out rows they have finished. Saved per user by row key, so it survives paging and sorting (`marks: false` to turn off, `markChange` / `onMarkChange` to store it in your own database).
+- **Summary row**: column `summary: 'sum' | 'avg' | 'count' | 'min' | 'max' | fn`, extra `summaryRows`, and `rangeSummary` shows count / sum / average of the selected cells.
+
+## Tree (parent–child rows)
+
+Keep your rows flat and give each row its parent's key. Rows whose parent is missing (another page, deleted) or that form a loop show as top-level rows, so bad data never hides a row.
+
+```js
+new CombGrid(el, {
+  rowKey: 'id',
+  rows: [
+    { id: 'k', name: 'Keyboard', qty: 10, amount: 350000 },
+    { id: 'ks', name: 'Keyboard skin', qty: 7, amount: 35000, parentId: 'k' },
+  ],
+  tree: { parentKey: 'parentId', column: 'name' },   // parentKey: field name or (row) => key
+  columns: [
+    { key: 'name', title: 'Item' },
+    { key: 'amount', title: 'Amount', editor: 'money', treeSum: 'all' }, // parent shows own + children
+  ],
+})
+```
+
+- **▸ / ▾** in the tree column (or ← → on the keyboard, like a file explorer) collapses and expands. `expandRow(key)`, `expandAll()`, `collapseAll()`, `isExpanded(key)`, `treeToggle` event. Collapsed rows still count in the summary row and the Excel file.
+- **Sorting** happens among siblings only, so children stay under their parent. A **filter** that matches a child keeps its ancestors visible. **Local paging** pages by top-level rows; children stay on their parent's page.
+- **Tree or flat**: users switch with *Show as tree* in the settings window (saved per table). The flat view keeps each row in its own place (sort by number and options sit at their own numbers) and shows `↳ parent` before child rows (`parentLabel`). To drive it from your own buttons pass `tree.view` and listen to `onTreeViewChange`; `tree.defaultView` only sets the start.
+- **Totals**: `treeSum: 'all'` (own value + all descendants) or `'children'` (descendants only) on a column. That cell is read-only on rows that have children, because it shows a total.
+- **Editing**: `addChildRow(parentKey, row?)` inserts after the parent's last descendant and expands it. `removeRows(keys)` removes descendants too unless `{ keepChildren: true }`; `getDescendantKeys(key)` lets you ask first. The built-in **remove** button asks *This row only / Remove all / Cancel* when the row has children. Rows added by pasting past the end are top-level rows.
+- **Cards** indent child cards and show a *▾ n* button on parents. **Excel** groups child rows with the sheet outline (the [–] / [+] at the left) and indents the tree column.
+
+## Languages
+
+Each language is **one file** holding everything for that language: screen texts and input messages, theme/color/font names, the `Intl` code used for number format and sorting, the default Excel font, and the yes/no words accepted when pasting. Korean (`ko`, default), English (`en`) and Simplified Chinese (`zh`) are built in.
+
+```js
+CombGrid.setLocale('en')          // every grid on the page redraws in English ('en-US' finds 'en'; 'auto' = browser language)
+CombGrid.addLocale({ code: 'ja', name: '日本語', intl: 'ja-JP', texts: { empty: 'データがありません。' } })  // missing entries fall back to English
+new CombGrid(el, { locale: 'en', texts: { empty: 'Nothing yet' } })  // one grid only (texts on top of the language file)
+```
+
+Users can pick the language at the top of the **View** tab; the choice is saved with their appearance (server too, with `appearanceStore`). Hide it with `localePicker: false`. If your site has its own language switcher, let it own the language:
+
+```js
+CombGrid.linkLocale(i18n.language, (code) => i18n.changeLanguage(code))  // picker in the View tab asks your site
+i18n.on('languageChanged', (code) => CombGrid.setLocale(code))           // your switcher drives every grid
+```
+
+Adding a language is a single file in `src/i18n/` (copy `en.ts`); the type check reports anything missing.
+
+## Icons
+
+Built-in icons (toolbar, tree arrow, pager, freeze handle, column grip, view switch, close) are line icons in the shape of [Lucide](https://lucide.dev) (ISC, notice in LICENSE), bundled as a few inline SVGs — no icon package is needed. Swap any of them page-wide, either inner SVG content (24×24, stroked with `currentColor`) or a whole `<svg>`:
+
+```js
+CombGrid.setIcons({ filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>', close: '<svg viewBox="0 0 16 16">…</svg>' })
+```
+
+Names: `columns`, `settings`, `filter`, `download`, `chevronRight`, `chevronLeft`, `chevronsLeft`, `chevronsRight`, `close`, `grip`, `moreVertical`, `snowflake`, `cards`, `table`. Buttons keep their text or accessible names; icons are `aria-hidden`.
+
+## Plugins
+
+Features that don't belong in a general-purpose grid plug in from outside: `new CombGrid(el, { ..., plugins: [myPlugin] })`, where a plugin is `{ name, install(grid, host) }` and `install` may return a cleanup function (called on `destroy()`, in reverse order). The same name attaches once; check with `grid.hasPlugin(name)`. Spreadsheet features (formulas and the like) will live in their own entry point this way, so grids that don't use them never load that code.
+
+## User manual
+
+`docs/manual/ko.md` is a manual for the people who use the screens (Korean first; English later). It is MIT like the code: copy it into your product's help or project deliverables and delete the sections (marked ☐ with the option that turns them on) your screens do not use.
+
+## Settings storage
+
+`settings: 'local'` (default), `false`, `httpSettingsStore({ url: (id) => `/api/user-config/grid:${id}` })` (GET/PUT JSON, cached in the browser), or your own `{ load(id), save(id, settings) }` (may return promises). The merge rules live in the core, so every store behaves the same: new columns appear next to their neighbour in the definition (hidden unless `newVisible`) and are flagged "new" until the user opens the settings window, removed columns are dropped, `hideable: false` columns always show.
+
+## Contributing
+
+Contributions go to the **`potluck`** branch — everyone brings something to share.
+
+- Please open pull requests against `potluck`, not `main`. (If you pick `main` by mistake, we'll just move it.)
+- Pull requests to `potluck` are welcome and merged generously. Being merged into `potluck` does not mean the change goes into a release as-is: we pick what fits, sometimes only part of it, and bring it into the next version.
+- Every contribution is credited, even a one-line fix — through your commit, a `Co-authored-by` line when we adapt it, and the changelog.
+- Bug reports and ideas are welcome in Issues.
+
+Branches: `main` is the released version, `develop` is where the next version is built, `potluck` is where contributions arrive.
+
+## License
+
+MIT

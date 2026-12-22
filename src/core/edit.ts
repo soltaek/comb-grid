@@ -1,0 +1,267 @@
+/**
+ * 데이터그리드 편집 규칙 (DOM 없음, 시험 가능).
+ * - 엑셀 복사 글(탭 구분) 읽기·만들기
+ * - 칸 형식(editor)별 글자 → 값 바꾸기와 검사
+ * - 붙여넣기 계획: 머리글 줄을 같이 복사했으면 이름으로, 아니면 누른 칸부터 차례로
+ */
+import type { AnyRow, CombGridColumn, EditorOption } from './types.js'
+import { booleanWords, formatNumber, ko } from '../i18n/index.js'
+
+/**
+ * 엑셀에서 복사한 글(탭 구분)을 행·칸으로 나눈다.
+ * 엑셀은 칸 안에 줄바꿈(Alt+Enter)이나 큰따옴표가 있으면 그 칸을 "..."로 감싸고, 안의 "는 ""로 적는다.
+ * 줄 단위로 자르면 그런 칸이 두 줄로 쪼개지므로 글자 단위로 읽는다.
+ */
+export function parseTsv(text: string): string[][] {
+  const _rows: string[][] = []
+  let _row: string[] = []
+  let _cell = ''
+  let _quoted = false
+  let _position = 0
+  const _source = text.replace(/\r\n?/g, '\n')
+  while (_position < _source.length) {
+    const _char = _source[_position]
+    if (_quoted) {
+      if (_char === '"' && _source[_position + 1] === '"') { _cell += '"'; _position += 2; continue }
+      if (_char === '"') { _quoted = false; _position++; continue }
+      _cell += _char; _position++; continue
+    }
+    if (_char === '"' && _cell === '') { _quoted = true; _position++; continue } // 칸 첫 글자의 "만 감싸기 시작
+    if (_char === '\t') { _row.push(_cell); _cell = ''; _position++; continue }
+    if (_char === '\n') { _row.push(_cell); _rows.push(_row); _row = []; _cell = ''; _position++; continue }
+    _cell += _char; _position++
+  }
+  if (_cell !== '' || _row.length) { _row.push(_cell); _rows.push(_row) }
+  // 끝의 빈 줄만 뺀다. 가운데 빈 줄은 엑셀처럼 빈 행으로 남긴다(빼면 아래 줄이 위로 밀린다)
+  while (_rows.length && _rows[_rows.length - 1].every((c) => c.trim() === '')) _rows.pop()
+  const _width = Math.max(0, ..._rows.map((r) => r.length))
+  return _rows.map((r) => (r.every((c) => c.trim() === '') ? Array<string>(_width).fill('') : r))
+}
+
+/** 행·칸 → 엑셀에 붙일 수 있는 글 (탭·줄바꿈·"가 있는 칸은 "..."로 감쌈) */
+export function toTsv(cells: string[][]): string {
+  const _quote = (v: string) => (/[\t\n\r"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+  return cells.map((r) => r.map(_quote).join('\t')).join('\r\n')
+}
+
+// 옵션 값은 숫자일 수도 있다(JS에서 { value: 1 }). 비교는 글자로, 돌려주는 값은 원래 값 그대로
+const optionOf = (o: EditorOption) => (typeof o === 'object' && o !== null ? { value: o.value, label: String(o.label) } : { value: o, label: String(o) })
+const normalizeName = (s: unknown) => String(s ?? '').replace(/\s+/g, '').toLowerCase()
+
+/** 선택 목록 칸에 보일 글자 (값 → 이름) */
+export function optionLabel(column: CombGridColumn<AnyRow>, value: unknown): string {
+  if (value === null || value === undefined) return ''
+  const _option = (column.options ?? []).map(optionOf).find((x) => String(x.value) === String(value))
+  return _option ? _option.label : String(value)
+}
+
+// 늘 알아듣는 낱말 + 등록된 언어 파일들의 yes/no (예·네·是 …)
+const TRUE_WORDS = ['y', 'yes', 'true', '1', 'o', 'v', '✓', '✔']
+const FALSE_WORDS = ['', 'n', 'no', 'false', '0', 'x']
+
+/** 편집 문구 (기본 한국어, 그리드 texts로 바꿈) */
+export interface EditTexts {
+  required: string
+  notNumber: string
+  notMoney: string
+  /** {n} = 자릿수 */
+  tooManyDecimals: string
+  notInteger: string
+  /** {n} = 최대 글자 수 */
+  tooLong: string
+  notDate: string
+  notOption: string
+  notBool: string
+}
+
+/** 편집 문구 기본값 (한국어, 언어 파일 i18n/ko.ts에서) */
+export const DEFAULT_EDIT_TEXTS: EditTexts = {
+  required: ko.texts.required,
+  notNumber: ko.texts.notNumber,
+  notMoney: ko.texts.notMoney,
+  tooManyDecimals: ko.texts.tooManyDecimals,
+  notInteger: ko.texts.notInteger,
+  tooLong: ko.texts.tooLong,
+  notDate: ko.texts.notDate,
+  notOption: ko.texts.notOption,
+  notBool: ko.texts.notBool,
+}
+
+/**
+ * 글자 → 칸 형식의 값. 바꿀 수 없으면 글자를 그대로 두고 error를 돌려준다(붙인 내용을 보고 고칠 수 있게).
+ * - number: 쉼표·공백 빼고 숫자, 빈 칸은 null
+ * - date: 2026-12-17 · 2026.12.17 · 2026/12/17 · 20261217 → '2026-12-17', 빈 칸은 null
+ * - select: 값이나 이름(공백·대소문자 무시)으로 찾아 값으로
+ * - checkbox: Y/N·1/0·예/아니오·O/X → true/false
+ * - text(기본): 글자 그대로
+ */
+export function convertText(column: CombGridColumn<AnyRow>, text: string, texts: EditTexts = DEFAULT_EDIT_TEXTS): { value: unknown; error?: string } {
+  const _source = text ?? ''
+  switch (column.editor ?? 'text') {
+    case 'number':
+    case 'money': {
+      const _money = column.editor === 'money'
+      let _cleaned = _source.replace(/[,\s]/g, '')
+      if (_money) _cleaned = _cleaned.replace(/^(₩|\\|KRW)/i, '').replace(/(원|KRW)$/i, '')
+      if (_cleaned === '') return { value: null }
+      const _number = Number(_cleaned)
+      if (!(Number.isFinite(_number) && /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(_cleaned))) return { value: _source, error: _money ? texts.notMoney : texts.notNumber }
+      const _error = findDecimalsError(column, _number, texts)
+      return _error ? { value: _source, error: _error } : { value: _number }
+    }
+    case 'date': {
+      const _cleaned = _source.trim().replace(/\.$/, '')
+      if (_cleaned === '') return { value: null }
+      const _match = _cleaned.match(/^(\d{4})[-./\s]\s*(\d{1,2})[-./\s]\s*(\d{1,2})(?:\D.*)?$/) ?? _cleaned.match(/^(\d{4})(\d{2})(\d{2})$/)
+      if (_match) {
+        const [_year, _month, _day] = [Number(_match[1]), Number(_match[2]), Number(_match[3])]
+        const _date = new Date(Date.UTC(_year, _month - 1, _day))
+        if (_date.getUTCFullYear() === _year && _date.getUTCMonth() === _month - 1 && _date.getUTCDate() === _day) {
+          return { value: `${_match[1]}-${String(_month).padStart(2, '0')}-${String(_day).padStart(2, '0')}` }
+        }
+      }
+      return { value: _source, error: texts.notDate }
+    }
+    case 'select': {
+      if (_source.trim() === '') return { value: null }
+      const _normalized = normalizeName(_source)
+      const _option = (column.options ?? []).map(optionOf).find((x) => normalizeName(x.value) === _normalized || normalizeName(x.label) === _normalized)
+      return _option ? { value: _option.value } : { value: _source, error: texts.notOption }
+    }
+    case 'checkbox': {
+      const _normalized = normalizeName(_source)
+      const _words = booleanWords()
+      if (TRUE_WORDS.includes(_normalized) || _words.yes.has(_normalized)) return { value: true }
+      if (FALSE_WORDS.includes(_normalized) || _words.no.has(_normalized)) return { value: false }
+      return { value: _source, error: texts.notBool }
+    }
+    default:
+      return { value: _source }
+  }
+}
+
+/** 숫자 형식(number·money)인지 */
+export const isNumeric = (c: CombGridColumn<AnyRow>) => c.editor === 'number' || c.editor === 'money'
+
+/** 소수 자릿수 제한 (number는 decimals가 있을 때만, money는 기본 0) */
+function findDecimalsError(column: CombGridColumn<AnyRow>, value: number, texts: EditTexts): string | undefined {
+  const _max = column.decimals ?? (column.editor === 'money' ? 0 : undefined)
+  if (_max === undefined) return undefined
+  const _fraction = (String(value).split('.')[1] ?? '').replace(/e.*$/i, '')
+  if (_fraction.length <= _max) return undefined
+  return _max === 0 ? texts.notInteger : texts.tooManyDecimals.replace('{n}', String(_max))
+}
+
+/**
+ * 화면에 보일 글자 (표·카드 같은 규칙). 체크박스는 따로 그린다.
+ * - number: 천 단위 쉼표(comma가 false가 아니면), money: 늘 쉼표
+ * - select: 값 대신 이름
+ */
+export function formatValue(column: CombGridColumn<AnyRow>, value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number' && isNumeric(column)) {
+    if (column.editor === 'number' && column.comma === false) return String(value)
+    return formatNumber(value, { maximumFractionDigits: column.decimals ?? 10 })
+  }
+  if (column.editor === 'select') return optionLabel(column, value)
+  return String(value)
+}
+
+/** 사용자 보기 설정의 값 표시 (빈 값 표시·날짜 모양). 화면용 — 복사·엑셀은 원래 값 */
+export interface DisplayOptions {
+  /** 빈 값 자리에 보일 글자 (표에서만) */
+  empty?: string
+  /** 날짜 모양 */
+  date?: 'dot' | 'slash' | 'short'
+}
+
+/** 날짜 칸인지 (편집기가 date이거나 거르기가 date) */
+const isDateColumn = (column: CombGridColumn<AnyRow>) => column.editor === 'date' || column.filter === 'date'
+
+/** 화면에 보일 글자: formatValue + 날짜 모양 + 빈 값 표시 */
+export function displayText(column: CombGridColumn<AnyRow>, value: unknown, display?: DisplayOptions): string {
+  let _text = formatValue(column, value)
+  if (display?.date && typeof value === 'string' && isDateColumn(column)) {
+    const _match = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(value)
+    if (_match) {
+      const [, _y, _m, _d, _rest] = _match
+      _text = display.date === 'dot' ? `${_y}.${_m}.${_d}${_rest}` : display.date === 'slash' ? `${_y}/${_m}/${_d}${_rest}` : `${_y.slice(2)}.${_m}.${_d}${_rest}`
+    }
+  }
+  return _text === '' && display?.empty ? display.empty : _text
+}
+
+/** 칸 정렬: 지정이 없으면 숫자·금액은 오른쪽 */
+export const alignOf = (c: CombGridColumn<any>) => c.align ?? (c.editor === 'number' || c.editor === 'money' ? 'right' : undefined)
+
+/** 값이 비었는지 (필수 검사·빈 줄 판단) */
+export const isBlank = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '')
+
+/** 값 검사: 형식 → 필수 → 컬럼 validate 순서. 문제가 없으면 undefined */
+export function checkValue<R>(column: CombGridColumn<R>, value: unknown, row: R, texts: EditTexts = DEFAULT_EDIT_TEXTS): string | undefined {
+  const _edit = column.editor ?? 'text'
+  // 형식 검사: 이미 바뀐 값(숫자·참거짓)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
+  if (!isBlank(value) && !column.setValue && _edit !== 'text') {
+    const _numeric = _edit === 'number' || _edit === 'money'
+    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean')
+    const _error = _typed
+      ? _numeric ? findDecimalsError(column as CombGridColumn<AnyRow>, value as number, texts) : undefined
+      : convertText(column as CombGridColumn<AnyRow>, String(value), texts).error
+    if (_error) return _error
+  }
+  if (column.maxLength !== undefined && _edit === 'text' && !column.setValue && typeof value === 'string' && [...value].length > column.maxLength) {
+    return texts.tooLong.replace('{n}', String(column.maxLength))
+  }
+  if (column.required && (isBlank(value) || value === false)) return texts.required
+  return column.validate?.(value, row) || undefined
+}
+
+/** 붙여넣기 계획: 어느 글자 칸이 어느 컬럼으로 가는지 */
+export interface PastePlan {
+  /** 머리글 줄로 컬럼을 맞췄는지 */
+  header: boolean
+  /** 붙일 행들 (머리글 줄과 그 위 줄은 뺌) */
+  rows: string[][]
+  /** 글자 칸 순서대로 컬럼 키 (null = 버림) */
+  keys: (string | null)[]
+}
+
+const namesOf = (c: CombGridColumn<AnyRow>) => [c.title, c.label, ...(c.pasteAliases ?? [])].filter((x): x is string => !!x).map(normalizeName)
+
+/**
+ * 머리글 줄 찾기: 앞 5줄 안에서 컬럼 이름(title·label·pasteAliases)과 2개 이상, 그리고 글이 있는 칸의 절반 이상이 맞는 줄.
+ * 이름이 같은 칸이 여러 개면(예: 제조사 두 칸) 앞에서부터 아직 안 쓴 컬럼에 차례로 붙인다.
+ */
+export function findHeader(cells: string[][], columns: CombGridColumn<AnyRow>[]): { index: number; keys: (string | null)[] } | null {
+  const _data = columns.filter((c) => (c.type ?? 'data') === 'data')
+  for (let i = 0; i < Math.min(5, cells.length); i++) {
+    const _used = new Set<string>()
+    let _hit = 0
+    const _keys = cells[i].map((header) => {
+      const _normalized = normalizeName(header)
+      if (!_normalized) return null
+      const _column = _data.find((col) => !_used.has(col.key) && namesOf(col).includes(_normalized))
+      if (!_column) return null
+      _used.add(_column.key)
+      _hit++
+      return _column.key
+    })
+    const _filled = cells[i].filter((h) => h.trim() !== '').length
+    if (_hit >= 2 && _hit * 2 >= _filled) return { index: i, keys: _keys }
+  }
+  return null
+}
+
+/**
+ * 붙여넣기 계획 세우기.
+ * @param visibleKeys 화면에 보이는 데이터 컬럼 키 (화면 순서, 선택 칸 제외)
+ * @param startKey 붙이기 시작한 칸의 컬럼 키 (머리글로 맞추면 쓰지 않음)
+ */
+export function planPaste(cells: string[][], columns: CombGridColumn<AnyRow>[], visibleKeys: string[], startKey: string): PastePlan {
+  const _head = findHeader(cells, columns)
+  if (_head) return { header: true, rows: cells.slice(_head.index + 1), keys: _head.keys }
+  const _start = Math.max(0, visibleKeys.indexOf(startKey))
+  const _width = Math.max(0, ...cells.map((r) => r.length))
+  const _keys = Array.from({ length: _width }, (_, i) => visibleKeys[_start + i] ?? null)
+  return { header: false, rows: cells, keys: _keys }
+}

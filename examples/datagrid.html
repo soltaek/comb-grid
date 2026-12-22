@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 데이터그리드 예제 (편집·엑셀 붙여넣기)</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    .bar { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+    .cg-table th, .cg-table td { border: 1px solid #e3e6eb; padding: 5px 7px; text-align: left; }
+    .cg-table th { background: #f3f5f8; }
+    .muted { color: #5f6368; font-size: 13px; }
+    pre { background: #f6f8fb; padding: 8px; font-size: 12px; max-height: 160px; overflow: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <!-- 빌드 없이 쓰는 예: comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 -->
+  <h1>데이터그리드: 편집 · 엑셀 붙여넣기</h1>
+  <p class="muted">
+    칸을 두 번 누르거나 Enter·F2, 또는 바로 타자로 고칩니다. Shift+방향키·끌기로 범위, Ctrl+C/X/V 복사·잘라내기·붙여넣기, Delete 지우기, Ctrl+Z 되돌리기.
+    엑셀에서 머리글 줄까지 복사해 붙이면 이름으로 칸을 맞춥니다.
+  </p>
+  <div class="bar">
+    <button id="add">행 추가</button>
+    <button id="del">선택 행 삭제</button>
+    <button id="undo">되돌리기</button>
+    <button id="check">검사</button>
+    <button id="changes">바뀐 것</button>
+    <button id="accept">저장한 셈 치기</button>
+    <span id="status" class="muted"></span>
+  </div>
+  <div id="grid"></div>
+  <pre id="out"></pre>
+
+  </main>
+<script type="module">
+    import { CombGrid } from '../dist/index.js'
+
+    let seq = 100
+    const rows = [
+      { id: 'r1', item: '볼펜', spec: '0.5mm 검정', qty: 10, price: 800, due: '2026-12-20', state: 'OPEN', urgent: false },
+      { id: 'r2', item: 'A4 용지', spec: '80g 500매', qty: 5, price: 5200, due: '2026-12-22', state: 'OPEN', urgent: true },
+      { id: 'r3', item: '스테이플러', spec: '', qty: 2, price: 12000, due: null, state: 'DONE', urgent: false },
+    ]
+    const status = document.querySelector('#status')
+    const out = document.querySelector('#out')
+    const grid = new CombGrid(document.querySelector('#grid'), {
+      rowKey: 'id',
+      rows,
+      trackChanges: true,
+      cardView: 560,
+      maxHeight: 480,
+      createRow: () => ({ id: `n${++seq}`, item: '', spec: '', qty: null, price: null, due: null, state: null, urgent: false }),
+      columns: [
+        { key: 'sel', title: '선택', type: 'check' },
+        { key: 'item', title: '품명', editable: true, required: true, maxLength: 20, width: 140, card: 'title' },
+        { key: 'spec', title: '규격', editable: true, width: 140 },
+        { key: 'qty', title: '수량', editable: true, editor: 'number', align: 'right', width: 70, cardInline: true, validate: (v) => (v !== null && v <= 0 ? '1 이상이어야 합니다' : null) },
+        { key: 'price', title: '단가', editable: true, editor: 'money', width: 90, pasteAliases: ['단가(원)'] },
+        { key: 'rate', title: '할인율', editable: true, editor: 'number', decimals: 1, width: 70 },
+        { key: 'amount', title: '금액', align: 'right', width: 100, value: (r) => (typeof r.qty === 'number' && typeof r.price === 'number' ? (r.qty * r.price).toLocaleString('ko-KR') : '') },
+        { key: 'due', title: '납기', editable: true, editor: 'date', width: 110, pasteAliases: ['납기일'] },
+        { key: 'state', title: '상태', editable: true, editor: 'select', options: [{ value: 'OPEN', label: '진행' }, { value: 'DONE', label: '완료' }], width: 80 },
+        { key: 'dept', title: '부서', editable: true, editor: 'select', width: 90, options: ['총무과', '구매과', '재배과', '연구1과', '연구2과', '연구3과', '시험포장', '기획조정실', '인사과', '재무과', '전산실', '시설과'].map((x, i) => ({ value: 'D' + (i + 1), label: x })) },
+        { key: 'urgent', title: '긴급', editable: true, editor: 'checkbox', width: 50 },
+      ],
+      onRowsChange: (_rows, reason) => { status.textContent = `바뀜: ${reason}` },
+      onPaste: (r) => { status.textContent = `붙여넣기: ${r.rows}행(${r.added}행 추가), ${r.cells}칸, 틀린 칸 ${r.errors}${r.header ? ', 머리글로 맞춤' : ''}` },
+    })
+    document.querySelector('#add').onclick = () => grid.addRow()
+    document.querySelector('#del').onclick = () => grid.removeRows(grid.getSelected())
+    document.querySelector('#undo').onclick = () => grid.undo()
+    document.querySelector('#check').onclick = () => {
+      const errs = grid.validate()
+      status.textContent = errs.length ? `틀린 칸 ${errs.length}개: ${errs[0].message}` : '문제 없음'
+    }
+    document.querySelector('#changes').onclick = () => {
+      const c = grid.getChanges()
+      out.textContent = JSON.stringify({ added: c.added.map((r) => r.id), modified: c.modified.map((r) => r.id), removed: c.removed.map((r) => r.id) })
+    }
+    document.querySelector('#accept').onclick = () => grid.acceptChanges()
+    window.grid = grid
+  </script>
+</body>
+</html>

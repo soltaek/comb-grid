@@ -1,0 +1,153 @@
+// DOM 시험 (jsdom): 회사 버그 리포트 CG-B01·B02, Vue 부품. 실행: npm test
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { JSDOM } from 'jsdom'
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true })
+const g = globalThis
+const domNames = Object.getOwnPropertyNames(dom.window).filter((n) => /^(HTML|SVG)|Event$|^(Element|Node|DocumentFragment|Text|Comment|MutationObserver|DOMParser)$/.test(n))
+for (const name of ['window', 'document', 'customElements', 'getComputedStyle', 'localStorage', 'sessionStorage', ...domNames]) {
+  if (!(name in g) || name === 'window') Object.defineProperty(g, name, { value: dom.window[name], configurable: true, writable: true })
+}
+g.requestAnimationFrame ??= (fn) => setTimeout(() => fn(Date.now()), 0)
+g.cancelAnimationFrame ??= (id) => clearTimeout(id)
+dom.window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+g.matchMedia = dom.window.matchMedia
+g.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }
+dom.window.ResizeObserver ??= g.ResizeObserver
+
+const { CombGrid } = await import('../dist/index.js')
+const columns = [{ key: 'id', title: '번호' }, { key: 'name', title: '이름', editable: true }]
+const host = () => document.body.appendChild(document.createElement('div'))
+const count = (c) => `추가 ${c.added.length} · 수정 ${c.modified.length} · 삭제 ${c.removed.length}`
+
+test('CG-B01: 빈 rows로 만든 뒤 setRows로 불러오면 바뀐 것 없음, 다시 조회는 reset으로', () => {
+  const grid = new CombGrid(host(), { rowKey: 'id', rows: [], trackChanges: true, settings: false, columns })
+  grid.setRows([{ id: 1, name: '가' }, { id: 2, name: '나' }, { id: 3, name: '다' }])
+  assert.equal(count(grid.getChanges()), '추가 0 · 수정 0 · 삭제 0')
+  grid.setRows([{ id: 4, name: '라' }, { id: 5, name: '마' }], { reset: true })
+  assert.equal(count(grid.getChanges()), '추가 0 · 수정 0 · 삭제 0')
+  // reset 없이 다른 행을 넣으면 기준은 그대로 (새로 불러온 것인지 그리드는 모른다)
+  grid.setRows([{ id: 6, name: '바' }])
+  assert.equal(count(grid.getChanges()), '추가 1 · 수정 0 · 삭제 2')
+  grid.destroy()
+})
+
+test('CG-B01 추가: 편집 결과를 가공한 새 배열로 돌려줘도 바뀐 것이 남는다', () => {
+  let grid
+  grid = new CombGrid(host(), {
+    rowKey: 'id', rows: [{ id: 1, name: '가' }, { id: 2, name: '나' }], trackChanges: true, settings: false, columns,
+    onRowsChange: (rows) => grid.setRows(rows.map((r) => ({ ...r, touched: true }))),
+  })
+  grid.view.handlers.edit({ rowKey: '1', colKey: 'name' }, '다')
+  const changes = grid.getChanges()
+  assert.equal(changes.modified.length, 2, '가공으로 칸이 늘어난 행도 수정으로 잡힌다')
+  assert.equal(changes.modified[0].name, '다')
+  assert.equal(changes.added.length + changes.removed.length, 0)
+  grid.destroy()
+})
+
+test('CG-B01 추가: rowsVersion이 바뀌면 새로 불러온 것 (React·Vue처럼 rows로 넘기는 곳)', () => {
+  const grid = new CombGrid(host(), { rowKey: 'id', rows: [{ id: 1, name: '가' }], rowsVersion: 1, trackChanges: true, settings: false, columns })
+  grid.setOptions({ rows: [{ id: 2, name: '나' }] })
+  assert.equal(count(grid.getChanges()), '추가 1 · 수정 0 · 삭제 1')
+  grid.setOptions({ rows: [{ id: 3, name: '다' }], rowsVersion: 2 })
+  assert.equal(count(grid.getChanges()), '추가 0 · 수정 0 · 삭제 0')
+  grid.setOptions({ rows: [{ id: 3, name: '라' }], rowsVersion: 2 })
+  assert.equal(count(grid.getChanges()), '추가 0 · 수정 1 · 삭제 0')
+  grid.destroy()
+})
+
+test('CG-B01: 편집으로 낸 rows를 그대로 돌려주면(React·Vue 부모) 바뀐 것이 남는다', () => {
+  let grid
+  grid = new CombGrid(host(), {
+    rowKey: 'id', rows: [{ id: 1, name: '가' }, { id: 2, name: '나' }], trackChanges: true, settings: false, columns,
+    onRowsChange: (rows) => grid.setRows(rows),
+  })
+  grid.addRow({ id: 3, name: '다' })
+  grid.removeRows(['1'])
+  assert.equal(count(grid.getChanges()), '추가 1 · 수정 0 · 삭제 1')
+  grid.acceptChanges()
+  assert.equal(count(grid.getChanges()), '추가 0 · 수정 0 · 삭제 0')
+  grid.destroy()
+})
+
+test('CG-B02: <comb-grid> 속성을 바꿔도 .options로 준 toolbar·readOnly 유지', async () => {
+  const { defineCombGridElement } = await import('../dist/element.js')
+  defineCombGridElement()
+  const el = document.createElement('comb-grid')
+  el.setAttribute('row-key', 'id')
+  document.body.appendChild(el)
+  el.options = { toolbar: ['excel'], readOnly: true, settings: false }
+  el.columns = columns
+  el.rows = [{ id: 1, name: '가' }]
+  el.setAttribute('max-height', '300')
+  assert.deepEqual(el.core.options.toolbar, ['excel'])
+  assert.equal(el.core.options.readOnly, true)
+  assert.equal(el.core.options.maxHeight, 300)
+  el.remove()
+})
+
+test('CG-F02: 서버 설정 저장은 창을 닫으면(pagehide) 기다리지 않고 keepalive로 바로 보낸다', async () => {
+  const { httpSettingsStore } = await import('../dist/index.js')
+  const calls = []
+  const store = httpSettingsStore({ url: (id) => `/api/${id}`, cache: false, debounce: 10_000, fetch: async (url, init) => { calls.push({ url, ...init }); return { ok: true, text: async () => '' } } })
+  const saved = store.save('a', { v: 1, columns: [] })
+  assert.equal(calls.length, 0, '디바운스 동안은 안 보냄')
+  window.dispatchEvent(new window.Event('pagehide'))
+  await saved
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].method, 'PUT')
+  assert.equal(calls[0].keepalive, true)
+  // 이미 보냈으니 다시 닫아도 또 안 보냄
+  window.dispatchEvent(new window.Event('pagehide'))
+  assert.equal(calls.length, 1)
+})
+
+test('Vue: 속성·이벤트·v-model:rows·슬롯 셀·바뀐 값만 넘기기·destroy', async () => {
+  const { createApp, h, ref, nextTick } = await import('vue')
+  const { CombGrid: VueGrid } = await import('../dist/vue/index.js')
+  const rows = ref([{ id: 1, name: '가' }, { id: 2, name: '나' }])
+  const readOnly = ref(false)
+  const tick = ref(0)
+  let core = null
+  let setCalls = 0
+  const clicks = []
+  const app = createApp({
+    render: () => h(VueGrid, {
+      columns, rows: rows.value, 'onUpdate:rows': (v) => { rows.value = v },
+      'row-key': 'id', settings: false, readOnly: readOnly.value, 'data-tick': tick.value,
+      onRowClick: (row) => clicks.push(row.id),
+      gridRef: (grid) => { core = grid; if (grid) { const orig = grid.setOptions.bind(grid); grid.setOptions = (p) => { setCalls++; return orig(p) } } },
+    }, { 'cell-name': ({ row }) => h('b', { class: 'vue-cell' }, `[${row.name}]`) }),
+  })
+  const el = host()
+  app.mount(el)
+  await nextTick()
+  assert.ok(core, 'gridRef로 핵심을 받음')
+  assert.equal(core.options.rowKey, 'id')
+  assert.equal(core.options.rows, rows.value.__v_raw ?? rows.value, '프록시를 벗겨 넘김')
+  await new Promise((r) => setTimeout(r, 10))
+  await nextTick()
+  assert.deepEqual([...el.querySelectorAll('.vue-cell')].map((b) => b.textContent), ['[가]', '[나]'], '슬롯 셀')
+
+  // 이벤트 함수만 새로 만들어지는 다시 그리기는 핵심에 안 넘김 (data-tick은 넘김)
+  setCalls = 0
+  readOnly.value = true
+  await nextTick()
+  assert.equal(setCalls, 1)
+  assert.equal(core.options.readOnly, true)
+
+  // 핵심 이벤트 → Vue 리스너
+  core.options.onRowClick?.({ id: 2 }, '2', {})
+  assert.deepEqual(clicks, [2])
+
+  // v-model:rows: 핵심이 낸 행을 부모가 받아 돌려줘도 같은 배열 → 바뀐 것 유지
+  const next = [...core.options.rows, { id: 3, name: '다' }]
+  core.options.onRowsChange(next, 'add')
+  await nextTick()
+  assert.equal(rows.value.length, 3)
+
+  app.unmount()
+  assert.equal(core, null, 'unmount 때 gridRef(null)')
+})

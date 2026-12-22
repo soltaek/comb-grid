@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 옛 페이지용 파일 하나 + &lt;comb-grid&gt;</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <!-- 모듈·빌드 없이: 일반 <script> 하나 (window.CombGrid, window.CombGridLib, <comb-grid>) -->
+  <script src="../dist/comb-grid.iife.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    .cg-table th, .cg-table td { border: 1px solid #e3e6eb; padding: 5px 7px; text-align: left; }
+    .cg-table th { background: #f3f5f8; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>&lt;comb-grid&gt; 웹 컴포넌트</h1>
+  <p id="status">행을 누르거나 칸을 고쳐 보세요.</p>
+  <comb-grid id="list" row-key="id" sort-mode="page" card-view="500" striped></comb-grid>
+
+  <h2>window.CombGrid (클래스 직접)</h2>
+  <div id="plain"></div>
+
+  </main>
+<script>
+    var list = document.getElementById('list')
+    list.columns = [
+      { key: 'no', title: '번호', width: 60, sortable: true },
+      { key: 'title', title: '제목', sortable: true, card: 'title' },
+      { key: 'qty', title: '수량', editable: true, editor: 'number', align: 'right', width: 80, label: '수량' },
+    ]
+    list.rows = [
+      { id: 'a', no: 1, title: '첫 글', qty: 3 },
+      { id: 'b', no: 2, title: '둘째 글', qty: 10 },
+      { id: 'c', no: 3, title: '셋째 글', qty: null },
+    ]
+    list.addEventListener('rowclick', function (e) { document.getElementById('status').textContent = e.detail.row.title + ' 누름' })
+    list.addEventListener('rowschange', function (e) { document.getElementById('status').textContent = '바뀜: ' + e.detail.reason + ' / 수량 합계 ' + e.detail.rows.reduce(function (s, r) { return s + (r.qty || 0) }, 0) })
+
+    var plain = new CombGrid(document.getElementById('plain'), {
+      rowKey: 'id',
+      columns: [{ key: 'name', title: '이름' }, { key: 'dept', title: '부서' }],
+      rows: [{ id: 1, name: '홍길동', dept: '시험과' }, { id: 2, name: '김시험', dept: '구매과' }],
+    })
+  </script>
+</body>
+</html>

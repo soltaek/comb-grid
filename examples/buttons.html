@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 컬럼 타입 · 단추 컬럼 예제</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    .muted { color: #5f6368; font-size: 13px; }
+    pre { background: #f6f8fb; padding: 8px; font-size: 12px; max-height: 160px; overflow: auto; }
+    .link-cell { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>컬럼 타입 · 단추 컬럼</h1>
+  <p class="muted">
+    <code>CombGrid.defineColumnType('link', …)</code>로 링크 타입을 한 번 등록하고 컬럼에는 <code>type: 'link'</code>만 적습니다.
+    마지막 칸은 <code>type: 'button'</code>: [복사]는 등록한 동작, [빼기/되살리기]는 행마다 글자가 바뀌고, [삭제]는 확인을 묻고 기본 제공 동작(remove)으로 지웁니다. 완료 행은 삭제를 못 누릅니다.
+    키보드: 단추 칸에서 ←→로 단추 고르기, Enter·Space로 누르기.
+  </p>
+  <div id="grid"></div>
+  <pre id="out"></pre>
+</main>
+<script type="module">
+  import { CombGrid } from '../dist/index.js'
+
+  // 링크 타입: http·https만 링크로, 글자는 적은 그대로
+  CombGrid.defineColumnType('link', {
+    width: 200,
+    render: ({ row, column }) => {
+      const text = String(row[column.key] ?? '').trim()
+      if (!text) return null
+      const span = document.createElement('span')
+      span.className = 'link-cell'
+      let url = null
+      try { url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`) } catch {}
+      if (url && (url.protocol === 'http:' || url.protocol === 'https:')) {
+        const a = Object.assign(document.createElement('a'), { href: url.href, target: '_blank', rel: 'noreferrer', textContent: text, title: url.href })
+        span.appendChild(a)
+      } else span.textContent = text
+      return span
+    },
+  })
+
+  let seq = 10
+  const out = document.querySelector('#out')
+  const log = (text) => { out.textContent = `${text}\n${out.textContent}`.slice(0, 2000) }
+  const grid = new CombGrid(document.querySelector('#grid'), {
+    rowKey: 'id',
+    cardView: 560,
+    trackChanges: true,
+    rows: [
+      { id: 'r1', item: '키보드 K10', url: 'https://www.example.com/shop/keyboard-k10?option=white', qty: 3, state: 'OPEN', off: false },
+      { id: 'r2', item: '키스킨', url: 'www.example.com/keyskin', qty: 5, state: 'OPEN', off: false },
+      { id: 'r3', item: '마우스', url: '', qty: 2, state: 'DONE', off: false },
+    ],
+    columns: [
+      { key: 'item', title: '품명', editable: true, width: 140, card: 'title' },
+      { key: 'url', title: '구매 링크', type: 'link', editable: true },
+      { key: 'qty', title: '수량', editable: true, editor: 'number', align: 'right', width: 70 },
+      { key: 'state', title: '상태', width: 70, value: (r) => (r.state === 'DONE' ? '완료' : '진행') },
+      {
+        key: '_act', title: '', type: 'button', width: 190,
+        buttons: [
+          { name: 'copy', text: '복사' },
+          { name: 'toggle', text: (r) => (r.off ? '되살리기' : '빼기') },
+          { name: 'remove', text: '삭제', tone: 'danger', confirm: (r) => `"${r.item}" 줄을 지울까요?`, disabled: (r) => r.state === 'DONE' },
+        ],
+      },
+    ],
+    rowClassName: (r) => (r.off ? 'off' : undefined),
+    actions: {
+      copy: ({ row }) => grid.setRows([...grid.getRows(), { ...row, id: `n${++seq}`, state: 'OPEN' }]),
+      toggle: ({ rowKey }) => grid.setRows(grid.getRows().map((r) => (r.id === rowKey ? { ...r, off: !r.off } : r))),
+    },
+    onButtonClick: ({ name, rowKey }) => log(`단추 ${name} · ${rowKey}`),
+    onRowClick: (row) => log(`행 누름 ${row.id}`),
+  })
+  window.grid = grid
+</script>
+<style>.cg-table tr.off td { color: #9aa1ab; text-decoration: line-through; }</style>
+</body>
+</html>

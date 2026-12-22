@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 테마 만들기</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <style>
+    body { font-family: system-ui, "Malgun Gothic", sans-serif; margin: 0; color: #222; background: #f6f7f9; }
+    header { padding: 16px 24px 8px; }
+    header h1 { margin: 0 0 4px; font-size: 20px; }
+    header p { margin: 0; color: #666; font-size: 14px; }
+    .layout { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 12px 24px 24px; align-items: start; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: #fff; border: 1px solid #e3e6eb; border-radius: 10px; padding: 14px; }
+    .panel h2 { font-size: 14px; margin: 0 0 10px; color: #444; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; flex-wrap: wrap; }
+    .row > label { width: 84px; font-size: 13px; color: #555; flex: none; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+    .swatch { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, .18); padding: 0; cursor: pointer; }
+    .swatch[aria-pressed="true"] { outline: 2px solid #3c4352; outline-offset: 1px; }
+    input[type=color] { width: 34px; height: 26px; padding: 0; border: 1px solid #cfd5de; border-radius: 5px; background: #fff; }
+    select, button.plain { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid #cfd5de; border-radius: 6px; background: #fff; }
+    .hint { font-size: 12px; color: #777; margin: -4px 0 10px; }
+    .preview { background: #fff; border: 1px solid #e3e6eb; border-radius: 10px; padding: 14px; }
+    pre { background: #1f2430; color: #e6e9ef; border-radius: 8px; padding: 12px; font-size: 12px; overflow: auto; margin: 8px 0 0; white-space: pre-wrap; }
+    .out { margin-top: 16px; }
+    .out .bar { display: flex; gap: 8px; align-items: center; }
+    .warn { color: #b4232c; font-size: 12px; }
+  </style>
+</head>
+<body>
+<!-- 개발자용: 색을 눌러 조합하고 미리 본 뒤, CSS 변수 묶음이나 themes 옵션을 복사한다. 빌드(npm run build) 뒤 정적 서버로 연다 -->
+<header>
+  <h1>CombGrid 테마 만들기</h1>
+  <p>색을 고르면 오른쪽 표가 바로 바뀝니다. 다 고르면 아래 CSS 변수나 <code>themes</code> 옵션을 복사해 쓰세요. 단계 규칙(바탕 &lt; 줄무늬 &lt; 올림 &lt; 지금 행 &lt; 선택)이 어긋나면 빨간 글로 알려 줍니다.</p>
+</header>
+<div class="layout">
+  <section class="panel" aria-label="색 고르기">
+    <h2>시작 테마</h2>
+    <div class="row"><label for="base">테마</label><select id="base"></select></div>
+    <h2>강조색</h2>
+    <div class="row"><label for="accent">강조색</label><input type="color" id="accent"><span class="hint">줄무늬·올림·선택을 안 고르면 이 색을 섞어 자동으로</span></div>
+    <h2>항목별 색</h2>
+    <div id="items"></div>
+    <h2>글자·행 높이</h2>
+    <div class="row"><label for="size">글자 크기</label><select id="size"><option value="12">12px</option><option value="13" selected>13px</option><option value="14">14px</option><option value="16">16px</option></select></div>
+    <div class="row"><label for="pad">행 높이</label><select id="pad"><option value="4px 8px">촘촘</option><option value="7px 10px" selected>보통</option><option value="11px 12px">넉넉</option></select></div>
+  </section>
+  <section>
+    <div class="preview" id="previewBox"><div id="grid"></div></div>
+    <div class="out panel">
+      <div class="bar"><h2 style="margin:0">CSS 변수</h2><button class="plain" id="copyCss" type="button">복사</button><span id="rule" class="warn"></span></div>
+      <pre id="css"></pre>
+      <div class="bar" style="margin-top:12px"><h2 style="margin:0">themes 옵션 (사용자가 설정 창에서 고를 수 있게)</h2><button class="plain" id="copyJs" type="button">복사</button></div>
+      <pre id="js"></pre>
+    </div>
+  </section>
+</div>
+<script type="module">
+  import { CombGrid, THEMES, COLOR_CHOICES } from '../dist/index.js'
+
+  const ITEMS = [
+    ['head', '머리글', '--cg-head-bg'],
+    ['even', '두 번째 줄', '--cg-even-bg'],
+    ['hover', '마우스 올림', '--cg-hover-bg'],
+    ['current', '지금 행', '--cg-current-bg'],
+    ['selected', '선택 행', '--cg-selected-bg'],
+  ]
+  const state = { base: THEMES[0].name, accent: '#4a7cf7', colors: { ...THEMES[0].colors }, size: '13', pad: '7px 10px' }
+
+  // 미리 보기 표: 묶음 머리글·체크·합계·쪽 넘김이 다 보이게
+  const rows = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, item: ['볼펜', '복사용지', '파일철', '견출지', '스테이플러'][i % 5], spec: `규격 ${i % 7}`, qty: (i * 7) % 23 + 1, price: ((i * 37) % 9 + 1) * 1000, date: `2025-0${(i % 9) + 1}-1${i % 9}` }))
+  const grid = new CombGrid(document.getElementById('grid'), {
+    rowKey: 'id', rows, settings: false, appearanceGroup: 'theme-maker', appearanceSettings: false,
+    paging: { pageSizes: [10, 20] },
+    columns: [
+      { key: 'sel', title: '', type: 'check' },
+      { key: 'id', title: '번호', width: 60, align: 'center' },
+      { key: 'item', title: '품명', group: '품목', width: 120 },
+      { key: 'spec', title: '규격', group: '품목', width: 100 },
+      { key: 'qty', title: '수량', group: '금액', width: 70, editor: 'number', summary: 'sum' },
+      { key: 'price', title: '단가', group: '금액', width: 90, editor: 'money', summary: 'sum' },
+      { key: 'date', title: '날짜', width: 100, align: 'center' },
+    ],
+    selected: ['3', '4'],
+  })
+  grid.setAppearance({ currentRow: true })
+
+  // 단계 규칙 확인용 밝기
+  const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) & 255) * 0.2126 + ((n >> 8) & 255) * 0.7152 + (n & 255) * 0.0722 }
+  const isDark = (hex) => lum(hex) < 140
+
+  function vars() {
+    const v = { '--cg-accent': state.accent }
+    for (const [key, , name] of ITEMS) if (state.colors[key]) v[name] = state.colors[key]
+    // 진한 머리글: 흰 글씨·흰 반투명 선, 거르기·합계 줄은 머리글 색을 조금만 섞어 옅게 (그대로 섞으면 글씨가 묻힘)
+    if (state.colors.head && isDark(state.colors.head)) Object.assign(v, {
+      '--cg-head-color': '#ffffff', '--cg-head-line': 'rgba(255, 255, 255, 0.18)', '--cg-head-border': 'rgba(255, 255, 255, 0.25)',
+      '--cg-filter-bg': `color-mix(in srgb, ${state.colors.head} 10%, #fff)`, '--cg-summary-bg': `color-mix(in srgb, ${state.colors.head} 12%, #fff)`,
+    })
+    if (state.size !== '13') v['--cg-font-size'] = `${state.size}px`
+    if (state.pad !== '7px 10px') v['--cg-cell-padding'] = state.pad
+    return v
+  }
+
+  function apply() {
+    const box = document.getElementById('previewBox')
+    box.removeAttribute('style')
+    for (const [name, value] of Object.entries(vars())) box.style.setProperty(name, value)
+    const css = `.cg-wrap {\n${Object.entries(vars()).map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}`
+    document.getElementById('css').textContent = css
+    const theme = { name: 'company', label: '회사 색', colors: { ...state.colors }, vars: { '--cg-accent': state.accent }, families: THEMES.find((t) => t.name === state.base)?.families ?? ['white', 'gray'] }
+    document.getElementById('js').textContent = `new CombGrid(el, {\n  theme: 'company',\n  themes: [...THEMES, ${JSON.stringify(theme, null, 2).replace(/\n/g, '\n  ')}],\n})`
+    const c = state.colors
+    const order = ['even', 'hover', 'current', 'selected'].filter((k) => c[k])
+    const bad = order.some((k, i) => i > 0 && lum(c[k]) >= lum(c[order[i - 1]]))
+    document.getElementById('rule').textContent = bad ? '단계 규칙: 뒤 항목이 앞 항목보다 진해야 줄이 구분됩니다' : ''
+    drawItems()
+  }
+
+  function drawItems() {
+    const box = document.getElementById('items')
+    box.replaceChildren(...ITEMS.map(([key, label]) => {
+      const row = document.createElement('div')
+      row.className = 'row'
+      const name = document.createElement('label')
+      name.textContent = label
+      const picker = document.createElement('input')
+      picker.type = 'color'
+      picker.value = state.colors[key] ?? '#ffffff'
+      picker.setAttribute('aria-label', `${label} 직접 고르기`)
+      picker.addEventListener('input', () => { state.colors[key] = picker.value; apply() })
+      const list = document.createElement('div')
+      list.className = 'swatches'
+      for (const choice of COLOR_CHOICES[key]) {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = 'swatch'
+        b.style.background = choice.value
+        b.title = choice.name
+        b.setAttribute('aria-label', `${label} ${choice.name}`)
+        b.setAttribute('aria-pressed', String(state.colors[key] === choice.value))
+        b.addEventListener('click', () => { state.colors[key] = choice.value; apply() })
+        list.appendChild(b)
+      }
+      const auto = document.createElement('button')
+      auto.type = 'button'
+      auto.className = 'plain'
+      auto.textContent = '자동'
+      auto.title = '강조색을 섞어 자동으로 (변수를 안 넣음)'
+      auto.hidden = key === 'head'
+      auto.addEventListener('click', () => { delete state.colors[key]; apply() })
+      row.append(name, picker, list, auto)
+      return row
+    }))
+  }
+
+  const base = document.getElementById('base')
+  for (const t of THEMES) base.append(new Option(t.label, t.name))
+  base.addEventListener('change', () => {
+    const t = THEMES.find((x) => x.name === base.value)
+    state.base = t.name
+    state.colors = { ...t.colors }
+    state.accent = t.vars?.['--cg-accent'] ?? '#4a7cf7'
+    document.getElementById('accent').value = state.accent
+    apply()
+  })
+  const accent = document.getElementById('accent')
+  accent.value = state.accent
+  accent.addEventListener('input', () => { state.accent = accent.value; apply() })
+  document.getElementById('size').addEventListener('change', (e) => { state.size = e.target.value; apply() })
+  document.getElementById('pad').addEventListener('change', (e) => { state.pad = e.target.value; apply() })
+  const copy = (id) => navigator.clipboard.writeText(document.getElementById(id).textContent)
+  document.getElementById('copyCss').addEventListener('click', () => copy('css'))
+  document.getElementById('copyJs').addEventListener('click', () => copy('js'))
+  apply()
+</script>
+</body>
+</html>
