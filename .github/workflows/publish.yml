@@ -1,0 +1,43 @@
+# npm에 올리기. Actions 화면에서 직접 눌러야만 돈다.
+# "Publish"를 켜지 않으면 시험과 꾸러미 확인만 하고 아무것도 올리지 않는다.
+# 로그인은 npm의 Trusted Publisher(이 저장소 + 이 파일 이름)로 한다. 토큰을 저장하지 않고, 출처 증명(provenance)이 붙는다.
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to npm (off = check only)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package
+      - name: Check only
+        if: ${{ !inputs.publish }}
+        run: node scripts/publish-package.mjs
+      - name: Publish
+        if: ${{ inputs.publish }}
+        run: node scripts/publish-package.mjs --publish

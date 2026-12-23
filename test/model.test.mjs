@@ -427,7 +427,7 @@ test('보기 설정: 같은 묶음 그리드끼리 바로 알림', () => {
 })
 
 // ---------------------------------------------------------------- 칸 순서 묶음 규칙 (6번)
-import { groupRuns, moveItem, moveRun, groupPath } from '../dist/core/columnOrder.js'
+import { arrangeShown, groupRuns, joinPosition, moveItem, moveRun, groupPath, shownPosition } from '../dist/core/columnOrder.js'
 
 const O = [{ key: 'a' }, { key: 'b1', group: 'B' }, { key: 'b2', group: 'B' }, { key: 'b3', group: 'B' }, { key: 'c' }, { key: 'd1', group: 'D' }, { key: 'd2', group: 'D' }]
 const keys = (l) => l.map((x) => x.key).join(',')
@@ -472,6 +472,20 @@ test('칸 순서: 두 단계 묶음', () => {
   assert.equal(keys(moveItem(N, 5, 3)), 'a,z,p1,p2,x1,x2')
 })
 
+test('칸 순서: 보이는 컬럼의 새 순서에 숨긴 컬럼 끼우기', () => {
+  const _pick = (list, names) => names.split(',').map((k) => list.find((x) => x.key === k))
+  // 숨긴 x2는 자기 묶음(집행) 끝, 숨긴 z는 원래 앞 컬럼(x2) 뒤
+  assert.equal(keys(arrangeShown(N, _pick(N, 'x1,p2,p1,a'))), 'x1,x2,p2,p1,z,a')
+  // 묶음이 모두 숨었으면 바깥 묶음 끝
+  assert.equal(keys(arrangeShown(N, _pick(N, 'z,p1,p2,a'))), 'z,p1,p2,x1,x2,a')
+  // 맨 앞에 있던 숨긴 컬럼은 맨 앞에 남는다
+  assert.equal(keys(arrangeShown(O, _pick(O, 'c,b1,b2,b3,d1,d2'))), 'a,c,b1,b2,b3,d1,d2')
+  // 다시 보일 때: 자기 묶음 끝 → 바깥 묶음 끝 → 맨 뒤
+  assert.equal(shownPosition(_pick(N, 'a,p1,x1,z'), N[2]), 2)
+  assert.equal(shownPosition(_pick(N, 'a,x1,z'), N[2]), 2)
+  assert.equal(shownPosition(_pick(N, 'a,z'), N[2]), 2)
+})
+
 test('엑셀: 두 단계 묶음 머리글 3줄과 병합', () => {
   const cols = [
     { key: 'a', title: 'A' },
@@ -490,6 +504,39 @@ test('엑셀: 두 단계 묶음 머리글 3줄과 병합', () => {
 })
 
 // ------------------------------------------------------------------ 트리
+test('다른 묶음으로 옮길 자리: 어디에 놓아도 묶음이 쪼개지지 않는다', () => {
+  const _paths = [[], ['A'], ['A', 'x'], ['A', 'y'], ['B'], ['B', 'x'], ['B', 'z']]
+  let _seed = 7
+  const _pickOf = (n) => (_seed = (_seed * 1103515245 + 12345) % 2147483648) % n
+  /** 묶음마다 덩어리가 하나인지 (묶음 없는 것은 빼고) */
+  const _isWhole = (list) => [0, 1].every((level) => {
+    const _keys = groupRuns(list, level).map((r) => groupPath(list[r.start].group).slice(0, level + 1)).filter((p) => p.length > level).map((p) => p.join('/'))
+    return new Set(_keys).size === _keys.length
+  })
+  let _list = [{ key: 'a', group: ['A', 'x'] }, { key: 'b', group: ['A', 'x'] }, { key: 'c', group: ['A', 'y'] }, { key: 'd', group: [] }, { key: 'e', group: ['B', 'x'] }, { key: 'f', group: ['B', 'z'] }, { key: 'g', group: ['B', 'z'] }]
+  for (let i = 0; i < 3000; i++) {
+    const _from = _pickOf(_list.length), _path = _paths[_pickOf(_paths.length)]
+    const _rest = _list.filter((_, n) => n !== _from)
+    const _to = joinPosition(_rest, _path, _pickOf(_rest.length + 1))
+    assert.ok(_to >= 0 && _to <= _rest.length)
+    _rest.splice(_to, 0, { ..._list[_from], group: _path })
+    assert.ok(_isWhole(_rest), `${i}: ${_rest.map((x) => `${x.key}(${x.group.join('/')})`).join(' ')}`)
+    _list = _rest
+  }
+})
+
+test('옮긴 묶음: 정의에 있는 이름만 따르고, 정의와 같으면 저장하지 않는다', () => {
+  const _columns = [{ key: 'a', title: 'a', group: ['A', 'x'] }, { key: 'b', title: 'b', group: 'B' }, { key: 'c', title: 'c' }]
+  const _load = (groups, scope) => resolveColumns(_columns, normalizeSettings({ v: 1, columns: _columns.map((c, i) => ({ key: c.key, visible: true, ...(groups[i] ? { group: groups[i] } : {}) })) }), scope)
+  const _moved = _load([['B'], ['A', 'x'], ['없는 이름']])
+  assert.deepEqual(_moved.map((r) => r.group), [['B'], ['A', 'x'], undefined])
+  assert.deepEqual(toColumnSettings(_moved).map((c) => c.group), [['B'], ['A', 'x'], undefined])
+  assert.deepEqual(_load([['A', 'x'], ['B'], []]).map((r) => r.group), [undefined, undefined, undefined])
+  assert.deepEqual(_load([[], null, null])[0].group, [])
+  assert.deepEqual(_load([['B'], null, null], 'width').map((r) => r.group), [undefined, undefined, undefined])
+  assert.equal(normalizeSettings({ v: 1, columns: [{ key: 'a', visible: true, group: 'A' }] }).columns[0].group, undefined)
+})
+
 import { buildTreeIndex, flattenTree, withAncestors, descendantKeys } from '../dist/core/tree.js'
 
 // 견적: 키보드(k) › 키스킨(ks), 마우스(m), 모니터(mo) › 받침대(st) › 나사(sc). 순서는 일부러 섞음
