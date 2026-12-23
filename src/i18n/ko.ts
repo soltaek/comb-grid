@@ -228,7 +228,7 @@ export const ko: CombGridLocale = {
     chooserWidthAuto: '자동',
     chooserFit: '맞춤',
     chooserFitHint: '너비를 내용에 맞춤',
-    chooserWidthResetAll: '모두 기본 너비로',
+    chooserWidthResetAll: '기본 너비로',
     chooserLines: '줄 수',
     linesDefault: '기본 줄 수',
     linesCount: '{n}줄',
