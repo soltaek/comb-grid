@@ -2,6 +2,23 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## 0.5.0 (in development on `feature/list`)
+
+### Check when upgrading
+
+- `GridView` has two more values, `'webzine'` and `'gallery'`. They appear only in grids that use `comb-grid/list`.
+- When cards sit several per line, ↑↓ now move by line and ←→ move to the next card.
+
+### Added
+
+- **Lists** (`comb-grid/list`): table, webzine, card and gallery views with buttons to switch, `listOptions()`, `titleColumn()` (link, tag, count, new, locked, file, indent), and returning to the same place after opening a row (`remember`, `listNeighbors()`, `moveListPlace()`). Single script file: `dist/comb-grid.list.iife.js`.
+- A sort picker in the list views that have no header row (`sortPick: false` hides it).
+- `plugins` passed later through `setOptions()` are installed too. A plugin with the same name is installed only once.
+- `card: 'text'` columns: a few lines of text under the card title, not shown in the table.
+- `render` receives `locale`.
+- Middle-click on a card opens `rowHref` in a new tab, as it already did in the table.
+- Debug mode records view changes and the remembered place.
+
 ## 0.4.0 (in development on `feature/pivot`)
 
 ### Added
@@ -10,12 +27,6 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - **Bars and sparklines in cells**: column option `bar`, column type `spark`.
 - `toolbar: ['expand']`: a button that opens or closes every tree row.
 - `isLast`: rows that stay at the bottom whatever the sort.
-
-### Fixed
-
-- Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
-- The summary row and pasting failed with a very large number of rows (over about 100,000).
-- Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
 
 ## 0.3.0 (2026-12-23)
 

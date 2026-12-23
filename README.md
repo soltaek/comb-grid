@@ -96,6 +96,50 @@ You can also use the core directly (`new CombGrid(div, options)` in `onMounted`,
 
 Angular: use `<comb-grid>` with `CUSTOM_ELEMENTS_SCHEMA`.
 
+## Lists: table, summary, card and gallery views
+
+For pages where people read and open rows rather than edit cells: news, photos, products. It is a separate entry point, so pages that do not use it stay the same size.
+
+```js
+import { CombGrid } from 'comb-grid'
+import { listOptions, titleColumn } from 'comb-grid/list'
+
+new CombGrid(el, listOptions({
+  rowKey: 'id',
+  rows,
+  settingsId: 'photos',
+  list: { view: 'gallery', remember: 'photos' },
+  isPinned: (row) => row.pinned,
+  onRowClick: (row) => router.push(`/photos/${row.id}`), // without it, the title's href opens
+  columns: [
+    { key: 'photo', title: 'Photo', type: 'image', image: { width: 56, height: 42 } },
+    titleColumn({ key: 'title', title: 'Title', href: (r) => `/photos/${r.id}`, tag: (r) => r.category, count: (r) => r.comments, isNew: (r) => r.isNew }),
+    { key: 'excerpt', title: 'Excerpt', card: 'text' }, // two lines under the title, never in the table
+    { key: 'date', title: 'Date' },
+  ],
+}))
+```
+
+Without a bundler, add `dist/comb-grid.list.iife.js` after the main script and use `CombGridList.listOptions(…)`.
+
+| `view` | Looks like |
+|---|---|
+| `table` | the usual table |
+| `webzine` | one row per line: image on the left, title, excerpt |
+| `card` | cards, several per line on wide screens |
+| `gallery` | large images in a grid, at least two per line on phones |
+
+- Users switch views with the buttons above the list. Their choice is saved with their other settings, separately for wide and narrow screens. `views: ['table', 'gallery']` limits the choices, `views: false` fixes the view. By default `webzine` appears when there is an image or excerpt column and `gallery` when there is an image column.
+- Views without a header row get a sort picker on the left. It lists the columns that can be sorted in the table, in both directions. *Default order* goes back to `defaultSort`, or to the order of your rows. With server sorting, mark the allowed columns with `sortable: true`. `sortPick: false` hides it.
+- `narrowView` sets the first view on narrow screens (default: the same as `view`, or `card` when that is `table`).
+- `listOptions` fills in defaults for lists (read-only, a click opens the row, paging, no image viewer). Any option you write wins. In React, wrap it in `useMemo`, because it makes a new `columns` array. To add only the views, use `plugins: [list({ … })]`.
+- `titleColumn` also takes `isLocked`, `hasFile` and `depth` (indented replies). The grid only draws the marks. Your code decides which rows are new, locked or pinned. The title is a real link, so Ctrl+click and the browser's own menu work.
+- `remember: 'photos'` brings the user back to the same page, sort, filters and scroll position after opening a row, and marks that row. It is kept in `sessionStorage` for 30 minutes (`rememberMinutes`) and holds row keys, not row data. With server paging, use `grid.getPage()`, `getSort()` and `getFilters()` for the first request. If you control `paging.page` yourself, read `readListPlace('photos')` first.
+- On the detail page, `listNeighbors('photos', id)` returns `{ prev, next, index, count }` in the order the list showed. With server paging that covers the current page only. Call `moveListPlace('photos', nextId)` when the user moves on, and `clearListPlace('photos')` to start over.
+- Gallery images fill the card width, so give `thumb` images of about 400 px. Sizes: `--cg-gallery-min`, `--cg-gallery-ratio`, `--cg-webzine-image-width`, `--cg-webzine-ratio`, `--cg-card-text-lines`, `--cg-pinned-bg`.
+
+See `examples/list.html`.
+
 ## Debug mode
 
 A separate plugin for tracking down problems. It is not in the main bundle, so production builds stay the same size.
