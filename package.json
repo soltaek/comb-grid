@@ -15,6 +15,12 @@
   ],
   "author": "Soltaek Inc.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/soltaek/comb-grid.git"
+  },
+  "homepage": "https://github.com/soltaek/comb-grid#readme",
+  "bugs": "https://github.com/soltaek/comb-grid/issues",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

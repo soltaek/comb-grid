@@ -1,0 +1,63 @@
+# Changelog
+
+CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
+
+## 0.3.0 (not released yet)
+
+### Check when upgrading
+
+- **`setAppearance()` now changes only that table.** Each table keeps its own look. To set a look for all of a user's tables, save it with `savePreset()` and make it the default with `setDefaultPreset()`. `setOwnAppearance()` and `isOwnAppearance()` remain only as old names. Settings saved by 0.2.0 are carried over and look the same.
+- The freeze handle (❄) is 18 px instead of 12 px, and the strip above the header grew with it. `defaultAppearance: { handleSize: 'small' }` brings the old size back.
+
+### Added
+
+- **Settings per table**: every item starts with *Default (…)*, which shows the value in use. Named presets carry a look to other tables, and one preset (★) can be the user's default. Column width and line count, *Reset this table*, and a search box in the settings window.
+- **One-line view**: `toolbar` item `'oneLine'`, `setOneLine()`, `maxFitWidth`. Text that is cut off shows in full on hover or tap.
+- **Image columns**: `type: 'image'` with thumbnails, a viewer, and upload by picking, dropping or pasting files. `onUpload` / `upload` and `imageError` events, `isUploading()`.
+- **Loading state**: `loading`, `setLoading()`, `isLoading()`, `<comb-grid loading>`.
+- **Page numbers with an ellipsis**: `paging: { style: 'ellipsis' }` shows `1 … 5 6 7 … 55`.
+- **Font sizes** 18 and 20 px, and *Site size*. **Minimum row height** (`rowHeight`). **Freeze handle size** (`handleSize`).
+- `filter: 'select'` columns use the column's `options` for the checklist, also when the column is not editable.
+- Debug mode records most events, slow drawing, uploads, loading times and changes to the look. Cell values and file names appear only with `values: true`.
+- `comb-grid/list`: an entry point reserved for upcoming list features. It has no features yet.
+
+### Fixed
+
+- New rows whose key is empty are told apart, so editing or removing one no longer affects the others. Duplicate keys are reported once in the console.
+- `httpSettingsStore` used as `appearanceStore` dropped the look read from the server.
+- `httpSettingsStore`: saving while settings were still loading could let the older value overwrite the browser copy.
+- *Cancel* and *Close* buttons in dialogs had the browser's default look.
+- The frozen-row marker line started too low and ran past the last frozen row.
+- The settings window showed the font size as *Default (Normal)* even when the grid was following the site's own size.
+- With the debug plugin attached, the card detail window did not open.
+- The *Total* label could not be read in the dark header theme.
+- Fit-to-content used the length of the raw value for columns that draw something else, such as links.
+- The right border of the last column in a header group was missing.
+- Checkbox columns could shrink to 16 px in wide tables.
+- Turning `columnSelect` on or off after creation did not update the header menu.
+- The rows-per-page label wrapped onto two lines on phones.
+
+## 0.2.0 (2026-12-22)
+
+### Check when upgrading
+
+- The stylesheet moved from `src/comb-grid.css` to `dist/comb-grid.css`. `import 'comb-grid/comb-grid.css'` works as before; only direct file paths need the change.
+- `setRows()` no longer resets what counts as "changed". Use `setRows(rows, { reset: true })`, `rowsVersion` or `acceptChanges()` when the rows were freshly loaded.
+- Grid buttons are protected from the page's own `button { }` rules. If you styled them with a single class such as `.cg-btn`, use the `--cg-*` variables or a stronger selector.
+
+### Added
+
+- Vue 3 component `comb-grid/vue`.
+- Debug mode `comb-grid/debug`.
+- Cell events: `cellDblClick`, `rowDblClick`, `cellEditStart`, `cellEditEnd`, `cellChange`, `cellKeyDown`, `cellCopy`, `columnResize`.
+- Checklist filters can keep everything except the unchecked values (`{ except }`).
+
+### Fixed
+
+- Changing one attribute of `<comb-grid>` reset options given through `.options`.
+- The freeze handle overlapped the header's resize handle.
+- Settings changed just before leaving the page could be lost.
+
+## 0.1.0 (2026-12-20)
+
+- First release.

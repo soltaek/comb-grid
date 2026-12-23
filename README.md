@@ -1,6 +1,6 @@
 # CombGrid
 
-**0.x — early release.** Options and the saved-settings format may still change before 1.0; changes are noted in the release notes.
+**0.x — early release.** Options and the saved-settings format may still change before 1.0; changes are noted in the [changelog](https://github.com/soltaek/comb-grid/blob/main/CHANGELOG.md).
 
 A data grid for React, Vue 3 and plain web pages with per-user column personalization.
 
@@ -388,7 +388,7 @@ Features that don't belong in a general-purpose grid plug in from outside: `new 
 
 ## User manual
 
-`docs/manual/ko.md` is a manual for the people who use the screens (Korean first; English later). It is MIT like the code: copy it into your product's help or project deliverables and delete the sections (marked ☐ with the option that turns them on) your screens do not use.
+[`docs/manual/ko.md`](https://github.com/soltaek/comb-grid/blob/main/docs/manual/ko.md) is a manual for the people who use the screens (Korean first; English later), also as a [Word file](https://github.com/soltaek/comb-grid/blob/main/docs/manual/ko.docx). It is MIT like the code: copy it into your product's help or project deliverables and delete the sections (marked ☐ with the option that turns them on) your screens do not use.
 
 ## Settings storage
 
