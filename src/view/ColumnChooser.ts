@@ -122,7 +122,7 @@ export interface ColumnPanel {
 /**
  * 컬럼 고르기 목록 (③ 사용자 설정을 바꾸는 곳)
  * - 보이는 컬럼은 번호 붙은 줄, 숨긴 컬럼은 아래 상자의 단추(누르면 자기 묶음 끝에 들어감)
- * - 묶음은 표 머리글처럼 합친 칸(1단·2단·3단). 잡은 칸만큼 움직이고, 빼기도 칸마다 있다
+ * - 번호는 맨 왼쪽에 한 줄로 서고, 묶음은 표 머리글처럼 합친 칸(1단·2단·3단). 잡은 칸만큼 움직이고, 빼기도 칸마다 있다
  * - 마우스는 줄·묶음 칸 어디든, 손가락은 번호나 묶음 이름을 잡고 끈다. 번호·이름에서 ↑↓ 키로도 옮긴다
  * - 줄의 [설정]을 누르면 너비(비우면 기본)·[맞춤]·줄 수·▲▼가 그 아래에 펼쳐진다
  * - "왼쪽 컬럼 고정"을 켜면 줄 사이에 고정선이 나오고, 끌어서 자리를 정한다. 컬럼이 선을 넘으면 고정 수도 바뀐다
@@ -171,7 +171,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     _query = _search.value.trim().toLowerCase()
     _draw()
   })
-  const _headerChoice = buildElement('div', { className: 'cg-chooser-options' })
+  const _headerChoice = buildElement('div', { className: 'cg-chooser-options', role: 'group', 'aria-label': _texts.chooserGroupHeader })
   const _pin = buildElement('input', { type: 'checkbox', 'data-key': 'freeze' })
   _pin.addEventListener('change', () => {
     _setFrozen(_pin.checked ? Math.min(_lastFrozen, _shown().length) : 0)
@@ -242,17 +242,17 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       return
     }
     _headerChoice.hidden = false
-    // 줄 수 → 맨 위에 남는 줄 이름. 줄이면 바깥 묶음(대분류)부터 사라진다
-    const _nameOf = (count: number) => (count < 2 ? _texts.chooserHeaderColumn : count === _max ? _texts.chooserHeaderOuter : _texts.chooserHeaderInner)
-    _headerChoice.replaceChildren(
-      buildElement('span', { className: 'cg-set-label', text: _texts.chooserGroupHeader }),
-      buildElement('div', { className: 'cg-set-seg', role: 'group', 'aria-label': _texts.chooserGroupHeader },
-        Array.from({ length: _max }, (_, i) => _max - i).map((n) => buildElement('button', {
-          type: 'button', 'aria-pressed': String(_headerRows === n), 'data-key': `header-rows:${n}`, text: _nameOf(n),
-          onclick: () => { _headerRows = n; _drawOptions(); _changed(`header-rows:${n}`) },
-        })),
-      ),
-    )
+    // 묶음 줄마다 체크 하나 (바깥부터). 바깥 줄을 켜면 안쪽도 켜지고, 안쪽을 끄면 바깥도 꺼진다
+    _headerChoice.replaceChildren(...Array.from({ length: _max - 1 }, (_, i) => _max - i).map((n) => {
+      const _check = buildElement('input', { type: 'checkbox', 'data-key': `header-rows:${n}` })
+      _check.checked = _headerRows! >= n
+      _check.addEventListener('change', () => {
+        _headerRows = _check.checked ? n : n - 1
+        _drawOptions()
+        _changed(`header-rows:${n}`)
+      })
+      return buildElement('label', { className: 'cg-set-check' }, [_check, ' ', n === _max ? _texts.chooserHeaderOuter : _texts.chooserHeaderInner])
+    }))
   }
 
   /** [설정]을 누르면 줄 아래에 펼쳐지는 것: 너비·[맞춤]·줄 수·▲▼ */
@@ -334,7 +334,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       ]),
       ...(_isOpen ? [_setPanel(item)] : []),
     ])
-    _li.style.setProperty('--cg-chooser-gap', String(_query ? 0 : _depth - level))
+    _li.style.setProperty('--cg-chooser-level', String(level))
     return _li
   }
 

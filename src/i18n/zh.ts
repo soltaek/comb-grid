@@ -209,7 +209,6 @@ export const zh: CombGridLocale = {
     chooserGroupHeader: '表头',
     chooserHeaderOuter: '大类',
     chooserHeaderInner: '中类',
-    chooserHeaderColumn: '列',
     chooserHeaderRows: '{n} 层',
     chooserGroupToggle: '折叠 / 展开',
     chooserSet: '设置',

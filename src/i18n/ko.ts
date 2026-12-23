@@ -209,7 +209,6 @@ export const ko: CombGridLocale = {
     chooserGroupHeader: '머리글',
     chooserHeaderOuter: '대분류',
     chooserHeaderInner: '중분류',
-    chooserHeaderColumn: '분류',
     chooserHeaderRows: '{n}단',
     chooserGroupToggle: '접기·펴기',
     chooserSet: '설정',

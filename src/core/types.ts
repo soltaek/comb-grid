@@ -838,7 +838,6 @@ export interface CombGridTexts {
   chooserGroupHeader: string
   chooserHeaderOuter: string
   chooserHeaderInner: string
-  chooserHeaderColumn: string
   chooserHeaderRows: string
   chooserGroupToggle: string
   /** 컬럼 화면: 줄의 단추, 숨긴 컬럼 상자, 고정 켜기 */
