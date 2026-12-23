@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 목록 예제</title>
+  <link rel="stylesheet" href="../dist/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px auto; padding: 0 24px; max-width: 1080px; color: #222; }
+    @media (max-width: 560px) { body { margin: 12px 0; padding: 0 12px; } }
+    .muted { color: #5f6368; font-size: 13px; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    nav a { padding: 6px 12px; border: 1px solid #cfd5de; border-radius: 6px; color: inherit; text-decoration: none; font-size: 14px; }
+    nav a[aria-current] { background: #3c4352; color: #fff; }
+    #detail img { max-width: 100%; border-radius: 8px; }
+    #detail button { font: inherit; padding: 6px 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>목록</h1>
+  <p class="muted">
+    같은 행을 표·웹진·카드·갤러리로 봅니다. 오른쪽 위 단추로 바꾸면 이 브라우저에 저장됩니다.
+    제목을 누르면 상세가 열리고, 목록으로 돌아오면 보던 페이지와 자리가 그대로입니다. Ctrl+누름은 새 탭입니다.
+  </p>
+  <nav id="kinds"></nav>
+  <div id="grid"></div>
+  <article id="detail" hidden></article>
+</main>
+<script type="module">
+  import { CombGrid } from '../dist/index.js'
+  import { listNeighbors, listOptions, moveListPlace, titleColumn } from '../dist/list/index.js'
+  import { debug } from '../dist/debug/index.js'
+
+  // ---- 가짜 데이터
+  const COLORS = ['#9db7d5', '#c9d8b6', '#e3c9a8', '#d8b6c9', '#b6d5d0', '#cfc4e3']
+  const picture = (n) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360"><rect width="480" height="360" fill="${COLORS[n % COLORS.length]}"/><circle cx="${120 + (n * 53) % 240}" cy="${110 + (n * 31) % 120}" r="70" fill="#fff" opacity=".55"/><path d="M0 360 L160 ${200 + (n * 17) % 60} L300 300 L480 ${180 + (n * 23) % 80} V360 Z" fill="#3c4352" opacity=".28"/></svg>`)}`
+  const WORDS = ['가을 산책길 안내', '창고 정리 일정', '새 장비 사용 후기', '주말 모임 사진', '회의실 예약 방법이 바뀌었습니다', '점심 메뉴 추천받습니다', '분기 자료 모음', '사진 잘 찍는 법']
+  const NAMES = ['가나', '다라', '마바', '사아']
+  const rows = Array.from({ length: 137 }, (_, i) => {
+    const id = 137 - i
+    return {
+      id,
+      title: `${WORDS[id % WORDS.length]} ${id}`,
+      body: '여러 줄로 보이는 앞부분입니다. 길면 두 줄까지만 보이고 나머지는 잘립니다. 화면이 넓으면 더 많이 보이고 좁으면 더 빨리 잘립니다. 전체 내용은 행을 열어서 봅니다. 이 글은 예제로 넣은 것입니다.',
+      photo: id % 5 === 0 ? null : picture(id),
+      writer: NAMES[id % NAMES.length],
+      date: new Date(Date.UTC(2026, 0, 1) + id * 86_400_000).toISOString().slice(0, 10),
+      hits: (id * 37) % 500,
+      replies: id % 3 ? 0 : id % 14,
+      pinned: id === 137 || id === 120,
+      depth: id % 11 === 0 ? 1 : 0,
+      locked: id % 13 === 0,
+      file: id % 6 === 0,
+    }
+  })
+  rows.sort((a, b) => b.pinned - a.pinned)
+
+  // ---- 목록마다 처음 보기만 다르다
+  const KINDS = { table: '표', webzine: '웹진', card: '카드', gallery: '갤러리', fixed: '바꿀 수 없음' }
+  const params = new URLSearchParams(location.search)
+  const kind = params.get('kind') ?? 'table'
+  for (const [key, name] of Object.entries(KINDS)) {
+    const link = Object.assign(document.createElement('a'), { href: `?kind=${key}`, textContent: name })
+    if (key === kind) link.setAttribute('aria-current', 'page')
+    document.querySelector('#kinds').append(link)
+  }
+  const place = `example-${kind}`
+  const urlOf = (id) => `?kind=${kind}&id=${id}`
+
+  const open = (id) => { history.pushState(null, '', urlOf(id)); show() }
+  let grid = null
+  const showList = () => {
+    grid = new CombGrid(document.querySelector('#grid'), listOptions({
+      rowKey: 'id',
+      rows,
+      settingsId: `example-list-${kind}`,
+      isPinned: (row) => row.pinned,
+      toolbar: ['settings'],
+      list: kind === 'fixed' ? { view: 'webzine', views: false, remember: place } : { view: kind, remember: place },
+      onRowClick: (row) => open(row.id),
+      plugins: [debug()],
+      columns: [
+        { key: 'id', title: '번호', width: 70, align: 'center', card: 'hidden' },
+        { key: 'photo', title: '사진', type: 'image', image: { width: 56, height: 42 } },
+        titleColumn({
+          key: 'title', title: '제목', width: 420,
+          href: (row) => urlOf(row.id),
+          tag: (row) => (row.pinned ? '공지' : ''),
+          count: (row) => row.replies,
+          isNew: (row) => row.id > 130,
+          isLocked: (row) => row.locked,
+          hasFile: (row) => row.file,
+          depth: (row) => row.depth,
+        }),
+        { key: 'body', title: '요약', card: 'text' },
+        { key: 'writer', title: '쓴 사람', width: 90, align: 'center' },
+        { key: 'date', title: '날짜', width: 110, align: 'center' },
+        { key: 'hits', title: '조회', label: '조회', width: 70, align: 'right', editor: 'number', firstDirection: 'DESC' },
+      ],
+    }))
+    window.grid = grid
+  }
+
+  const showDetail = (id) => {
+    const row = rows.find((r) => r.id === id)
+    const box = document.querySelector('#detail')
+    const around = listNeighbors(place, id)
+    const button = (text, run) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, disabled: !run, onclick: run })
+    const move = (key) => key && (() => { moveListPlace(place, key); history.replaceState(null, '', urlOf(key)); show() })
+    const bar = document.createElement('p')
+    bar.append(button('목록', () => { history.pushState(null, '', `?kind=${kind}`); show() }), ' ', button('이전', move(around?.prev)), ' ', button('다음', move(around?.next)), around ? ` ${around.index} / ${around.count}` : '')
+    box.replaceChildren(Object.assign(document.createElement('h2'), { textContent: row.title }), Object.assign(document.createElement('p'), { textContent: row.body }), bar)
+    if (row.photo) box.append(Object.assign(document.createElement('img'), { src: row.photo, alt: '' }))
+  }
+
+  const show = () => {
+    const id = Number(new URLSearchParams(location.search).get('id'))
+    grid?.destroy()
+    grid = null
+    document.querySelector('#grid').replaceChildren()
+    document.querySelector('#detail').hidden = !id
+    if (id) { showDetail(id); window.scrollTo(0, 0) } else showList()
+  }
+  history.scrollRestoration = 'manual'
+  window.addEventListener('popstate', show)
+  show()
+</script>
+</body>
+</html>

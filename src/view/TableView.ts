@@ -1,4 +1,4 @@
-import { cellValue } from '../core/columns.js'
+import { cellValue, isTableColumn } from '../core/columns.js'
 import { alignOf, formatValue, optionLabel, displayText, isBlank, isNumeric } from '../core/edit.js'
 import { sortKeyOf } from '../core/sort.js'
 import { groupPath } from '../core/columnOrder.js'
@@ -166,10 +166,18 @@ export interface ViewState<R = AnyRow> {
   wideView: GridView
   /** 넓은 화면에도 [카드로 보기] 단추 (보기 설정 viewSwitch, cardView를 켠 표만) */
   wideSwitch: boolean
+  /** 고를 수 있는 보기 (단추로 하나씩). null이면 카드 ↔ 표 단추 하나, 빈 배열이면 단추 없음 */
+  views: GridView[] | null
+  /** 머리글이 없는 보기에 정렬 고르기를 보일지 */
+  sortPick: boolean
+  /** 처음 정렬: 정렬 고르기의 [기본 순서]가 뜻하는 것 */
+  defaultSort: SortItem[]
   /** 카드에 놓을 컬럼 (정의 순서, 선택 컬럼 제외) */
   cardColumns: CombGridColumn<R>[]
   /** 행 이름 (화면 읽기용 단추 이름 등) */
   rowLabelOf?: (row: R) => string
+  /** 언어 코드 (칸을 그리는 함수에 넘김) */
+  locale: string
   /** 컬럼 정의 배열 그대로 (같으면 바뀐 행만 다시 그린다) */
   definitions: unknown
   /** 고정 얼음 아이콘을 보일지 */
@@ -182,7 +190,7 @@ export interface ViewState<R = AnyRow> {
   freezeRows: number
   /** 가상 스크롤: 행이 이 수 이상이고 표 안 세로 스크롤(height·maxHeight)이 있으면 보이는 행만 그린다 (0 = 끔) */
   virtual: number
-  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string }
+  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -257,6 +265,8 @@ export interface ViewHandlers<R = AnyRow> {
   /** 좁은 화면의 [표로 보기]/[카드로 보기] 단추 */
   /** wide: 넓은 화면에서 누름 (넓은 화면 보기는 따로 저장) */
   viewChange(view: GridView, wide: boolean): void
+  /** 정렬 고르기에서 고름 (빈 배열 = 정렬 안 함) */
+  sortTo(sort: SortItem[]): void
   /** 도구 줄 단추 누름 */
   toolbarPress(item: ToolbarItem): void
   /** 쪽 넘김 */
@@ -400,6 +410,10 @@ export class TableView<R = AnyRow> implements View<R> {
   private isNarrow = false
   private viewBar: HTMLDivElement
   private viewSwitch: HTMLButtonElement
+  /** 보기가 여러 가지일 때의 단추 묶음 */
+  private viewPick: HTMLDivElement
+  /** 머리글이 없는 보기의 정렬 고르기 */
+  private sortPick: HTMLSelectElement
   /** 넓은 화면 카드의 빠른 보기 패널 (카드를 누르면 오른쪽에 그 행 내용) */
   private side!: HTMLElement
   private sideKey: string | null = null
@@ -519,22 +533,25 @@ export class TableView<R = AnyRow> implements View<R> {
     this.table.addEventListener('mousedown', this.onMouseDown)
     this.table.addEventListener('copy', this.onCopy)
     // 행 링크(rowHref): 가운데 단추 = 새 탭. mousedown 기본(자동 스크롤)은 막는다
-    this.table.addEventListener('mousedown', (event) => {
-      if (event.button === 1 && this.lastRender?.state.rowLinks && (event.target as Element).closest('tbody tr[data-key]')) event.preventDefault()
-    })
-    this.table.addEventListener('auxclick', (event) => {
-      if (event.button !== 1 || !this.lastRender?.state.rowLinks) return
-      const _target = event.target as Element
-      if (_target.closest('a, button, input, select, textarea')) return
-      const _tr = _target.closest('tbody tr[data-key]') as HTMLElement | null
-      if (_tr && this.table.contains(_tr)) {
-        event.preventDefault()
-        this.handlers.rowAux(_tr.dataset.key!)
-      }
-    })
+    this.cards = document.createElement('div')
+    const _rowSelector = 'tbody tr[data-key], .cg-card[data-key]'
+    for (const _area of [this.table, this.cards]) {
+      _area.addEventListener('mousedown', (event) => {
+        if (event.button === 1 && this.lastRender?.state.rowLinks && (event.target as Element).closest(_rowSelector)) event.preventDefault()
+      })
+      _area.addEventListener('auxclick', (event) => {
+        if (event.button !== 1 || !this.lastRender?.state.rowLinks) return
+        const _target = event.target as Element
+        if (_target.closest('a, button, input, select, textarea')) return
+        const _row = _target.closest(_rowSelector) as HTMLElement | null
+        if (_row && _area.contains(_row)) {
+          event.preventDefault()
+          this.handlers.rowAux(_row.dataset.key!)
+        }
+      })
+    }
     this.table.addEventListener('cut', this.onCut)
     this.table.addEventListener('paste', this.onPaste)
-    this.cards = document.createElement('div')
     this.cards.className = 'cg-cards'
     this.cards.setAttribute('role', 'list')
     this.cards.addEventListener('click', (e) => this.handleCardClick(e))
@@ -561,7 +578,22 @@ export class TableView<R = AnyRow> implements View<R> {
     this.viewSwitch.addEventListener('click', () => this.handlers.viewChange(this.isCardMode ? 'table' : 'card', !this.isNarrow))
     this.toolbarBox = document.createElement('div')
     this.toolbarBox.className = 'cg-toolbar'
-    this.viewBar.append(this.toolbarBox, this.viewSwitch)
+    this.viewPick = document.createElement('div')
+    this.viewPick.className = 'cg-view-pick'
+    this.viewPick.hidden = true
+    this.viewPick.setAttribute('role', 'group')
+    this.viewPick.addEventListener('click', (event) => {
+      const _name = ((event.target as Element).closest('.cg-view-choice') as HTMLElement | null)?.dataset.view
+      if (_name) this.handlers.viewChange(_name as GridView, !this.isNarrow)
+    })
+    this.sortPick = document.createElement('select')
+    this.sortPick.className = 'cg-sort-pick'
+    this.sortPick.hidden = true
+    this.sortPick.addEventListener('change', () => {
+      const _value = this.sortPick.value
+      this.handlers.sortTo(_value ? [{ key: _value.slice(_value.indexOf(':') + 1), direction: _value.startsWith('DESC') ? 'DESC' : 'ASC' }] : [])
+    })
+    this.viewBar.append(this.sortPick, this.toolbarBox, this.viewPick, this.viewSwitch)
     this.toast = document.createElement('div')
     this.toast.className = 'cg-toast'
     this.toast.setAttribute('aria-hidden', 'true') // 화면 읽기는 live로 알린다
@@ -649,7 +681,7 @@ export class TableView<R = AnyRow> implements View<R> {
 
   columnWidths(): Record<string, number> {
     const _result: Record<string, number> = {}
-    const _columns = this.lastRender?.state.columns.filter((c) => c.visible) ?? []
+    const _columns = this.lastRender?.state.columns.filter((c) => c.visible && isTableColumn(c.column)) ?? []
     const _head = this.table.tHead
     if (!_head || this.wrap.classList.contains('cg-table-hidden')) return _result
     for (const th of _head.querySelectorAll<HTMLTableCellElement>('th[data-col]')) {
@@ -875,8 +907,64 @@ export class TableView<R = AnyRow> implements View<R> {
     )
   }
 
+  /** 보기 단추 묶음. 단추는 목록이 바뀔 때만 새로 만든다 (누른 단추가 포커스를 잃지 않게) */
+  private drawViewPick(state: ViewState<R>, view: GridView): void {
+    const _views = state.views ?? []
+    this.viewPick.hidden = _views.length < 2
+    if (this.viewPick.hidden) {
+      this.viewPick.replaceChildren()
+      return
+    }
+    const _texts = state.texts
+    this.viewPick.setAttribute('aria-label', _texts.viewPick)
+    const _buttons = () => [...this.viewPick.children] as HTMLElement[]
+    if (_buttons().map((b) => b.dataset.view).join() !== _views.join()) {
+      const _icons = { table: 'table', webzine: 'webzine', card: 'cards', gallery: 'gallery' } as const
+      this.viewPick.replaceChildren(..._views.map((name) => {
+        const _button = Object.assign(document.createElement('button'), { type: 'button', className: 'cg-view-choice' })
+        _button.dataset.view = name
+        _button.appendChild(icon(_icons[name]))
+        return _button
+      }))
+    }
+    const _names = { table: _texts.viewTable, webzine: _texts.viewWebzine, card: _texts.viewCard, gallery: _texts.viewGallery }
+    for (const _button of _buttons()) {
+      const _name = _button.dataset.view as GridView
+      _button.title = _names[_name]
+      _button.setAttribute('aria-label', _names[_name])
+      _button.setAttribute('aria-pressed', String(_name === view))
+    }
+  }
+
+  /** 정렬 고르기: 표에서 머리글을 눌러 정렬할 수 있는 컬럼마다 두 방향 (먼저 눌리는 방향이 위) */
+  private drawSortPick(state: ViewState<R>, cardMode: boolean): void {
+    const _sorted = state.sort[0]
+    const _columns = !cardMode || !state.sortPick ? [] : state.columns
+      .filter((c) => isTableColumn(c.column) && !isImageColumn(c.column) && state.sortableOf(c.column) && (c.visible || sortKeyOf(c.column as CombGridColumn<AnyRow>) === _sorted?.key))
+      .map((c) => c.column)
+    this.sortPick.hidden = !_columns.length
+    if (this.sortPick.hidden) return
+    const _valueOf = (sort: SortItem[]) => (sort.length ? `${sort[0].direction}:${sort[0].key}` : '')
+    const _picks = _columns.flatMap((c) => {
+      const _key = sortKeyOf(c as CombGridColumn<AnyRow>)
+      const _directions = c.firstDirection === 'DESC' ? ['DESC', 'ASC'] : ['ASC', 'DESC']
+      return _directions.map((d) => ({ value: `${d}:${_key}`, text: `${c.label ?? c.title} ${d === 'ASC' ? '↑' : '↓'}` }))
+    })
+    const _has = (value: string) => _picks.some((x) => x.value === value)
+    const _value = _has(_valueOf(state.sort)) ? _valueOf(state.sort) : ''
+    // 처음 정렬이 항목에 있으면 [기본 순서]는 같은 것이 둘이 되므로 뺀다
+    const _items = _value && _has(_valueOf(state.defaultSort)) ? _picks : [{ value: '', text: state.texts.sortPickNone }, ..._picks]
+    // 항목은 바뀔 때만 새로 만든다 (고른 뒤 포커스를 잃지 않게)
+    if ([...this.sortPick.options].map((o) => `${o.value}\n${o.text}`).join('\n') !== _items.map((x) => `${x.value}\n${x.text}`).join('\n')) {
+      this.sortPick.replaceChildren(..._items.map((x) => Object.assign(document.createElement('option'), { value: x.value, textContent: x.text })))
+    }
+    this.sortPick.title = state.texts.sortPick
+    this.sortPick.setAttribute('aria-label', state.texts.sortPick)
+    this.sortPick.value = _value
+  }
+
   render(state: ViewState<R>): void {
-    const _visible = state.columns.filter((c) => c.visible)
+    const _visible = state.columns.filter((c) => c.visible && isTableColumn(c.column))
     const _table = this.table
     _table.className = ['cg-table', state.tableClassName].filter(Boolean).join(' ')
     _table.dataset.sortMode = state.sortMode
@@ -889,11 +977,14 @@ export class TableView<R = AnyRow> implements View<R> {
     // 고치는 중에 다시 그리면(호스트가 늦게 다시 그림 등) 편집창을 새 표의 같은 칸으로 옮겨 입력을 살린다
     const _narrow = state.cardView > 0 && this.wrap.clientWidth > 0 && this.wrap.clientWidth < state.cardView
     // 넓은 화면: 보기 설정에서 단추를 켠 사용자만 카드로 볼 수 있다 (좁은 화면 선택과 따로 저장)
-    const _cardMode = _narrow ? state.view !== 'table' : state.wideSwitch && state.wideView === 'card'
+    const _view: GridView = _narrow ? state.view : state.wideSwitch ? state.wideView : 'table'
+    const _cardMode = _view !== 'table'
     this.isNarrow = _narrow
     this.isCardMode = _cardMode
     this.wrap.classList.toggle('cg-card-view', _cardMode)
-    this.wrap.classList.toggle('cg-wide-cards', _cardMode && !_narrow)
+    this.wrap.classList.toggle('cg-wide-cards', _view === 'card' && !_narrow)
+    this.wrap.classList.toggle('cg-view-webzine', _view === 'webzine')
+    this.wrap.classList.toggle('cg-view-gallery', _view === 'gallery')
     this.drawToolbar(state)
     // 카드 보기에는 거르기 줄이 없어 거르기 단추를 숨긴다(걸린 거르기는 그대로, 지우기 단추는 보임)
     const _filterTool = this.toolbarBox.querySelector<HTMLButtonElement>('.cg-tool-filter')
@@ -902,8 +993,10 @@ export class TableView<R = AnyRow> implements View<R> {
     if (_oneLineTool) _oneLineTool.hidden = _cardMode // 카드에는 컬럼 폭이 없다
     this.hideTip()
     this.drawPager(state)
-    this.viewSwitch.hidden = !_narrow && !state.wideSwitch
-    this.viewBar.hidden = this.viewSwitch.hidden && !state.toolbar.length
+    this.viewSwitch.hidden = state.views !== null || (!_narrow && !state.wideSwitch)
+    this.drawViewPick(state, _view)
+    this.drawSortPick(state, _cardMode)
+    this.viewBar.hidden = this.viewSwitch.hidden && this.viewPick.hidden && this.sortPick.hidden && !state.toolbar.length
     this.viewSwitch.replaceChildren(icon(_cardMode ? 'table' : 'cards'), _cardMode ? state.texts.viewTable : state.texts.viewCard)
     const _keep = this.editing && !this.editing.done && !_cardMode ? this.editing : null
     const _caret = _keep?.el instanceof HTMLInputElement ? [_keep.el.selectionStart, _keep.el.selectionEnd] : null
@@ -911,7 +1004,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _cardFocus = _cardMode ? (document.activeElement as HTMLElement | null)?.closest?.('.cg-card')?.getAttribute('data-key') : null
     if (_cardMode) {
       _table.replaceChildren()
-      this.cards.replaceChildren(...renderCards(state), ...this.buildCardSummary(state))
+      this.cards.replaceChildren(...renderCards(state, _view), ...this.buildCardSummary(state))
     } else {
       this.cards.replaceChildren()
       this.drawTable(state, _visible)
@@ -983,8 +1076,8 @@ export class TableView<R = AnyRow> implements View<R> {
       state.tableClassName ?? '', state.emptyText, state.resizable, state.columnMove, state.columnSelect, JSON.stringify(state.aligns),
       state.filter?.shown ? JSON.stringify(state.filter.kinds) : '', state.groupLevels,
       !!state.display.fit, state.display.clip, JSON.stringify(state.display.lines),
-      // 언어가 바뀌면 머리글 안내 문구도 다시
-      state.texts.pageSortHint, state.texts.resizeHint, state.texts.selectAll, state.texts.freezeHint, state.texts.freezeRowsHint, state.texts.headMenu, state.texts.treeExpand,
+      // 언어가 바뀌면 머리글 안내 문구와 직접 그리는 칸도 다시
+      state.locale, state.texts.pageSortHint, state.texts.resizeHint, state.texts.selectAll, state.texts.freezeHint, state.texts.freezeRowsHint, state.texts.headMenu, state.texts.treeExpand,
     ].join('|')
   }
 
@@ -2463,7 +2556,14 @@ export class TableView<R = AnyRow> implements View<R> {
     this.handlers.edit({ rowKey: _card.dataset.key, colKey: _colKey }, _text)
   }
 
-  /** 카드 키: ↑↓ 카드 옮기기, Enter = 누름, Space = 선택 */
+  /** 한 줄에 놓인 카드 수 (바둑판이 아니면 1) */
+  private cardsPerRow(): number {
+    const _style = getComputedStyle(this.cards)
+    if (_style.display !== 'grid') return 1
+    return Math.max(1, _style.gridTemplateColumns.split(' ').filter((track) => parseFloat(track) > 0).length)
+  }
+
+  /** 카드 키: 화살표 = 카드 옮기기, Enter = 누름, Space = 선택 */
   private handleCardKey(event: KeyboardEvent): void {
     const _input = event.target as HTMLInputElement
     if (_input.classList?.contains('cg-card-input') && _input.type === 'text') {
@@ -2482,9 +2582,14 @@ export class TableView<R = AnyRow> implements View<R> {
       _next.tabIndex = 0
       _next.focus()
     }
+    // 바둑판이면 ↑↓은 줄, ←→는 옆 카드
+    const _perRow = this.cardsPerRow()
+    const _isLastLine = Math.floor(_cardIndex / _perRow) === Math.floor((_cards.length - 1) / _perRow)
     switch (event.key) {
-      case 'ArrowDown': event.preventDefault(); _moveTo(_cardIndex + 1); break
-      case 'ArrowUp': event.preventDefault(); _moveTo(_cardIndex - 1); break
+      case 'ArrowDown': event.preventDefault(); if (!_isLastLine) _moveTo(_cardIndex + _perRow); break
+      case 'ArrowUp': event.preventDefault(); if (_cardIndex >= _perRow) _moveTo(_cardIndex - _perRow); break
+      case 'ArrowRight': if (_perRow > 1) { event.preventDefault(); _moveTo(_cardIndex + 1) } break
+      case 'ArrowLeft': if (_perRow > 1) { event.preventDefault(); _moveTo(_cardIndex - 1) } break
       case 'Home': event.preventDefault(); _moveTo(0); break
       case 'End': event.preventDefault(); _moveTo(_cards.length - 1); break
       case 'Enter': event.preventDefault(); this.handleCardClick(event); break
@@ -3667,7 +3772,7 @@ export class TableView<R = AnyRow> implements View<R> {
           _td.appendChild(_content)
         }
         if (column.render) {
-          const _rendered = column.render({ row, rowKey: _rowKey, rowIndex, column: column, cell: _td, content: _content, rowLabel: () => state.rowLabelOf?.(row) ?? '' })
+          const _rendered = column.render({ row, rowKey: _rowKey, rowIndex, column: column, cell: _td, content: _content, rowLabel: () => state.rowLabelOf?.(row) ?? '', locale: state.locale })
           if (typeof _rendered === 'string') _content.textContent = _rendered
           else if (_rendered instanceof Node) _content.appendChild(_rendered)
         } else if (_treeSum !== undefined) {

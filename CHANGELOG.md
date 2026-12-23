@@ -2,6 +2,23 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## 0.5.0 (in development on `feature/list`)
+
+### Check when upgrading
+
+- `GridView` has two more values, `'webzine'` and `'gallery'`. They appear only in grids that use `comb-grid/list`.
+- When cards sit several per line, ↑↓ now move by line and ←→ move to the next card.
+
+### Added
+
+- **Lists** (`comb-grid/list`): table, webzine, card and gallery views with buttons to switch, `listOptions()`, `titleColumn()` (link, tag, count, new, locked, file, indent), and returning to the same place after opening a row (`remember`, `listNeighbors()`, `moveListPlace()`). Single script file: `dist/comb-grid.list.iife.js`.
+- A sort picker in the list views that have no header row (`sortPick: false` hides it).
+- `plugins` passed later through `setOptions()` are installed too. A plugin with the same name is installed only once.
+- `card: 'text'` columns: a few lines of text under the card title, not shown in the table.
+- `render` receives `locale`.
+- Middle-click on a card opens `rowHref` in a new tab, as it already did in the table.
+- Debug mode records view changes and the remembered place.
+
 ## 0.3.0 (not released yet)
 
 ### Check when upgrading

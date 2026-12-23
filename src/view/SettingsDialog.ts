@@ -60,6 +60,8 @@ export interface SettingsTarget<R = AnyRow> {
     rowFreezeByDefault?: boolean
     /** 이 표에 카드 보기가 있는지 (있으면 카드 줄을 보임) */
     cardView?: boolean
+    /** 보기 단추가 넓은 화면에도 늘 나오는 그리드 */
+    hasViews?: boolean
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
     fallback: { striped: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
     /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
@@ -482,8 +484,8 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       ] : []),
       ..._tableOnOff('summary', _texts.viewSummary),
       ...(_a?.hasSummary ? [_choice('summaryPosition', _texts.viewSummaryPosition, [{ value: 'stick', text: _texts.summaryStick }, { value: 'end', text: _texts.summaryEnd }], 'stick')] : []),
-      ...(_a?.cardView ? [_onOff('viewSwitch', _texts.viewWideSwitch, false)] : []),
-      ...(_a?.cardView && _now().viewSwitch ? [_choice('cardSize', _texts.viewCardSize, [{ value: 'narrow', text: _texts.cardNarrow }, { value: 'normal', text: _texts.fontNormal }, { value: 'wide', text: _texts.cardWide }], 'normal')] : []),
+      ...(_a?.cardView && !_a.hasViews ? [_onOff('viewSwitch', _texts.viewWideSwitch, false)] : []),
+      ...(_a?.cardView && (_a.hasViews || _now().viewSwitch) ? [_choice('cardSize', _texts.viewCardSize, [{ value: 'narrow', text: _texts.cardNarrow }, { value: 'normal', text: _texts.fontNormal }, { value: 'wide', text: _texts.cardWide }], 'normal')] : []),
     ]
   }
 

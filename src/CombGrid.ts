@@ -1,4 +1,4 @@
-import { cellValue, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
+import { cellValue, isTableColumn, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
 import { checkValue, convertText, isBlank, optionLabel, parseTsv, planPaste, toTsv, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
 import { loadSettings, pickStore } from './core/settings.js'
@@ -15,7 +15,7 @@ import { layerAppearance, patchTableAppearance, presetName, presetsOf, sharedFro
 import { activeFilters, filterKindOf, filterOptionsOf, filterRows, isFilterActive, type ColumnFilter, type FilterKind, type GridFilters } from './core/filter.js'
 import type {
   ActivateEvent, CellAddress, CellChange, CellError, AnyRow, CopyEvent, ColumnSetting, CombGridColumn, CombGridEvents, CombGridOptions, CombGridTexts, GridSettings, PasteResult, ResolvedColumn,
-  GridView, PagingOptions, PagingStyle, RowsChangeReason, SelectionMode, SettingsStore, SortItem, ToolbarItem, TreeView } from './core/types.js'
+  GridView, GridViewSet, PagingOptions, PagingStyle, RowsChangeReason, SelectionMode, SettingsStore, SortItem, ToolbarItem, TreeView } from './core/types.js'
 import { openPastePreview } from './view/PastePreview.js'
 import { defineColumnType, expandColumns } from './core/columnTypes.js'
 import { BUTTON_TYPE } from './view/buttons.js'
@@ -179,6 +179,7 @@ export class CombGrid<R = AnyRow> {
       freezeChange: (count) => this.setFreeze(count),
       freezeRowsChange: (count) => this.setFreezeRows(count),
       viewChange: (view, wide) => (wide ? this.setWideView(view) : this.setView(view)),
+      sortTo: (sort) => this.changeSort(sort.length ? sort : [...(this.options.defaultSort ?? [])]),
       pageTo: (page) => this.setPage(page),
       pageSizeTo: (size) => this.setPageSize(size),
       pageLimit: () => this.pagingOptions()?.onLimit?.(),
@@ -246,12 +247,22 @@ export class CombGrid<R = AnyRow> {
     this.unsubscribeLocale = onLocaleChange(() => { if (!this.isDestroyed) this.render() })
     this.render()
     // 플러그인: 첫 그림 뒤에 붙임 (본체는 플러그인 코드를 모른다)
-    for (const plugin of options.plugins ?? []) {
+    this.installPlugins(host)
+  }
+
+  /** 아직 안 붙은 플러그인을 붙인다. 같은 이름은 한 번만 (다시 그릴 때마다 새로 만들어 넘겨도 처음 것이 남는다) */
+  private installPlugins(host: HTMLElement): void {
+    this.pluginHost = host
+    for (const plugin of this.options.plugins ?? []) {
       if (!plugin || this.plugins.has(plugin.name)) continue
+      this.plugins.set(plugin.name, null)
       const _dispose = plugin.install(this, host)
-      this.plugins.set(plugin.name, typeof _dispose === 'function' ? _dispose : null)
+      if (typeof _dispose === 'function') this.plugins.set(plugin.name, _dispose)
     }
   }
+
+  /** 플러그인에 넘기는 자리. 만드는 중(첫 그림 전)에는 null */
+  private pluginHost: HTMLElement | null = null
 
   /** 붙은 플러그인 이름 → 떼기 함수 */
   private readonly plugins = new Map<string, (() => void) | null>()
@@ -413,6 +424,7 @@ export class CombGrid<R = AnyRow> {
       this.loadInitialSettings()
     }
     this.render()
+    if (patch.plugins && this.pluginHost) this.installPlugins(this.pluginHost)
   }
 
   /** reset: 새로 불러옴 (바뀐 행 비교 기준·되돌리기를 새로 잡는다). 없으면 기준은 그대로 */
@@ -491,13 +503,50 @@ export class CombGrid<R = AnyRow> {
    * (여러 표가 보기 하나를 같이 쓸 때 표마다 남은 옛 값이 이기지 않게)
    */
   getView(): GridView {
-    const _saved = this.options.saveColumns === 'width' ? undefined : this.settings?.view
-    return this.currentView ?? _saved ?? this.options.defaultView ?? 'card'
+    const _saved = this.currentView ?? (this.options.saveColumns === 'width' ? undefined : this.settings?.view)
+    if (this.viewSet) return this.pickView(_saved, this.viewSet.narrow)
+    const _view = _saved ?? this.options.defaultView ?? 'card'
+    return _view === 'table' ? 'table' : 'card'
+  }
+
+  /** 고를 수 있는 보기 묶음 (없으면 카드 ↔ 표만) */
+  private viewSet: GridViewSet<R> | null = null
+
+  /** 고를 수 있는 보기를 정한다 (`comb-grid/list`가 부른다). null이면 카드 ↔ 표로 돌아간다 */
+  setViews(set: GridViewSet<R> | null): void {
+    this.viewSet = set
+    this.render()
+  }
+
+  /** 지금 고를 수 있는 보기. 묶음이 없거나 바꿀 수 없게 했으면 빈 배열 */
+  getViews(): GridView[] {
+    return this.viewSet?.switchable ? this.viewSet.views(this.options.columns) : []
+  }
+
+  /** 저장한 보기를 지금도 고를 수 있으면 그것, 아니면 처음 보기 */
+  private pickView(saved: GridView | undefined, first: GridView): GridView {
+    return saved && this.getViews().includes(saved) ? saved : first
+  }
+
+  /**
+   * 정렬·필터·페이지를 알림 없이 바꾼다 (`comb-grid/list`가 보던 자리로 되돌릴 때 부른다).
+   * 호스트가 쥔 값(sort·filters·paging.page)은 그대로 둔다. 되돌린 값은 getSort()·getFilters()·getPage()로 읽는다
+   */
+  restorePlace(place: { sort?: SortItem[]; filters?: GridFilters; page?: number }): void {
+    if (place.sort) this.ownSort = [...place.sort]
+    if (place.filters) this.ownFilters = activeFilters(place.filters)
+    if (place.page) this.currentPage = Math.max(1, Math.floor(place.page))
+    this.render()
+  }
+
+  /** 플러그인이 디버그 기록에 한 줄 남긴다 */
+  note(kind: string, text: string, rowKey?: string): void {
+    this.events.emit('note', { kind, text, ...(rowKey === undefined ? {} : { rowKey }) })
   }
 
   /** 좁은 화면의 보기 바꾸기: 사용자 설정에 저장하고 viewChange를 낸다 ([표로 보기] 단추가 부른다) */
   setView(view: GridView): void {
-    if (view === this.getView()) return
+    if (view === this.getView() || !this.isViewAllowed(view)) return
     if (this.options.saveColumns === 'width') this.currentView = view
     else this.saveSettings({ ...(this.settings ?? { v: 1 }), view })
     this.events.emit('viewChange', { view })
@@ -510,14 +559,19 @@ export class CombGrid<R = AnyRow> {
    * 좁은 화면 선택(getView)과 따로 저장 → PC에서 카드로 바꿔도 휴대폰은 그대로
    */
   getWideView(): GridView {
-    if (!this.appearance.viewSwitch) return 'table'
-    const _saved = this.options.saveColumns === 'width' ? undefined : this.settings?.wideView
-    return this.currentWideView ?? _saved ?? 'table'
+    const _saved = this.currentWideView ?? (this.options.saveColumns === 'width' ? undefined : this.settings?.wideView)
+    if (this.viewSet) return this.pickView(_saved, this.viewSet.wide)
+    return this.appearance.viewSwitch && _saved === 'card' ? 'card' : 'table'
+  }
+
+  /** 지금 이 그리드에서 고를 수 있는 보기인지 */
+  private isViewAllowed(view: GridView): boolean {
+    return this.viewSet ? this.getViews().includes(view) : view === 'card' || view === 'table'
   }
 
   /** 넓은 화면의 보기 바꾸기 (넓은 화면 [카드로 보기]/[표로 보기] 단추가 부른다). viewChange 이벤트에 wide: true */
   setWideView(view: GridView): void {
-    if (view === this.getWideView()) return
+    if (view === this.getWideView() || !this.isViewAllowed(view)) return
     if (this.options.saveColumns === 'width') this.currentWideView = view
     else this.saveSettings({ ...(this.settings ?? { v: 1 }), wideView: view })
     this.events.emit('viewChange', { view, wide: true })
@@ -1028,7 +1082,9 @@ export class CombGrid<R = AnyRow> {
             innerScrollByDefault: this.isInnerScrollByDefault(),
             hasSummary: this.hasSummary(),
             rowFreezeByDefault: (this.options.defaultFreezeRows ?? 0) > 0,
-            cardView: !!this.options.cardView,
+            cardView: !!this.options.cardView || !!this.viewSet,
+            // 보기 단추가 늘 나오는 그리드에는 "넓은 화면에서도 카드 단추" 줄이 필요 없다
+            hasViews: !!this.viewSet,
             fallback: {
               striped: this.options.striped !== false,
               sortAlways: (this.sortIndicator ?? this.options.sortIndicator) === 'always',
@@ -1817,7 +1873,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   private getVisibleDataColumns(): CombGridColumn<R>[] {
-    return this.getColumns().filter((r) => r.visible && !isSelectColumn(r.column)).map((r) => r.column)
+    return this.getColumns().filter((r) => r.visible && !isSelectColumn(r.column) && isTableColumn(r.column)).map((r) => r.column)
   }
 
   /** 편집창 글자 */
@@ -2348,7 +2404,7 @@ export class CombGrid<R = AnyRow> {
 
   private render(): void {
     if (this.isDestroyed) return
-    const _cardWidth = this.options.cardView === true ? 600 : typeof this.options.cardView === 'number' ? this.options.cardView : 0
+    const _cardWidth = typeof this.options.cardView === 'number' ? this.options.cardView : this.options.cardView || this.viewSet ? 600 : 0
     const _sort = this.getSort()
     const _mode = this.options.sortMode ?? 'server'
     const _all = this.options.rows ?? []
@@ -2467,18 +2523,22 @@ export class CombGrid<R = AnyRow> {
       },
       view: this.getView(),
       wideView: this.getWideView(),
-      wideSwitch: _cardWidth > 0 && !!this.appearance.viewSwitch,
+      wideSwitch: !!this.viewSet || (_cardWidth > 0 && !!this.appearance.viewSwitch),
+      views: this.viewSet ? this.getViews() : null,
+      sortPick: !!this.viewSet?.sortPick,
+      defaultSort: this.options.defaultSort ?? [],
       cardDetail: this.options.cardDetail ?? (!this.options.onRowClick && !this.options.rowHref && !this.events.has('rowClick')),
       cardView: _cardWidth,
       cardColumns: this.options.columns.filter((c) => !isSelectColumn(c)),
       rowLabelOf: (row) => this.rowLabelOf(row),
+      locale: getLocale(this.options.locale).code,
       definitions: this.options.columns,
       freezable: this.isFreezable(),
       freeze: this.isFreezable() ? this.getFreeze() : 0,
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
+      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, viewWebzine: this.texts.viewWebzine, viewGallery: this.texts.viewGallery, viewPick: this.texts.viewPick, sortPick: this.texts.sortPick, sortPickNone: this.texts.sortPickNone, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()
@@ -2487,7 +2547,12 @@ export class CombGrid<R = AnyRow> {
   private handleHeaderClick(column: CombGridColumn<R>, event: MouseEvent): void {
     if (!this.sortableOf(column)) return
     const _additive = !!this.options.multiSort && event.shiftKey
-    const _sort = nextSort(this.getSort(), column as CombGridColumn<AnyRow>, _additive)
+    this.changeSort(nextSort(this.getSort(), column as CombGridColumn<AnyRow>, _additive))
+  }
+
+  /** 사용자가 정렬을 바꿈 (머리글·정렬 고르기): 기억하고 알린다 */
+  private changeSort(sort: SortItem[]): void {
+    const _sort = sort
     if (this.options.sort === undefined) {
       this.ownSort = _sort
       if (this.options.rememberSort) this.saveSettings({ ...(this.settings ?? { v: 1 }), sort: _sort })

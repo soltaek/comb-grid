@@ -663,8 +663,8 @@ test('플러그인: 한 번만 붙고 destroy 때 거꾸로 떼며, 본체는 sh
     // 진입점이 플러그인 모양
     assert.equal(plugin.name, name)
     const classes = new Set()
-    const host = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } }
-    const off = plugin.install({}, host)
+    const host = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, addEventListener() {}, removeEventListener() {} }
+    const off = plugin.install({ setViews() {}, getViews: () => [], note() {} }, host)
     assert.ok(classes.has(mark))
     off()
     assert.ok(!classes.has(mark))

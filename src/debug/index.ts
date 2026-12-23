@@ -183,6 +183,8 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
       return `${payload.reason} · ${_changes.length}칸 · ${_changes.slice(0, 5).map((c) => `${keyText(entry, c.rowKey)}/${c.column.key} ${valueText(entry, c.oldValue)} → ${valueText(entry, c.value)}`).join(', ')}${_changes.length > 5 ? ' …' : ''}`
     }
     case 'cellCopy': return `${payload.cut ? '잘라내기' : '복사'} ${valueText(entry, payload.text)}`
+    case 'viewChange': return `${payload.wide ? '넓은 화면' : '좁은 화면'} → ${payload.view}`
+    case 'note': return `${payload.text}${payload.rowKey === undefined ? '' : ` · 행 ${keyText(entry, payload.rowKey as string)}`}`
     case 'columnResize': return `${payload.key} → ${payload.width === null ? '기본 너비' : `${payload.width}px`}`
     default: return JSON.stringify(payload)
   }
@@ -284,7 +286,8 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
   _guard('commitRows', undefined, () => warnKeys(entry, inner))
   // 이벤트는 구독하지 않고 내보내는 함수를 감싼다: 구독하면 그리드가 호스트가 듣는 줄 알고 동작을 바꾼다(카드 자세히 창 등)
   _undo.push(wrap(inner.events, 'emit', (original) => function (this: Inner<AnyRow>['events'], name: string, payload: unknown) {
-    if (!SKIP_EVENTS.has(name) && isOn(entry)) record(entry, name, eventText(entry, name, payload as Record<string, unknown>))
+    // 플러그인 기록(note)은 그 종류를 이름으로
+    if (!SKIP_EVENTS.has(name) && isOn(entry)) record(entry, name === 'note' ? (payload as { kind: string }).kind : name, eventText(entry, name, payload as Record<string, unknown>))
     original.call(this, name, payload)
   }))
   let _shown = -1
@@ -342,7 +345,7 @@ function snapshot(entry: Entry): Record<string, unknown> {
     페이지: `${_grid.getPage()} · 페이지당 ${_grid.getPageSize()}`,
     활성칸: cellText(entry, _grid.getActiveCell()),
     선택: _grid.getSelected().length,
-    보기: _grid.getView(),
+    보기: `좁은 화면 ${_grid.getView()} · 넓은 화면 ${_grid.getWideView()} · 고를 수 있는 보기 ${_grid.getViews().join(', ') || '없음'}`,
     키: `빈 ${_keys.empty} · 겹침 ${_keys.duplicate.length} · 숫자 ${_keys.numeric}`,
     화면: `${globalThis.innerWidth ?? '?'}×${globalThis.innerHeight ?? '?'} · ${globalThis.navigator?.userAgent ?? ''}`,
   }

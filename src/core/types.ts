@@ -133,6 +133,8 @@ export interface CellContext<R = AnyRow> {
   content?: HTMLElement
   /** 이 행의 이름 (제목 칸 글자). 화면 읽기용 단추 이름 등에 ("삭제: 볼펜") */
   rowLabel?: () => string
+  /** 이 그리드의 언어 코드 ('ko', 'en' …). 언어가 바뀌면 다시 그린다 */
+  locale?: string
 }
 
 /**
@@ -279,9 +281,10 @@ export interface CombGridColumn<R = AnyRow> {
    * - meta(기본): 제목 아래 작은 글씨, ' · '로 이어 붙임 (label이 있으면 앞에 붙임)
    * - actions: 카드 맨 아래 오른쪽 단추 줄 (button 컬럼 기본)
    * - image: 카드 왼쪽 그림 자리 (image 컬럼 기본, 첫 컬럼만. 나머지는 meta)
+   * - text: 제목 아래 여러 줄 글 (본문 앞부분 등). 카드에서만 나오고 표에는 나오지 않는다
    * - hidden: 카드에서 뺌
    */
-  card?: 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'hidden'
+  card?: 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'text' | 'hidden'
   /**
    * 카드 안에서 바로 고치기 (편집 창을 열지 않고). 수량·체크 같은 짧은 값에.
    * 체크(checkbox) 칸은 기본 켬, 나머지는 true로 켠다. false면 체크 칸도 끈다
@@ -386,8 +389,25 @@ export interface PagingOptions {
   activeReload?: boolean
 }
 
-/** 좁은 화면에서 볼 모양: card = 카드, table = PC와 같은 표 */
-export type GridView = 'card' | 'table'
+/**
+ * 볼 모양: card = 카드, table = 표.
+ * webzine(왼쪽 그림 + 제목 + 요약, 한 줄에 하나)과 gallery(큰 그림을 바둑판으로)는 `comb-grid/list`를 붙인 그리드에서만 쓴다
+ */
+export type GridView = 'card' | 'table' | 'webzine' | 'gallery'
+
+/** 고를 수 있는 보기 묶음 (`comb-grid/list`가 grid.setViews로 넘긴다) */
+export interface GridViewSet<R = AnyRow> {
+  /** 고를 수 있는 보기 (단추 순서). 컬럼을 보고 정할 수 있게 함수 */
+  views(columns: CombGridColumn<R>[]): GridView[]
+  /** 넓은 화면의 처음 보기 */
+  wide: GridView
+  /** 좁은 화면의 처음 보기 */
+  narrow: GridView
+  /** 사용자가 바꿀 수 있는지. false면 단추를 숨기고 전에 저장한 보기도 쓰지 않는다 */
+  switchable: boolean
+  /** 머리글이 없는 보기(웹진·카드·갤러리)에 정렬 고르기를 보일지 */
+  sortPick?: boolean
+}
 
 /** 트리 보기 모양: tree = 부모 아래 자식(접기·들여쓰기), flat = 평평하게(정렬하면 자식이 자기 자리에) */
 export type TreeView = 'tree' | 'flat'
@@ -513,6 +533,8 @@ export interface CombGridEvents<R = AnyRow> {
   /** 좁은 화면의 보기(카드·표)가 바뀜 */
   /** wide: 넓은 화면 보기가 바뀜 (setWideView) */
   viewChange: { view: GridView; wide?: boolean }
+  /** 플러그인이 남기는 기록 (디버그 모드가 찍는다). 화면 동작에는 쓰지 않는다 */
+  note: { kind: string; text: string; rowKey?: string }
   /** 선택이 바뀜. keys는 선택된 행 키 전부(지금 rows에 없는 것 포함 가능), rows는 그중 지금 rows에 있는 행 */
   selectionChange: { keys: string[]; rows: R[] }
   /** 편집·붙여넣기·행 추가/삭제로 행이 바뀜 (새 배열) */
@@ -861,6 +883,13 @@ export interface CombGridTexts {
   /** 좁은 화면의 보기 바꾸기 단추 */
   viewTable: string
   viewCard: string
+  viewWebzine: string
+  viewGallery: string
+  /** 보기 단추 묶음의 이름 (화면 읽기) */
+  viewPick: string
+  /** 정렬 고르기: 이름(화면 읽기), 정렬 안 함 항목 */
+  sortPick: string
+  sortPickNone: string
   /** 카드 편집 창 */
   sheetTitle: string
   /** 날짜 칸 달력 단추 */
@@ -1041,7 +1070,7 @@ export interface CombGridOptions<R = AnyRow> {
   appearanceStore?: SettingsStore
   /** 설정 창의 보기 탭을 보일지 (기본 true) */
   appearanceSettings?: boolean
-  /** 붙일 플러그인 (예: `sheet()` from 'comb-grid/sheet'). 표를 만들 때만 읽음 */
+  /** 붙일 플러그인 (예: `sheet()` from 'comb-grid/sheet'). 나중에 넘기면 새 이름만 더 붙고, 이미 붙은 것은 그대로 */
   plugins?: CombGridPlugin<R>[]
   /** 떠 있는 머리글이 붙을 화면 위 여백 px (사이트 위 메뉴줄 높이, 기본 0). 화면 폭마다 메뉴줄이 다르면 함수로 (스크롤할 때마다 부름) */
   stickyTop?: number | (() => number)

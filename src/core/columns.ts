@@ -1,6 +1,12 @@
 import { normalizeTableAppearance } from './layers.js'
 import { isSelectColumn } from './selection.js'
-import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, ResolvedColumn } from './types.js'
+import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, GridView, ResolvedColumn } from './types.js'
+
+/** 보기 이름 모두 */
+export const GRID_VIEWS: readonly GridView[] = ['table', 'webzine', 'card', 'gallery']
+
+/** 표에 나오는 컬럼인지 (text 자리는 카드에서만) */
+export const isTableColumn = (column: CombGridColumn<any>): boolean => column.card !== 'text'
 
 /**
  * 합치기 규칙: ② 고를 수 있는 컬럼 + ③ 사용자 설정 → 화면에 쓸 컬럼 (DOM 없음)
@@ -99,8 +105,11 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   }
   if (typeof _object.freeze === 'number' && Number.isInteger(_object.freeze) && _object.freeze >= 0) _result.freeze = _object.freeze
   if (typeof _object.freezeRows === 'number' && Number.isInteger(_object.freezeRows) && _object.freezeRows >= 0) _result.freezeRows = _object.freezeRows
-  if (_object.view === 'card' || _object.view === 'table') _result.view = _object.view
-  if (_object.wideView === 'card' || _object.wideView === 'table') _result.wideView = _object.wideView
+  const _viewOf = (value: unknown) => GRID_VIEWS.find((v) => v === value)
+  const _view = _viewOf(_object.view)
+  const _wideView = _viewOf(_object.wideView)
+  if (_view) _result.view = _view
+  if (_wideView) _result.wideView = _wideView
   if (typeof _object.pageSize === 'number' && Number.isInteger(_object.pageSize) && _object.pageSize > 0) _result.pageSize = _object.pageSize
   if (_object.pagingStyle === 'block' || _object.pagingStyle === 'slide' || _object.pagingStyle === 'ellipsis') _result.pagingStyle = _object.pagingStyle
   if (typeof _object.filterRow === 'boolean') _result.filterRow = _object.filterRow
