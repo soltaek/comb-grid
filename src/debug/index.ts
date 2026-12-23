@@ -176,6 +176,8 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
     }
     case 'markChange': return `취소선 ${(payload.strike as string[]).length}행`
     case 'treeToggle': return `${keyText(entry, payload.rowKey as string)} ${payload.expanded ? '펼침' : '접음'}`
+    case 'groupChange': return (payload.groupBy as string[]).join(' › ') || '묶지 않음'
+    case 'groupToggle': return `${(payload.path as string[]).map((t) => valueText(entry, t)).join(' › ')} ${payload.expanded ? '펼침' : '접음'}`
     case 'upload': return uploadText(entry, payload as unknown as UploadEvent)
     case 'imageError': return `그림을 못 불러옴 · ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${urlText(entry, payload.url as string)}`
     case 'cellEditStart': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · 값 ${valueText(entry, payload.value)}`

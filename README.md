@@ -362,6 +362,29 @@ new CombGrid(el, {
 - **Editing**: `addChildRow(parentKey, row?)` inserts after the parent's last descendant and expands it. `removeRows(keys)` removes descendants too unless `{ keepChildren: true }`; `getDescendantKeys(key)` lets you ask first. The built-in **remove** button asks *This row only / Remove all / Cancel* when the row has children. Rows added by pasting past the end are top-level rows.
 - **Cards** indent child cards and show a *▾ n* button on parents. **Excel** groups child rows with the sheet outline (the [–] / [+] at the left) and indents the tree column.
 
+## Row groups and subtotals
+
+```js
+new CombGrid(el, {
+  rowKey: 'id', rows,
+  groupBy: ['kind', 'maker'],          // or 'kind'; up to 3 levels
+  groupCollapsed: false,               // start folded
+  columns: [
+    { key: 'kind', title: 'Kind', groupable: true },   // users may group by it (header ⋮ menu)
+    { key: 'maker', title: 'Maker', groupable: true },
+    { key: 'qty', title: 'Qty', editor: 'number', summary: 'sum' }, // also gives the subtotal
+  ],
+})
+```
+
+- Each group gets a **title row** with its value, row count and the totals of every column that has `summary`. Click it to fold; folded rows still count in totals and in the Excel file. Hiding the summary row also hides the subtotals.
+- **Order**: groups follow the current sort (the first row of a group decides its place). Pinned rows stay above the groups.
+- **Users' choice**: `groupable` columns get *Group by this column*, *Expand all groups* and *Collapse all groups* in the ⋮ menu. The columns are saved per user; which groups are folded is not.
+- **Paging**: local pages count the rows you see, a folded group counting as one, and a group that continues on the next page shows its title again. With `paging: { mode: 'server' }` only the rows of the loaded page are grouped, so counts and subtotals are for that page.
+- **Excel** has title rows with subtotals and the sheet outline, without filter buttons. **CSV** has the rows only, in group order. For server-made files `onExport(layout)` receives `layout.groupBy`.
+- `getGroupBy()`, `setGroupBy(keys)` (`[]` = no groups), `toggleGroup(path, expanded?)`, `expandAll()`, `collapseAll()`, `getRowGroups()`; events `groupChange` / `onGroupChange` and `groupToggle`.
+- Not used together with a tree. Row freezing pauses while rows are grouped.
+
 ## Languages
 
 Each language is **one file** holding everything for that language: screen texts and input messages, theme/color/font names, the `Intl` code used for number format and sorting, the default Excel font, and the yes/no words accepted when pasting. Korean (`ko`, default), English (`en`) and Simplified Chinese (`zh`) are built in.

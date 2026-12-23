@@ -3,6 +3,7 @@ import { addSheetGrip } from './SheetGrip.js'
 import { formatValue, displayText, isNumeric, type DisplayOptions } from '../core/edit.js'
 import type { AnyRow, CombGridColumn } from '../core/types.js'
 import type { ViewState } from './TableView.js'
+import { buildGroupCard } from './rowGroups.js'
 import { iconHtml } from '../icons.js'
 import { isImageColumn } from '../core/images.js'
 import { fillImages } from './images.js'
@@ -55,7 +56,8 @@ export function fillCell<R>(node: HTMLElement, row: R, rowKey: string, rowIndex:
 }
 
 export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
-  if (!state.rows.length && state.loading) {
+  const _hasGroups = !!state.groups?.length
+  if (!state.rows.length && !_hasGroups && state.loading) {
     return Array.from({ length: 4 }, () => {
       const _card = Object.assign(document.createElement('div'), { className: 'cg-card cg-skeleton', ariaHidden: 'true' })
       const _body = Object.assign(document.createElement('div'), { className: 'cg-card-body' })
@@ -64,7 +66,7 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
       return _card
     })
   }
-  if (!state.rows.length) {
+  if (!state.rows.length && !_hasGroups) {
     const _empty = document.createElement('div')
     _empty.className = ['cg-empty', 'cg-card-empty', state.emptyClassName].filter(Boolean).join(' ')
     _empty.textContent = state.emptyText
@@ -72,7 +74,7 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
   }
   const _layout = getCardLayout(state)
   const _selectCol = state.columns.find((c) => c.column.type === 'check' || c.column.type === 'radio')?.column
-  return state.rows.map((row, rowIndex) => {
+  const _cards = state.rows.map((row, rowIndex) => {
     const _rowKey = state.rowKeyOf(row)
     const _selected = state.selection.mode !== 'none' && state.selection.isSelected(_rowKey)
     const _status = state.edit?.statusOf(_rowKey, row)
@@ -154,6 +156,16 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
     _card.appendChild(_body)
     return _card
   })
+  if (!_hasGroups) return _cards
+  // 행 묶음: 카드 사이에 제목 상자
+  const _columns = state.columns.filter((c) => c.visible).map((c) => c.column)
+  const _result: HTMLElement[] = []
+  let _next = 0
+  for (let i = 0; i <= _cards.length; i++) {
+    for (; _next < state.groups!.length && state.groups![_next].before <= i; _next++) _result.push(buildGroupCard(state.groups![_next], _columns, state.texts))
+    if (_cards[i]) _result.push(_cards[i])
+  }
+  return _result
 }
 
 /** 카드에서 바로 고치는 칸인지 */

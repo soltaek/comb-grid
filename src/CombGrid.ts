@@ -1,21 +1,22 @@
 import { cellValue, groupOf, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
-import { checkValue, convertText, isBlank, optionLabel, parseTsv, planPaste, toTsv, type EditTexts } from './core/edit.js'
+import { checkValue, convertText, displayText, isBlank, optionLabel, parseTsv, planPaste, toTsv, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
 import { loadSettings, pickStore } from './core/settings.js'
 import { allState, isSelectColumn, rangeSelect, selectionModeOf, toggleAll, toggleKey } from './core/selection.js'
 import { isSortable, nextSort, sortRows, sortValueOf } from './core/sort.js'
 import { formatSummary, numberOf, summarize, sumOf } from './core/summary.js'
 import type { PagerModel } from './view/Pager.js'
-import { buildExportTable, exportLayoutOf, toCsv, type ExportLayout, type ExportTable } from './core/export.js'
+import { buildExportTable, exportLayoutOf, toCsv, type ExportLayout, type ExportRowGroup, type ExportTable } from './core/export.js'
 import { toXlsx } from './core/xlsx.js'
 import { groupPath, groupRuns, moveItem, moveRun } from './core/columnOrder.js'
 import { buildTreeIndex, descendantKeys, flattenTree, withAncestors, type TreeIndex } from './core/tree.js'
+import { arrangeGroups, groupedRows, groupMarks, groupRows, MAX_ROW_GROUPS, rowGroupKey, type GroupedPage, type RowGroup } from './core/rowGroup.js'
 import { appearanceVars, FONT_SIZES, normalizeAppearance, PRESET_LIMIT, saveAppearance, subscribeAppearance, THEMES, type Appearance, type AppearancePreset, type PickableTool, type SharedAppearance, type TableAppearance } from './core/appearance.js'
 import { layerAppearance, patchTableAppearance, presetName, presetsOf, sharedFrom, tableFromValues } from './core/layers.js'
 import { activeFilters, filterKindOf, filterOptionsOf, filterRows, isFilterActive, type ColumnFilter, type FilterKind, type GridFilters } from './core/filter.js'
 import type {
   ActivateEvent, CellAddress, CellChange, CellError, AnyRow, CopyEvent, ColumnSetting, CombGridColumn, CombGridEvents, CombGridOptions, CombGridTexts, GridSettings, PasteResult, ResolvedColumn,
-  GridView, PagingOptions, PagingStyle, RowsChangeReason, SelectionMode, SettingsStore, SortItem, ToolbarItem, TreeView } from './core/types.js'
+  GridView, PagingOptions, PagingStyle, RowGroupInfo, RowsChangeReason, SelectionMode, SettingsStore, SortItem, ToolbarItem, TreeView } from './core/types.js'
 import { openPastePreview } from './view/PastePreview.js'
 import { defineColumnType, expandColumns } from './core/columnTypes.js'
 import { BUTTON_TYPE } from './view/buttons.js'
@@ -24,7 +25,7 @@ import { ImageCells } from './view/ImageCells.js'
 import { IMAGE_TYPE } from './view/images.js'
 import { openChoice, openConfirm } from './view/ConfirmDialog.js'
 import { openSettingsDialog, type SettingsTab, type SettingsTarget } from './view/SettingsDialog.js'
-import { TableView, type TreeViewState, type View } from './view/TableView.js'
+import { TableView, type RowGroupView, type TreeViewState, type View } from './view/TableView.js'
 import { addLocale, applyUserLocale, currentLocale, formatNumber, getLocale, getLocales, ko, linkLocale, localePickable, onLocaleChange, pickLocale, setLocale } from './i18n/index.js'
 import { setIcons } from './icons.js'
 
@@ -224,6 +225,9 @@ export class CombGrid<R = AnyRow> {
       fill: (direction) => this.fillRange(direction),
       strike: () => this.toggleStrike(),
       treeToggle: (rowKey, expanded) => this.expandRow(rowKey, expanded),
+      groupToggle: (path) => this.toggleGroup(path),
+      groupColumn: (key, on) => this.setGroupBy(on ? [...this.getGroupBy(), key] : this.getGroupBy().filter((k) => k !== key)),
+      groupAll: (open) => (open ? this.expandAll() : this.collapseAll()),
       fillText: (text) => this.fillRangeText(text),
       cellCopyText: (row, column) => this.copyTextOf(row, column),
       cellNumber: (row, column) => this.treeSumOf(row, column) ?? numberOf(column, row),
@@ -771,18 +775,166 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
-  /** 모두 펼치기 */
+  /** 모두 펼치기 (트리·행 묶음) */
   expandAll(): void {
-    this.treeOpenDefault = true
-    this.treeToggled.clear()
+    this.openEvery(true)
+  }
+
+  /** 모두 접기 (트리는 맨 위 행만, 행 묶음은 맨 바깥 제목만 보임) */
+  collapseAll(): void {
+    this.openEvery(false)
+  }
+
+  private openEvery(open: boolean): void {
+    if (this.options.tree) {
+      this.treeOpenDefault = open
+      this.treeToggled.clear()
+    } else {
+      this.groupOpen = { ...this.groupOpen, all: open, toggled: new Set() }
+    }
     this.render()
   }
 
-  /** 모두 접기 (맨 위 행만 보임) */
-  collapseAll(): void {
-    this.treeOpenDefault = false
-    this.treeToggled.clear()
+  // ------------------------------------------------------------------ 행 묶음 (같은 값끼리 제목 아래로)
+
+  /** 접고 펼친 상태. by = 이 상태가 가리키는 묶는 컬럼 (바뀌면 처음부터), toggled = 처음과 다르게 누른 묶음 키. 저장 안 함 */
+  private groupOpen: { by: string; all: boolean | null; toggled: Set<string> } = { by: '', all: null, toggled: new Set() }
+  /** 마지막으로 그린 묶음 (묶지 않으면 null) */
+  private grouped: { columns: CombGridColumn<R>[]; pinned: R[]; groups: RowGroup<R>[]; page: GroupedPage<R> } | null = null
+
+  /** 행을 묶는 컬럼 키 (바깥 → 안쪽): 사용자 설정, 없으면 옵션 groupBy */
+  getGroupBy(): string[] {
+    const _option = this.options.groupBy
+    return [...(this.settings?.groupBy ?? (_option === undefined ? [] : Array.isArray(_option) ? _option : [_option]))]
+  }
+
+  /** 묶는 컬럼 바꾸기: 이 표 설정에 저장한다 ([] = 묶지 않음). 앞의 3개까지 */
+  setGroupBy(keys: string | string[]): void {
+    const _keys = [...new Set(Array.isArray(keys) ? keys : [keys])].slice(0, MAX_ROW_GROUPS)
+    if (_keys.join('\n') === this.getGroupBy().join('\n')) return
+    if (this.pagingOptions()?.mode === 'local') this.currentPage = 1
+    this.changeSettings({ ...(this.settings ?? { v: 1 }), groupBy: _keys })
+  }
+
+  /** 묶는 컬럼이 before와 달라졌으면 알린다 */
+  private emitGroupChange(before: string[]): void {
+    const _keys = this.getGroupBy()
+    if (_keys.join('\n') === before.join('\n')) return
+    this.events.emit('groupChange', { groupBy: _keys })
+    this.options.onGroupChange?.(_keys)
+  }
+
+  /** 묶음 접기·펼치기. path = 바깥부터의 값 글자 (한 단계면 글자 하나), expanded를 안 주면 뒤집기 */
+  toggleGroup(path: string | string[], expanded?: boolean): void {
+    const _path = Array.isArray(path) ? path : [path]
+    const _key = rowGroupKey(_path)
+    const _open = this.isGroupOpen(_key)
+    if (!this.grouped || expanded === _open) return
+    if (!this.groupOpen.toggled.delete(_key)) this.groupOpen.toggled.add(_key)
+    this.events.emit('groupToggle', { path: [..._path], expanded: !_open })
     this.render()
+  }
+
+  /** 지금 묶음 목록 (화면 순서, 안쪽 묶음은 children에). 묶지 않으면 빈 배열 */
+  getRowGroups(): RowGroupInfo<R>[] {
+    const _infoOf = (group: RowGroup<R>): RowGroupInfo<R> => ({ path: [...group.path], column: this.grouped!.columns[group.level].key, rows: [...group.rows], expanded: this.isGroupOpen(group.key), children: group.children.map(_infoOf) })
+    return this.grouped?.groups.map(_infoOf) ?? []
+  }
+
+  private isGroupOpen(key: string): boolean {
+    return (this.groupOpen.all ?? !this.options.groupCollapsed) !== this.groupOpen.toggled.has(key)
+  }
+
+  /** 실제로 묶는 컬럼 정의 (트리·없는 컬럼·값이 없는 컬럼은 뺌) */
+  private rowGroupColumns(): CombGridColumn<R>[] {
+    if (this.isTree()) return []
+    const _columns = this.getGroupBy().slice(0, MAX_ROW_GROUPS)
+      .map((key) => this.findColumn(key))
+      .filter((c): c is CombGridColumn<R> => !!c && !isSelectColumn(c) && c.type !== 'button' && !isImageColumn(c))
+    const _by = _columns.map((c) => c.key).join('\n')
+    if (_by !== this.groupOpen.by) this.groupOpen = { by: _by, all: null, toggled: new Set() }
+    return _columns
+  }
+
+  /** 이 행이 접은 묶음 안이면 그 묶음을 펼친다 (다시 그리기는 부른 쪽에서) */
+  private openGroupsOf(row: R): void {
+    if (this.options.isPinned?.(row)) return
+    const _path = this.rowGroupColumns().map((c) => this.copyTextOf(row, c).trim())
+    _path.forEach((_text, i) => {
+      const _part = _path.slice(0, i + 1)
+      const _key = rowGroupKey(_part)
+      if (this.isGroupOpen(_key)) return
+      if (!this.groupOpen.toggled.delete(_key)) this.groupOpen.toggled.add(_key)
+      this.events.emit('groupToggle', { path: _part, expanded: true })
+    })
+  }
+
+  /** 상단 고정 행은 묶지 않고 따로 */
+  private splitGroups(rows: R[], columns: CombGridColumn<R>[]): { pinned: R[]; groups: RowGroup<R>[] } {
+    const _isPinned = this.options.isPinned
+    const _pinned = _isPinned ? rows.filter((r) => _isPinned(r)) : []
+    const _rest = _isPinned && _pinned.length ? rows.filter((r) => !_isPinned(r)) : rows
+    return { pinned: _pinned, groups: groupRows(_rest, columns.map((c) => (row: R) => this.copyTextOf(row, c).trim())) }
+  }
+
+  /** 묶음 이름: 화면에 보이는 값 (날짜 모양 설정대로), 빈 값은 "없음" */
+  private groupLabel(group: RowGroup<R>, column: CombGridColumn<R>): string {
+    const _text = group.path[group.level]
+    if (_text === '') return this.texts.emptyNone
+    const _value = cellValue(column, group.rows[0])
+    if (typeof _value === 'boolean') return _text
+    const _date = this.appearance.dateFormat
+    return displayText(column as CombGridColumn<AnyRow>, _value, { empty: '', date: _date === 'iso' ? undefined : _date }) || _text
+  }
+
+  /** 묶음 합계: summary가 있는 보이는 컬럼 키 → 값·글자. 묶음 전체로 계산한다 (페이지에 걸쳐 있거나 접었어도) */
+  private groupSums(group: RowGroup<R>, columns: CombGridColumn<R>[]): { values: Record<string, unknown>; texts: Record<string, string> } {
+    const _values: Record<string, unknown> = {}
+    const _texts: Record<string, string> = {}
+    for (const _column of columns) {
+      if (!_column.summary) continue
+      _values[_column.key] = summarize(_column, group.rows)
+      _texts[_column.key] = formatSummary(_column, _values[_column.key], typeof _column.summary === 'string' ? _column.summary : 'custom')
+    }
+    return { values: _values, texts: _texts }
+  }
+
+  /** 화면에 그릴 제목 줄. 합계는 그 줄을 그릴 때 계산한다 (묶음이 많은 표를 스크롤로 볼 때) */
+  private groupViews(): RowGroupView[] | null {
+    const _grouped = this.grouped
+    if (!_grouped) return null
+    const _columns = this.isSummaryShown() ? this.getVisibleDataColumns() : []
+    return _grouped.page.marks.map(({ group, before, collapsed }) => {
+      const _column = _grouped.columns[group.level]
+      let _sums: Record<string, string> | null = null
+      return {
+        key: group.key,
+        path: group.path,
+        level: group.level,
+        before,
+        expanded: !collapsed,
+        name: _column.title,
+        label: this.groupLabel(group, _column),
+        count: this.texts.groupCount.replace('{n}', formatNumber(group.rows.length)),
+        sums: () => (_sums ??= this.groupSums(group, _columns).texts),
+      }
+    })
+  }
+
+  /** 저장할 제목 줄과 묶은 순서의 행 (묶지 않으면 행 그대로) */
+  private exportGroups(rows: R[], visible: CombGridColumn<R>[]): { rows: R[]; rowGroups?: ExportRowGroup[] } {
+    const _columns = this.grouped?.columns
+    if (!_columns) return { rows }
+    const { pinned: _pinned, groups: _groups } = this.splitGroups(rows, _columns)
+    return {
+      rows: [..._pinned, ...groupedRows(_groups)],
+      rowGroups: groupMarks(_groups, _pinned.length).map(({ group, before }) => ({
+        before,
+        level: group.level,
+        label: `${_columns[group.level].title}: ${this.groupLabel(group, _columns[group.level])} (${this.texts.groupCount.replace('{n}', formatNumber(group.rows.length))})`,
+        ...this.groupSums(group, visible),
+      })),
+    }
   }
 
   /** 부모 행 키 (맨 위 행·트리 아님 = null) */
@@ -913,8 +1065,10 @@ export class CombGrid<R = AnyRow> {
   private changeSettings(settings: GridSettings | null): void {
     const _pageSize = this.getPageSize()
     const _tree = this.getTreeView()
+    const _groupBy = this.getGroupBy()
     const _next = Object.fromEntries(Object.entries(settings ?? {}).filter(([, value]) => value !== undefined)) as unknown as GridSettings
     this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
+    this.emitGroupChange(_groupBy)
     if (this.options.tree && this.getTreeView() !== _tree) {
       this.events.emit('treeViewChange', { view: this.getTreeView() })
       this.options.onTreeViewChange?.(this.getTreeView())
@@ -936,8 +1090,10 @@ export class CombGrid<R = AnyRow> {
   private revertSettings(snapshot: { settings: GridSettings | null; page: number; tree: TreeView; version: number; filters: GridFilters }): void {
     if (this.isDestroyed) return
     const _pageSize = this.getPageSize()
+    const _groupBy = this.getGroupBy()
     this.setFilters(snapshot.filters)
     if (this.settings !== snapshot.settings || this.settingsVersion !== snapshot.version) this.saveSettings(snapshot.settings)
+    this.emitGroupChange(_groupBy)
     if (this.options.tree && this.getTreeView() !== snapshot.tree) {
       this.events.emit('treeViewChange', { view: snapshot.tree })
       this.options.onTreeViewChange?.(snapshot.tree)
@@ -1108,7 +1264,7 @@ export class CombGrid<R = AnyRow> {
     const _result: { label: string; cells: Record<string, string> }[] = []
     if (_columns.some((c) => c.summary)) {
       const _isPinned = this.options.isPinned
-      const _shown = this.treePageRows ?? this.displayedRows
+      const _shown = this.treePageRows ?? this.grouped?.page.pageRows ?? this.displayedRows
       const _rows = _isPinned ? _shown.filter((r) => !_isPinned(r)) : _shown
       const _cells: Record<string, string> = {}
       for (const _column of _columns) {
@@ -1275,6 +1431,8 @@ export class CombGrid<R = AnyRow> {
       const _sortSiblings = (_mode === 'page' || _mode === 'client') && _sort.length ? (list: R[]) => this.sortedRows(list, _sort) : undefined
       return flattenTree(_index, this.rowKeyOf, _sortSiblings ? { sortSiblings: _sortSiblings } : {})
     }
+    // 행 묶음: 접은 묶음의 행도, 그리드가 페이지를 나누면 모든 페이지
+    if (this.grouped) return [...this.grouped.pinned, ...groupedRows(this.grouped.groups)]
     if (_paging?.mode !== 'local') return this.displayedRows
     const _rows = this.filteredRows
     const _sort = this.getSort()
@@ -1296,8 +1454,8 @@ export class CombGrid<R = AnyRow> {
    * 화면 폭·머리글 색은 지금 그려진 표에서 읽는다
    */
   getExportTable(rows?: R[]): ExportTable {
-    const _rows = rows ?? this.exportRowsDefault()
     const _visible = this.getVisibleDataColumns()
+    const { rows: _rows, rowGroups: _rowGroups } = this.exportGroups(rows ?? this.exportRowsDefault(), _visible)
     const _colors = this.view.headerColors()
     const _fileName = this.exportFileName()
     // 합계 행: 칸 summary(저장하는 행 기준으로 다시 계산) + 호스트 summaryRows
@@ -1333,6 +1491,7 @@ export class CombGrid<R = AnyRow> {
         sheetName: this.options.excel?.sheetName ?? _fileName,
         freeze: this.getFreeze(),
         sort: this.getSort(),
+        ...(this.grouped ? { groupBy: this.grouped.columns.map((c) => c.key) } : {}),
         ...(_colors.fill ? { headerFill: _colors.fill } : {}),
         ...(_colors.color ? { headerColor: _colors.color } : {}),
       },
@@ -1342,6 +1501,7 @@ export class CombGrid<R = AnyRow> {
       // 화면 폭은 글자 크기 비율만큼 늘어 있으므로 파일에는 보통 크기 기준으로
       widths: { ...this.widthsFromSettings(), ...Object.fromEntries(Object.entries(this.view.columnWidths()).map(([k, w]) => [k, Math.round(w / this.fontScale())])) },
       rows: _rows,
+      ...(_rowGroups ? { rowGroups: _rowGroups } : {}),
       treeSumOf: this.treeSumOf,
       summaryRows: _summaries,
     })
@@ -1493,7 +1653,9 @@ export class CombGrid<R = AnyRow> {
     const _limitCount = _paging.limit?.count
     const _limitPages = _paging.limit?.pages
     const _overCount = _limitCount !== undefined && _total > _limitCount
-    const _allPages = Math.max(1, Math.ceil(_total / _size))
+    // 행 묶음: 접은 묶음은 한 줄로 세어 나눈다 (건수 글자는 행 수 그대로)
+    const _units = _paging.mode === 'local' && this.grouped ? this.grouped.page.units : _total
+    const _allPages = Math.max(1, Math.ceil(_units / _size))
     const _pages = _limitPages !== undefined ? Math.min(_allPages, _limitPages) : _allPages
     const _t = this.texts
     return {
@@ -1540,6 +1702,7 @@ export class CombGrid<R = AnyRow> {
     const _rows = [...(this.options.rows ?? [])]
     const _row = row ?? this.buildNewRow(_rows)
     _rows.splice(index ?? _rows.length, 0, _row)
+    this.openGroupsOf(_row)
     this.commitRows(_rows, 'add')
     return this.rowKeyOf(_row)
   }
@@ -1669,6 +1832,10 @@ export class CombGrid<R = AnyRow> {
   focusCell(cell: CellAddress): void {
     this.activeCell = { rowKey: cell.rowKey, colKey: cell.colKey }
     this.cellAnchor = { ...this.activeCell }
+    if (this.grouped) {
+      const _row = (this.options.rows ?? []).find((r) => this.rowKeyOf(r) === cell.rowKey)
+      if (_row) this.openGroupsOf(_row)
+    }
     this.render()
     this.events.emit('activeCellChange', { cell: this.getActiveCell() })
     this.view.focusActive()
@@ -2409,7 +2576,21 @@ export class CombGrid<R = AnyRow> {
     const _paging = this.pagingOptions()
     const _sortRows = (list: R[]) => this.sortedRows(list, _sort)
     this.treePageRows = null
-    if (_treeOn) {
+    this.grouped = null
+    const _groupColumns = this.rowGroupColumns()
+    if (_groupColumns.length) {
+      // 행 묶음: 정렬한 뒤 묶고, 묶은 결과를 페이지로 나눈다 (쪽 안 정렬이어도 전체를 정렬해야 묶음이 페이지마다 흩어지지 않는다)
+      const _sorted = (_mode === 'page' || _mode === 'client') && _sort.length ? _sortRows(_rows) : _rows
+      const { pinned: _pinned, groups: _groups } = this.splitGroups(_sorted, _groupColumns)
+      const _isLocal = _paging?.mode === 'local'
+      const _page = arrangeGroups(_pinned, _groups, (key) => !this.isGroupOpen(key), _isLocal ? { page: this.currentPage, size: this.getPageSize() } : undefined)
+      if (_isLocal) {
+        this.localTotal = _sorted.length
+        this.currentPage = _page.page
+      }
+      this.grouped = { columns: _groupColumns, pinned: _pinned, groups: _groups, page: _page }
+      this.displayedRows = _page.rows
+    } else if (_treeOn) {
       // 트리 순서: 정렬은 같은 부모 안에서만, 쪽 넘김은 맨 위 행 기준(자식은 부모와 같은 쪽), 접힌 자식은 화면에서만 뺀다
       const _index = _rows === _all ? this.treeIndex() : buildTreeIndex(_rows, this.rowKeyOf, this.treeParentOf)
       const _sortSiblings = (_mode === 'page' || _mode === 'client') && _sort.length ? _sortRows : undefined
@@ -2453,6 +2634,9 @@ export class CombGrid<R = AnyRow> {
       rowSelectClick: this.options.select === 'row' || this.options.select === 'rows',
       rowLinks: !!this.options.rowHref,
       tree: this.treeState(),
+      groups: this.groupViews(),
+      groupBy: _groupColumns.map((c) => c.key),
+      canGroup: !this.isTree(),
       appearanceVars: appearanceVars(this.appearance, this.options.theme, this.options.themes),
       currentRow: !!this.appearance.currentRow,
       toolbar: this.toolbarItems(),
@@ -2528,7 +2712,7 @@ export class CombGrid<R = AnyRow> {
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
+      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick, groupThis: this.texts.groupThis, groupExpandAll: this.texts.groupExpandAll, groupCollapseAll: this.texts.groupCollapseAll },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()

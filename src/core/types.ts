@@ -203,6 +203,8 @@ export interface CombGridColumn<R = AnyRow> {
    * 이 칸은 자식이 있는 행에서 고칠 수 없다(보이는 값이 합계라서). 엑셀·합계 줄은 원래 값으로
    */
   treeSum?: 'all' | 'children'
+  /** 사용자가 이 컬럼으로 행을 묶을 수 있게 (기본 false): 머리글 ⋮ 메뉴에 "이 컬럼으로 묶기"가 생긴다 */
+  groupable?: boolean
   /** th·td 모두에 더할 클래스 */
   className?: string
   /** td에만 더할 클래스 (예: 흐린 글씨, 카드 보기의 자리) */
@@ -349,6 +351,8 @@ export interface GridSettings {
   summary?: boolean
   /** 트리 보기 모양 (사용자 선택): flat = 평평하게(부모 아래로 모으지 않음). 없으면 tree.defaultView, 그것도 없으면 tree */
   treeView?: TreeView
+  /** 행을 묶는 컬럼 키 (사용자 선택, 바깥 → 안쪽, [] = 묶지 않음). 없으면 옵션 groupBy */
+  groupBy?: string[]
   /** 사용자 표시: strike = 취소선 그은 행 키 (최대 500개, 오래된 것부터 빠짐) */
   marks?: { strike?: string[] }
   /** 거르기 값 (rememberFilters일 때만 저장) */
@@ -411,6 +415,18 @@ export interface TreeOptions<R = AnyRow> {
   view?: TreeView
   /** 평평한 보기에서 자식 행의 트리 칸 앞에 붙일 부모 표시 (기본: 부모의 트리 칸 값). 빈 글자 = 안 붙임 */
   parentLabel?: (parent: R, row: R) => string
+}
+
+/** 행 묶음 하나 (getRowGroups) */
+export interface RowGroupInfo<R = AnyRow> {
+  /** 바깥부터의 값 글자 (toggleGroup에 그대로 넘긴다). 빈 값은 '' */
+  path: string[]
+  /** 묶은 컬럼 키 */
+  column: string
+  /** 이 묶음의 행 모두 */
+  rows: R[]
+  expanded: boolean
+  children: RowGroupInfo<R>[]
 }
 
 /** 합치기 결과: 화면에 쓸 컬럼 한 개 */
@@ -510,6 +526,10 @@ export interface CombGridEvents<R = AnyRow> {
   treeToggle: { rowKey: string; expanded: boolean }
   /** 트리 보기 모양이 바뀜 (tree ↔ flat) */
   treeViewChange: { view: TreeView }
+  /** 행을 묶는 컬럼이 바뀜 (빈 배열 = 묶지 않음) */
+  groupChange: { groupBy: string[] }
+  /** 묶음을 펼치거나 접음. path = 바깥부터의 값 글자 */
+  groupToggle: { path: string[]; expanded: boolean }
   /** 쪽이나 한 쪽 행 수가 바뀜 (paging). server면 호스트가 이 쪽 행을 불러 rows로 넣는다 */
   pageChange: { page: number; pageSize: number }
   /** 머리글을 끌어 컬럼 자리를 옮겼다 (order = 옮긴 뒤 컬럼 키 순서, freeze = 옮긴 뒤 고정 수) */
@@ -697,6 +717,11 @@ export interface CombGridTexts {
   selectColumn: string
   copyColumn: string
   copyColumnWithTitle: string
+  /** 행 묶음: 머리글 ⋮ 메뉴와 제목 줄의 행 수 ({n}) */
+  groupThis: string
+  groupExpandAll: string
+  groupCollapseAll: string
+  groupCount: string
   /** 합계 행 첫 칸 이름 */
   summaryLabel: string
   /** 보기 탭 사용자 맞춤: 묶음 제목·칸 선·글자·값·동작·카드·설정 옮기기 */
@@ -1005,6 +1030,17 @@ export interface CombGridOptions<R = AnyRow> {
    * Ctrl+Space(칸 전체)·Shift+Space(행 전체, 행 선택 없는 표)는 옵션과 상관없이 늘 된다
    */
   columnSelect?: boolean
+  /**
+   * 행 묶음: 이 컬럼의 값이 같은 행을 제목 아래로 모은다 (여러 개면 바깥 → 안쪽, 최대 3단계). 제목을 누르면 접고 펼친다.
+   * summary가 있는 컬럼은 제목 줄에 묶음 합계를 보인다. 묶음 순서는 지금 정렬에서 먼저 나온 순서.
+   * 받은 행만 묶는다(서버 페이지 넘김이면 그 페이지 안에서). 트리(tree)인 표에서는 무시한다.
+   * 사용자가 컬럼 메뉴에서 바꾸면(groupable 컬럼) 그 설정이 이긴다
+   */
+  groupBy?: string | string[]
+  /** 묶음을 처음에 접어 둘지 (기본 false). 접고 펼친 것은 저장하지 않는다 */
+  groupCollapsed?: boolean
+  /** 묶는 컬럼이 바뀜 (빈 배열 = 묶지 않음) */
+  onGroupChange?: (groupBy: string[]) => void
   /**
    * 합계 행을 더 붙인다 (칸의 summary로 계산한 행 아래). 서버 페이징이면 지금 쪽 합계는 칸 summary로,
    * 서버가 계산한 전체 합계는 여기로: [{ label: '전체 합계', values: { amount: 123456 } }]

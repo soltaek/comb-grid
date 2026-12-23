@@ -50,6 +50,8 @@ export interface ExportLayout {
   /** 왼쪽 고정 칸 수 (저장하는 칸 기준) */
   freeze: number
   sort: SortItem[]
+  /** 행 묶음: 묶은 컬럼 키 (바깥 → 안쪽) */
+  groupBy?: string[]
   /** 머리글 배경·글자색 (#rrggbb, 화면 테마) */
   headerFill?: string
   headerColor?: string
@@ -79,6 +81,8 @@ export interface ExportTable extends ExportLayout {
   rowLevels?: number[]
   /** 트리: 들여 쓸 칸 번호 (저장 칸 기준) */
   treeColumn?: number
+  /** 행 묶음: 제목 줄인 본문 줄 번호 */
+  groupRows?: number[]
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/
@@ -147,8 +151,17 @@ export function isExportable<R>(column: CombGridColumn<R>): boolean {
   return column.type !== 'check' && column.type !== 'radio' && column.type !== 'button'
 }
 
+/** 묶음 제목 줄 하나: 이름, 단계(0 = 바깥), 컬럼별 묶음 합계 */
+export interface ExportRowGroup {
+  before: number
+  level: number
+  label: string
+  values: Record<string, unknown>
+  texts: Record<string, string>
+}
+
 /**
- * 표 만들기. columns = 보이는 순서의 칸 정의(선택·단추 칸이 섞여 있어도 됨), widths = 화면 폭(px),
+ * 표 만들기. columns =보이는 순서의 칸 정의(선택·단추 칸이 섞여 있어도 됨), widths = 화면 폭(px),
  * allColumns = mergeBy가 가리키는 숨은 칸도 찾을 수 있게 전체 칸
  */
 export function buildExportTable<R>(input: {
@@ -168,6 +181,8 @@ export function buildExportTable<R>(input: {
   treeColumnKey?: string
   /** 트리 합계 칸이 보이는 값 (자식이 있는 행만, 아니면 undefined) */
   treeSumOf?: (row: R, column: CombGridColumn<R>) => number | undefined
+  /** 행 묶음: rows의 before번째 앞에 넣을 제목 줄 (순서대로) */
+  rowGroups?: ExportRowGroup[]
 }): ExportTable {
   const _defs = input.columns.filter(isExportable)
   const _columns: ExportColumn[] = _defs.map((c) => {
@@ -191,7 +206,9 @@ export function buildExportTable<R>(input: {
     if (typeof c.summary === 'string') _column.summary = c.summary
     return _column
   })
-  const _body = input.rows.map((row) => _defs.map((c) => {
+  const _groups = input.rowGroups ?? []
+  const _groupStarts = new Set(_groups.map((g) => g.before))
+  const _cells = input.rows.map((row) => _defs.map((c) => {
     const _sum = c.exportValue ? undefined : input.treeSumOf?.(row, c)
     return exportCellOf(_sum === undefined ? c : { ...c, exportValue: () => _sum }, row)
   }))
@@ -214,7 +231,7 @@ export function buildExportTable<R>(input: {
     }
     input.rows.forEach((row, i) => {
       const _key = _keyOf(row)
-      if (i > 0 && _key !== null && _key === _startKey) return
+      if (i > 0 && _key !== null && _key === _startKey && !_groupStarts.has(i)) return // 묶음 제목 줄을 넘어 합치지 않는다
       _close(i)
       _start = i
       _startKey = _key
@@ -234,6 +251,34 @@ export function buildExportTable<R>(input: {
     })
   })
 
+  // 묶음 제목 줄 끼우기: 이름은 합계가 없는 첫 칸에 (모두 합계 칸이면 첫 칸)
+  const _body: ExportCell[][] = []
+  const _groupRows: number[] = []
+  const _groupLevels: number[] = []
+  const _at: number[] = [] // 자료 행 번호 → 본문 줄 번호
+  if (_groups.length) {
+    const _depth = 1 + _groups.reduce((max, g) => Math.max(max, g.level), 0)
+    let _next = 0
+    _cells.forEach((cells, i) => {
+      for (; _next < _groups.length && _groups[_next].before <= i; _next++) {
+        const _group = _groups[_next]
+        const _labelAt = Math.max(0, _defs.findIndex((c) => !_group.texts[c.key]))
+        _groupRows.push(_body.length)
+        _groupLevels.push(_group.level)
+        _body.push(_defs.map((c, index) => {
+          if (index === _labelAt) return { value: _group.label, text: _group.label }
+          const _value = _group.values[c.key]
+          const _text = _group.texts[c.key] ?? ''
+          return typeof _value === 'number' && Number.isFinite(_value) ? { value: _value, text: _text } : { value: _text || null, text: _text }
+        }))
+      }
+      _at.push(_body.length)
+      _groupLevels.push(_depth)
+      _body.push(cells)
+    })
+    for (const _merge of _merges) _merge.row = _at[_merge.row]
+  } else for (const _row of _cells) _body.push(_row)
+
   // 고정 칸 수: 저장하는 칸 기준으로 다시 셈 (선택·단추 칸이 빠지므로)
   const _frozenKeys = new Set(input.columns.slice(0, input.layout.freeze).map((c) => c.key))
   const _freeze = _defs.filter((c) => _frozenKeys.has(c.key)).length
@@ -245,13 +290,14 @@ export function buildExportTable<R>(input: {
     body: _body,
     foot: _foot,
     merges: _merges,
+    ...(_groupRows.length ? { groupRows: _groupRows, rowLevels: _groupLevels } : {}),
     ...(input.rowLevels && input.rowLevels.some((n) => n > 0) ? { rowLevels: input.rowLevels, treeColumn: Math.max(0, _defs.findIndex((c) => c.key === input.treeColumnKey)) } : {}),
   }
 }
 
 /** 모양만 (서버로 보낼 것) */
 export function exportLayoutOf(table: ExportTable): ExportLayout {
-  const { body: _body, foot: _foot, merges: _merges, rowLevels: _levels, treeColumn: _treeColumn, ...layout } = table
+  const { body: _body, foot: _foot, merges: _merges, rowLevels: _levels, treeColumn: _treeColumn, groupRows: _groupRows, ...layout } = table
   return layout
 }
 
@@ -268,7 +314,9 @@ export function toCsv(table: ExportTable): string {
   }
   const _lines: string[] = []
   _lines.push(table.columns.map((c) => _quote([...exportPath(c), c.title].join(' '))).join(','))
-  for (const row of table.body) _lines.push(row.map((cell) => _quote(_safe(cell))).join(','))
+  // 묶음 제목 줄은 뺀다: CSV는 자료로 다시 읽는 일이 많고, 묶는 값은 행마다 있다
+  const _groupRows = new Set(table.groupRows)
+  table.body.forEach((row, i) => { if (!_groupRows.has(i)) _lines.push(row.map((cell) => _quote(_safe(cell))).join(',')) })
   for (const row of table.foot) _lines.push(row.map((cell) => _quote(_safe(cell))).join(','))
   return '\uFEFF' + _lines.join('\r\n') + '\r\n'
 }

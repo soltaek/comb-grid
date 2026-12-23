@@ -131,6 +131,9 @@ function numberFormat(column: ExportColumn, value: number): string {
 
 // ------------------------------------------------------------------ 시트
 
+/** 거르기 단추를 넣을지: 병합한 칸이나 묶음 제목 줄이 있으면 엑셀 거르기와 잘 안 맞아 뺀다 */
+const hasFilter = (table: ExportTable): boolean => !table.merges.length && !table.groupRows?.length && table.body.length > 0 && table.columns.length > 0
+
 function sheetXml(table: ExportTable, styles: Styles): string {
   const _columns = table.columns
   const _headerRows = table.headerRows
@@ -176,10 +179,12 @@ function sheetXml(table: ExportTable, styles: Styles): string {
 
   // 본문·합계
   const _levels = table.rowLevels
-  const _maxLevel = Math.min(7, Math.max(0, ...(_levels ?? [0])))
+  const _maxLevel = Math.min(7, (_levels ?? []).reduce((max, n) => Math.max(max, n), 0)) // 행이 많을 수 있어 인자로 펼치지 않는다
+  const _groupRows = new Set(table.groupRows)
   const _write = (cells: ExportCell[][], offset: number, part: 'body' | 'foot') => {
     cells.forEach((rowCells, i) => {
       const _r = offset + i
+      const _isGroup = part === 'body' && _groupRows.has(i) // 묶음 제목 줄: 합계 줄과 같은 모양
       const _out = rowCells.map((cell, c) => {
         const _column = _columns[c]
         let _value: ExportCell = cell
@@ -192,10 +197,11 @@ function sheetXml(table: ExportTable, styles: Styles): string {
             _fmt = cell.value.length > 10 ? (cell.value.length > 16 ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd hh:mm') : 'yyyy-mm-dd'
           }
         }
-        const _align = _alignOf(_column) ?? (cell.date ? 'center' : undefined)
-        const _wrap = typeof _value.value === 'string' && _value.value.includes('\n')
-        const _indent = part === 'body' && c === table.treeColumn ? Math.min(15, _levels?.[i] ?? 0) : 0
-        return _cell(_r, c, _value, styles.id({ numFmt: _fmt, part, align: _align, wrap: _wrap, ...(_indent ? { indent: _indent } : {}) }))
+        // 묶음 이름은 숫자 칸에 들어가도 왼쪽부터 (옆 빈 칸으로 넘쳐 보이게)
+        const _align = _isGroup && typeof cell.value === 'string' ? 'left' : _alignOf(_column) ?? (cell.date ? 'center' : undefined)
+        const _wrap = !_isGroup && typeof _value.value === 'string' && _value.value.includes('\n')
+        const _indent = (part === 'body' && c === table.treeColumn) || (_isGroup && typeof cell.value === 'string') ? Math.min(15, _levels?.[i] ?? 0) : 0
+        return _cell(_r, c, _value, styles.id({ numFmt: _fmt, part: _isGroup ? 'foot' : part,align: _align, wrap: _wrap, ...(_indent ? { indent: _indent } : {}) }))
       })
       // 트리: 자식 행을 엑셀 개요(행 묶기)로 — 왼쪽 [-]/[+]로 접고 펼침
       const _level = part === 'body' ? Math.min(7, _levels?.[i] ?? 0) : 0
@@ -217,8 +223,7 @@ function sheetXml(table: ExportTable, styles: Styles): string {
     `<selection pane="${_xSplit ? 'bottomRight' : 'bottomLeft'}" activeCell="${_ref(_ySplit, _xSplit)}" sqref="${_ref(_ySplit, _xSplit)}"/>`
   const _last = _headerRows + table.body.length + table.foot.length
   const _dimension = `A1:${_ref(Math.max(0, _last - 1), Math.max(0, _columns.length - 1))}`
-  // 거르기 단추: 본문에 병합이 없을 때만 (병합 칸과 엑셀 거르기는 잘 안 맞음)
-  const _filter = !table.merges.length && table.body.length && _columns.length ? `<autoFilter ref="${_ref(_headerRows - 1, 0)}:${_ref(_headerRows + table.body.length - 1, _columns.length - 1)}"/>` : ''
+  const _filter = hasFilter(table) ? `<autoFilter ref="${_ref(_headerRows - 1, 0)}:${_ref(_headerRows + table.body.length - 1, _columns.length - 1)}"/>` : ''
 
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -247,7 +252,7 @@ export function xlsxParts(table: ExportTable): Record<string, string> {
   const _styles = new Styles(argbOf(table.headerFill) ?? 'FFEEF1F5', argbOf(table.headerColor))
   const _sheet = sheetXml(table, _styles)
   const _sheetName = sheetNameOf(table.sheetName)
-  const _filterName = !table.merges.length && table.body.length && table.columns.length
+  const _filterName = hasFilter(table)
     ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xmlText(_sheetName.replace(/'/g, "''"))}'!$A$${table.headerRows}:$${columnName(table.columns.length - 1)}$${table.headerRows + table.body.length}</definedName></definedNames>`
     : ''
   return {

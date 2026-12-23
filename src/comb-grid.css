@@ -406,6 +406,25 @@ td.cg-td.cg-hold-2 { background-image: linear-gradient(var(--cg-hold-bg-2, rgba(
 .cg-foot-floating > tfoot > .cg-summary-row:first-child > .cg-summary-cell { box-shadow: 0 -3px 6px -3px rgba(20, 30, 50, 0.18); }
 .cg-scroll-y .cg-summary-cell.cg-frozen { z-index: 3; }
 .cg-summary-cell.cg-frozen { background-color: var(--cg-summary-bg, color-mix(in srgb, var(--cg-head-bg, #edf1f6) 70%, var(--cg-bg, #fff))); }
+/* ---- 행 묶음 제목 줄 ---- */
+/* 합계 줄보다 옅은 회색. 제목은 가로로 스크롤해도 보이는 왼쪽 끝에 붙어 있다 */
+.cg-row-group { cursor: pointer; }
+.cg-group-cell { --cg-group-back: var(--cg-group-bg, color-mix(in srgb, var(--cg-head-bg, #edf1f6) 45%, var(--cg-bg, #fff))); box-sizing: content-box; padding: var(--cg-cell-padding, 7px 10px); border: 0; border-bottom: 1px solid var(--cg-line, #edf0f4); background-color: var(--cg-group-back); color: var(--cg-text-strong, #2a303c); line-height: 1.45; vertical-align: middle; text-align: left; font-variant-numeric: tabular-nums; }
+.cg-group-cell.cg-frozen { background-color: var(--cg-group-back); }
+.cg-group-sum { font-weight: 600; white-space: nowrap; }
+/* 긴 제목이 컬럼 폭을 늘리지 않게: 상자의 자기 폭은 0, 칸 폭만큼만 채운다 */
+.cg-group-box { width: 0; min-width: 100%; }
+.cg-group-title { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; }
+.cg-group-box > .cg-group-title { position: sticky; left: 10px; box-sizing: border-box; padding-left: calc(var(--cg-group-level, 0) * 18px); }
+.cg-wrap .cg-group-title > .cg-tree-toggle { margin-right: 0; }
+.cg-group-name { flex: none; color: var(--cg-muted, #6b7385); font-size: 0.92em; }
+.cg-group-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.cg-group-count { flex: none; color: var(--cg-muted, #6b7385); font-size: 0.92em; }
+.cg-group-extra { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .cg-row-group:hover > .cg-group-cell { --cg-group-back: color-mix(in srgb, var(--cg-head-bg, #edf1f6) 80%, var(--cg-bg, #fff)); } }
+/* 카드 보기 묶음 제목 */
+.cg-card-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 44px; box-sizing: border-box; margin: 10px 0 8px calc(var(--cg-group-level, 0) * 14px); padding: 6px 12px; border-radius: var(--cg-radius, 8px); background: var(--cg-group-bg, color-mix(in srgb, var(--cg-head-bg, #edf1f6) 45%, var(--cg-bg, #fff))); color: var(--cg-text-strong, #2a303c); cursor: pointer; }
+.cg-wide-cards .cg-card-group { grid-column: 1 / -1; margin: 0; }
 /* 카드 보기 합계 */
 .cg-card-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 10px 14px; margin-top: 8px; border-radius: var(--cg-radius, 8px); background: var(--cg-summary-bg, color-mix(in srgb, var(--cg-head-bg, #edf1f6) 70%, var(--cg-bg, #fff))); color: var(--cg-text-strong, #2a303c); font-weight: 600; font-variant-numeric: tabular-nums; }
 .cg-card-summary-name { color: var(--cg-muted, #6b7385); font-weight: 400; font-size: 0.92em; }
@@ -800,7 +819,7 @@ td.cg-tree-sum { font-weight: 600; }
 .cg-head-lines:hover { background: var(--cg-hover-bg, #e5ecf6); }
 .cg-head-lines:focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: 1px; }
 @media (hover: none) { .cg-head-lines { display: none; } }
-.cg-head-menu-item[role="menuitemradio"]::before { content: ''; display: inline-block; width: 16px; }
+.cg-head-menu-item[aria-checked]::before { content: ''; display: inline-block; width: 16px; }
 .cg-head-menu-item[aria-checked="true"]::before { content: '✓'; }
 .cg-head-menu-item[data-separated] { margin-top: 9px; position: relative; }
 .cg-head-menu-item[data-separated]::after { content: ''; position: absolute; left: 0; right: 0; top: -5px; border-top: 1px solid var(--cg-line, #eef0f3); }

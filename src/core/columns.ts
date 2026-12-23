@@ -1,5 +1,6 @@
 import { groupPath, MAX_GROUP_DEPTH } from './columnOrder.js'
 import { normalizeTableAppearance } from './layers.js'
+import { MAX_ROW_GROUPS } from './rowGroup.js'
 import { isSelectColumn } from './selection.js'
 import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, ResolvedColumn } from './types.js'
 
@@ -124,6 +125,7 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   if (typeof _object.groupHeader === 'boolean') _result.groupHeader = _object.groupHeader
   if (typeof _object.headerRows === 'number' && [1, 2, 3].includes(_object.headerRows)) _result.headerRows = _object.headerRows
   if (_object.treeView === 'tree' || _object.treeView === 'flat') _result.treeView = _object.treeView
+  if (Array.isArray(_object.groupBy)) _result.groupBy = _object.groupBy.filter((k): k is string => typeof k === 'string').slice(0, MAX_ROW_GROUPS)
   if (typeof _object.merge === 'boolean') _result.merge = _object.merge
   if (typeof _object.summary === 'boolean') _result.summary = _object.summary
   if (_object.appearance && typeof _object.appearance === 'object') _result.appearance = normalizeTableAppearance(_object.appearance)
