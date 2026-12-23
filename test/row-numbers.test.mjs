@@ -109,3 +109,20 @@ test('행 번호: 합친 칸은 자기 컬럼에서만 합쳐진다', () => {
   const { box } = make()
   assert.deepEqual([...box.querySelectorAll('.cg-merged')].map((td) => [td.dataset.col, td.rowSpan]), [['0', 4], ['0', 4], ['0', 4]])
 })
+
+test('위 맞춤 표: 행 높이를 고르면 글자와 행 번호가 가운데로, 컬럼에 정한 정렬은 그대로', () => {
+  const { grid, box } = make({ valign: 'top', columns: [COLUMNS[0], { ...COLUMNS[1], valign: 'bottom' }, COLUMNS[2]] })
+  const _aligns = () => [...box.querySelector('tbody > tr.cg-row').cells].map((x) => x.style.verticalAlign).join(' ')
+  assert.equal(_aligns(), 'top top bottom top')
+  assert.equal(box.querySelectorAll('.cg-merged-top').length, 0)
+  grid.setAppearance({ rowHeight: 48 })
+  assert.equal(_aligns(), 'middle middle bottom middle')
+  assert.equal(box.querySelectorAll('.cg-merged.cg-merged-top').length, 3)
+  for (const _value of [0, undefined]) {
+    grid.setAppearance({ rowHeight: _value })
+    assert.equal(_aligns(), 'top top bottom top')
+  }
+  // 개발자가 높이와 위 맞춤을 같이 정한 표
+  const _fixed = make({ valign: 'top', defaultAppearance: { rowHeight: 48 } })
+  assert.equal(_fixed.box.querySelector('tbody td[data-col="1"]').style.verticalAlign, 'top')
+})
