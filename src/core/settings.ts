@@ -84,6 +84,8 @@ export function httpSettingsStore(options: HttpSettingsStoreOptions): SettingsSt
   const _timers = new Map<string, ReturnType<typeof setTimeout>>()
   const _done = new Map<string, () => void>()
   const _cacheId = (id: string) => `http:${id}`
+  /** 이 화면에서 저장한 횟수: 읽는 동안 저장했으면 늦게 온 옛 값으로 사본을 덮지 않는다 */
+  const _saves = new Map<string, number>()
 
   const _fetchRemote = async (id: string): Promise<GridSettings | null> => {
     const _response = await _doFetch(options.url(id), { credentials: 'same-origin', headers: { Accept: 'application/json', ...options.headers?.() } })
@@ -128,24 +130,27 @@ export function httpSettingsStore(options: HttpSettingsStoreOptions): SettingsSt
 
   return {
     load(id) {
+      const _started = _saves.get(id)
+      const _keepCopy = (remote: GridSettings | null) => {
+        if (_cache && !_timers.has(id) && _saves.get(id) === _started) localSettingsStore.save(_cacheId(id), remote)
+      }
       if (_cache) {
         const _local = localSettingsStore.load(_cacheId(id)) as GridSettings | null
         if (_local) {
-          // 사본으로 바로 그리고, 서버 값은 뒤에서 받아 사본만 고쳐 둔다 (저장 대기 중이면 덮지 않음)
+          // 사본으로 바로 그리고, 서버 값은 뒤에서 받아 사본만 고쳐 둔다
           _fetchRemote(id)
-            .then((remote) => {
-              if (!_timers.has(id)) localSettingsStore.save(_cacheId(id), remote)
-            })
+            .then(_keepCopy)
             .catch(() => {})
           return _local
         }
       }
       return _fetchRemote(id).then((remote) => {
-        if (_cache) localSettingsStore.save(_cacheId(id), remote)
+        _keepCopy(remote)
         return remote
       })
     },
     save(id, settings) {
+      _saves.set(id, (_saves.get(id) ?? 0) + 1)
       if (_cache) localSettingsStore.save(_cacheId(id), settings)
       const _prev = _timers.get(id)
       if (_prev) {

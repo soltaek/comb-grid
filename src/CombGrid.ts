@@ -937,10 +937,10 @@ export class CombGrid<R = AnyRow> {
     // 취소하면 되돌릴 값 (바꾸면 바로 보이고, 저장해야 남는다)
     const _snapshot = { settings: this.settings, page: this.currentPage, tree: this.getTreeView(), version: this.settingsVersion }
     const _showView = !onlyColumns && this.options.appearanceSettings !== false
-    /** 세팅을 적용하기 전 이 표의 보기 설정 (되돌리기용) */
-    let _beforePreset: { appearance: TableAppearance | undefined } | null = null
+    /** 세팅을 적용하기 전 이 표의 보기 설정과, 그때 창을 취소하면 돌아갈 보기 설정 (되돌리기용) */
+    let _beforePreset: { appearance: TableAppearance | undefined; saved: TableAppearance | undefined } | null = null
     /** 세팅 적용·되돌리기는 바로 저장된다: 창을 취소해도 남게 되돌릴 값도 같이 바꾼다 */
-    const _commitAppearance = () => { _snapshot.settings = withAppearance(_snapshot.settings, this.settings?.appearance) }
+    const _commitAppearance = (appearance: TableAppearance | undefined) => { _snapshot.settings = withAppearance(_snapshot.settings, appearance) }
     // 언어를 고르면: 표들이 다시 그려진 뒤 이 창을 새 언어로 다시 연다 (보기 탭)
     let _handle: { close(): void } | null = null
     let _offLocale: (() => void) | null = null
@@ -1013,15 +1013,15 @@ export class CombGrid<R = AnyRow> {
             get: () => this.getPresets(),
             isFull: () => this.getPresets().presets.length >= PRESET_LIMIT,
             apply: (id) => {
-              _beforePreset = { appearance: this.settings?.appearance }
+              _beforePreset = { appearance: this.settings?.appearance, saved: _snapshot.settings?.appearance }
               this.applyPreset(id)
-              _commitAppearance()
+              _commitAppearance(this.settings?.appearance)
             },
             undo: () => {
               if (!_beforePreset) return
               this.setTableAppearance(_beforePreset.appearance)
+              _commitAppearance(_beforePreset.saved)
               _beforePreset = null
-              _commitAppearance()
             },
             save: (name, id) => void this.savePreset(name, id),
             rename: (id, name) => this.renamePreset(id, name),
@@ -2251,21 +2251,23 @@ export class CombGrid<R = AnyRow> {
     }
   }
 
-  /** 한 줄로 보기: 폭을 처음부터 다시 맞출 때마다 하나 느는 번호와, 그때의 행·쪽·건수 */
+  /** 한 줄로 보기: 폭을 처음부터 다시 맞출 때마다 하나 느는 번호와, 마지막으로 받은 행·그 행의 쪽·건수 */
   private fitEpoch = { value: 0, rows: null as R[] | null, page: 0, total: 0 }
 
   /**
    * 새로 불러온 행이면 번호를 올린다(폭을 줄이기도 함). 쪽만 넘겼거나 그리드에서 고친 행이면 그대로(늘리기만 해서 폭이 흔들리지 않게).
-   * 서버 쪽 넘김은 쪽을 넘겨도 행 배열이 바뀌므로 쪽 번호와 전체 건수로 가른다
+   * 서버 쪽 넘김은 쪽을 넘겨도 행 배열이 바뀌므로 쪽 번호와 전체 건수로 가른다.
+   * 쪽 번호가 먼저 바뀌고 행은 나중에 오기도 하므로, 새 행이 올 때까지는(불러오는 동안 빈 배열이어도) 기억한 쪽을 그대로 둔다
    */
   private nextFitEpoch(): number {
     const _last = this.fitEpoch
     const _rows = this.options.rows ?? null
+    if (_rows === _last.rows || !_rows?.length) return _last.value
     const _page = this.getPage()
     const _paging = this.pagingOptions()
-    const _total = _paging?.mode === 'server' ? _paging.total ?? 0 : _rows?.length ?? 0
+    const _total = _paging?.mode === 'server' ? _paging.total ?? 0 : _rows.length
     const _isPageMove = _paging?.mode === 'server' && _page !== _last.page && _total === _last.total
-    const _isNew = _rows !== _last.rows && _rows !== this.lastEmitted && !_isPageMove
+    const _isNew = _rows !== this.lastEmitted && !_isPageMove
     this.fitEpoch = { value: _last.value + (_isNew ? 1 : 0), rows: _rows, page: _page, total: _total }
     return this.fitEpoch.value
   }

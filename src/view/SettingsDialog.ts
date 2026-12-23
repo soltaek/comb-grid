@@ -263,7 +263,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       const _input = buildElement('input', { type: 'text', className: 'cg-set-input', maxlength: '40', 'aria-label': _texts.presetName, 'data-key': _key('name') })
       _input.value = preset.name
       const _save = _done(() => _p!.rename(preset.id, _input.value))
-      _input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); _save() } })
+      _input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); _save() } })
       return buildElement('li', { className: 'cg-set-preset' }, [_input, _button(_texts.chooserApply, _save, undefined, _key('ok')), _cancel])
     }
     if (_presetTask?.id === preset.id) {
@@ -300,7 +300,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       _p!.save(_name.value)
       _draw()
     }
-    _name.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); _save() } })
+    _name.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); _save() } })
     return [
       buildElement('p', { className: 'cg-set-scope', text: _texts.presetHelp }),
       buildElement('div', { className: 'cg-set-preset-status', role: 'status' }, _applied === null ? [] : [

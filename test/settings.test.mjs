@@ -264,6 +264,73 @@ test('설정 창 모두 처음으로: 컬럼·모양은 지우고 필터·취소
   assert.deepEqual(saved.value, { v: 1, marks: { strike: ['1'] } })
 })
 
+test('설정 창 내 세팅: 되돌린 뒤 취소하면 창을 열기 전으로 (적용 전에 바꾸던 것도 버림)', () => {
+  const { grid, saved } = makeGrid({ group: 'undo-cancel' })
+  grid.setAppearance({ density: 'compact' })
+  const _id = grid.savePreset('촘촘')
+  grid.setAppearance({ density: 'comfortable' })
+  grid.openSettings('text')
+  press('fontSize:large')
+  press('nav:preset')
+  press(`preset:apply:${_id}`)
+  press('preset:undo')
+  press('cancel')
+  assert.deepEqual(saved.value.appearance, { v: 1, density: 'comfortable', dev: [] })
+})
+
+test('설정 창 내 세팅: 한글을 조합하는 중의 Enter로는 저장하지 않는다', () => {
+  const { grid } = makeGrid({ group: 'ime' })
+  grid.openSettings('preset')
+  const _enter = (isComposing) => document.querySelector('dialog [data-key="preset:new"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing, bubbles: true, cancelable: true }))
+  _enter(true)
+  assert.equal(grid.getPresets().presets.length, 0)
+  _enter(false)
+  assert.equal(grid.getPresets().presets.length, 1)
+  press('save')
+})
+
+test('한 줄로 보기: 쪽 번호가 먼저 바뀌고 행이 나중에 와도 쪽 넘김으로 본다', () => {
+  const _page = (n) => [{ id: n * 10, name: `${n}쪽`, memo: '' }]
+  const { grid } = makeGrid({ grid: { rows: _page(1), paging: { mode: 'server', total: 3, page: 1, pageSizes: [1] }, defaultAppearance: { oneLine: true } } })
+  const _paging = (page, total = 3) => ({ mode: 'server', total, page, pageSizes: [1] })
+  const _first = grid.fitEpoch.value
+  grid.setOptions({ paging: _paging(2) })
+  grid.setOptions({ rows: _page(2) })
+  assert.equal(grid.fitEpoch.value, _first)
+  // 불러오는 동안 비웠다가 채우는 화면
+  grid.setOptions({ rows: [], paging: _paging(3) })
+  grid.setOptions({ rows: _page(3) })
+  assert.equal(grid.fitEpoch.value, _first)
+  // 다시 조회하면 처음부터 맞춘다
+  grid.setOptions({ rows: _page(1), paging: _paging(1, 2) })
+  assert.equal(grid.fitEpoch.value, _first + 1)
+})
+
+test('서버 저장소: 읽는 동안 저장했으면 늦게 온 옛 값으로 사본을 덮지 않는다', async () => {
+  localStorage.setItem('comb-grid:http:race', JSON.stringify({ v: 1, pageSize: 10 }))
+  let _answer
+  const _store = httpSettingsStore({
+    url: (id) => `/cfg/${id}`, debounce: 1,
+    fetch: (_url, init) => (init.method === 'PUT' ? Promise.resolve({ ok: true, text: async () => '' }) : new Promise((resolve) => { _answer = () => resolve({ ok: true, text: async () => '{"v":1,"pageSize":10}' }) })),
+  })
+  _store.load('race')
+  await _store.save('race', { v: 1, pageSize: 50 })
+  _answer()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(JSON.parse(localStorage.getItem('comb-grid:http:race')).pageSize, 50)
+})
+
+test('머리글 ⋮ 메뉴: 줄 수를 쓰지 않는 컬럼(체크 칸)에는 줄 수 항목이 없다', () => {
+  const { host } = makeGrid({ grid: { columnSelect: true, columns: [{ key: 'id', title: '번호' }, { key: 'ok', title: '확인', editor: 'checkbox', editable: true }] } })
+  const _count = (index) => {
+    host.querySelectorAll('.cg-head-menu')[index].click()
+    return document.querySelectorAll('.cg-head-menu-item[role="menuitemradio"]').length
+  }
+  assert.equal(_count(0), 5)
+  document.body.click()
+  assert.equal(_count(1), 0)
+})
+
 test('표에만 있는 항목: 합계·합치기도 기본과 같은 값을 고르면 남고 기본으로 되돌릴 수 있다', () => {
   const { grid, saved } = makeGrid({ grid: { columns: [{ key: 'id', title: '번호', summary: 'sum' }] } })
   grid.openSettings('page')

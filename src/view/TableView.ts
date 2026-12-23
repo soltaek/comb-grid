@@ -921,8 +921,12 @@ export class TableView<R = AnyRow> implements View<R> {
 
   /** 이 컬럼에 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두 */
   private linesOf(state: ViewState<R>, column: CombGridColumn<R>): number {
-    if (column.noClip || column.type === 'check' || column.type === 'radio' || column.type === 'button' || column.editor === 'checkbox') return 0
-    return state.display.lines[column.key] ?? (state.display.clip ? 1 : 0)
+    return this.hasLines(column) ? state.display.lines[column.key] ?? (state.display.clip ? 1 : 0) : 0
+  }
+
+  /** 줄 수를 고를 수 있는 컬럼인지 (글자가 아닌 칸은 자르지 않는다) */
+  private hasLines(column: CombGridColumn<R>): boolean {
+    return !column.noClip && column.type !== 'check' && column.type !== 'radio' && column.type !== 'button' && column.editor !== 'checkbox'
   }
 
   /** 트리 칸 키: 정한 칸이 보이면 그 칸, 아니면 첫 데이터 칸 */
@@ -1590,6 +1594,8 @@ export class TableView<R = AnyRow> implements View<R> {
     this.wrap.appendChild(_tip)
     this.tip = _tip
     this.tipCell = td
+    // 손가락은 벗어난다는 신호가 없으니 표 밖을 눌러도 닫는다
+    document.addEventListener('pointerdown', this.onTipOutside, true)
     const _rect = td.getBoundingClientRect()
     const _left = Math.max(4, Math.min(_rect.left, window.innerWidth - _tip.offsetWidth - 4))
     const _isBelow = _rect.bottom + 2 + _tip.offsetHeight <= window.innerHeight - 4
@@ -1597,8 +1603,11 @@ export class TableView<R = AnyRow> implements View<R> {
     _tip.style.top = `${_isBelow ? _rect.bottom + 2 : Math.max(4, _rect.top - 2 - _tip.offsetHeight)}px`
   }
 
+  private readonly onTipOutside = () => this.hideTip()
+
   private hideTip(): void {
     clearTimeout(this.tipTimer)
+    document.removeEventListener('pointerdown', this.onTipOutside, true)
     this.tip?.remove()
     this.tip = null
     this.tipCell = null
@@ -1736,7 +1745,7 @@ export class TableView<R = AnyRow> implements View<R> {
         { label: _texts.selectColumn, run: () => this.selectColumn(colIndex) },
         { label: _texts.copyColumn, run: () => _copy(false) },
         { label: _texts.copyColumnWithTitle, run: () => _copy(true) },
-        ...(column.noClip ? [] : [undefined, 1, 2, 3, 0].map((lines, i) => ({
+        ...(!this.hasLines(column) ? [] : [undefined, 1, 2, 3, 0].map((lines, i) => ({
           label: lines === undefined ? _texts.linesDefault : lines === 0 ? _texts.linesAll : _texts.linesCount.replace('{n}', String(lines)),
           checked: state.display.lines[column.key] === lines,
           separated: i === 0,
@@ -3320,6 +3329,8 @@ export class TableView<R = AnyRow> implements View<R> {
     const _look = [_vars['--cg-font-size'], _vars['--cg-font-family'], _vars['--cg-cell-padding'], _state.maxFitWidth, _state.display.empty, _state.display.date, _state.tree?.flat].join('|')
     const _isFresh = _fit.epoch !== _state.display.fit.epoch || _fit.look !== _look
     if (_isFresh) _fit.needs.clear()
+    // 끌어 정한 폭을 지운 컬럼(손잡이 두 번 누름 뒤 기본으로, 모두 처음으로 등)은 다시 맞춘다
+    for (const _resolved of this.resolvedVisible) if (_resolved.ownWidth === undefined) _fit.dragged.delete(_resolved.column.key)
     const _isChanged = _isFresh || _fit.rows !== _state.rows
     _fit.epoch = _state.display.fit.epoch
     _fit.look = _look
@@ -3353,7 +3364,14 @@ export class TableView<R = AnyRow> implements View<R> {
   private computeFitWidths(targets: { th: HTMLTableCellElement; column: CombGridColumn<R> }[], isQuick: boolean): number[] {
     if (!targets.length) return []
     const _cells = targets.map(({ th }) => [...this.table.querySelectorAll<HTMLTableCellElement>(`tbody > tr.cg-row > td[data-col="${th.dataset.col}"], tfoot > tr > td[data-col="${th.dataset.col}"]`)])
-    const _measured = isQuick ? _cells.map((tds, i) => tds.filter((td) => targets[i].column.render || td.firstElementChild || td.closest('tfoot')).slice(0, FIT_CELL_LIMIT)) : _cells
+    const _measured = isQuick
+      ? _cells.map((tds, i) => {
+          // 합계 칸은 맨 뒤에 있어서, 행 칸 수를 자를 때 같이 빠지지 않게 따로 둔다
+          const _totals = tds.filter((td) => td.closest('tfoot'))
+          const _drawn = tds.filter((td) => !td.closest('tfoot') && (targets[i].column.render || td.firstElementChild))
+          return [..._drawn.slice(0, FIT_CELL_LIMIT), ..._totals]
+        })
+      : _cells
     // 줄바꿈을 끄는 것은 한 번에: 컬럼마다 껐다 켜면 그때마다 표를 다시 배치한다
     this.table.classList.add('cg-fit-measuring')
     for (const _tds of _measured) for (const _td of _tds) _td.classList.add('cg-fit-cell')
