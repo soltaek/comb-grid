@@ -242,6 +242,19 @@ Pressing a button runs `actions[name]` (or the built-in `remove`) after the opti
 - The grid never deletes uploaded files. If the user leaves without saving, the file stays on the server, so clean up unused files there. The server must also check type, size and permission itself.
 - Copy, Excel, filter and sort use file names. Pasting text never changes an image. On cards the first image column sits on the left (`card: 'image'`, width `--cg-card-image-width`). See `examples/images.html`.
 
+### Bars and sparklines in cells
+
+```js
+{ key: 'amount', title: 'Amount', editor: 'money', bar: true },                       // a pale bar behind the number
+{ key: 'trend', title: 'Trend', type: 'spark', spark: { labels: ['Jan', 'Feb', …] } }, // value: an array of numbers
+```
+
+- **`bar`**: the length shows the size, starting at 0; negative numbers go left in red. The longest bar is the largest value among all rows the grid holds, so filtering does not change the lengths. With server paging give `bar: { max }`, otherwise the scale changes from page to page. Table view only.
+- **`type: 'spark'`**: a small line (`shape: 'bar'` for columns). `null` breaks the line. Each row has its own scale, so compare shapes, not heights; set `max` to compare heights. The scale includes 0 — use `zero: false` for values such as temperature. `width` and `height` set the size (100 x 24). Hovering shows the values with `labels`.
+- Copy, Excel and filter use the numbers as text. Colors: `--cg-bar`, `--cg-bar-negative`, `--cg-spark`, `--cg-spark-last`, or `color` on the column.
+
+See `examples/cell-charts.html`.
+
 ## Alignment, header groups and merged cells
 
 ```js
@@ -268,7 +281,7 @@ See `examples/layout.html`.
 
 ## Personal settings (the settings window)
 
-CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'settings', 'excel', 'csv', 'columns']`).
+CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'expand', 'settings', 'excel', 'csv', 'columns']`). `'expand'` opens or closes every tree row.
 
 **Every table keeps its own settings.** For each item the grid uses the first value it finds:
 

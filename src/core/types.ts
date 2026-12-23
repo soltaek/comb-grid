@@ -1,3 +1,4 @@
+import type { BarOptions, SparkOptions } from './cellCharts.js'
 import type { ExportLayout } from './export.js'
 import type { FilterKind, GridFilters } from './filter.js'
 import type { Appearance, GridTheme, TableAppearance } from './appearance.js'
@@ -39,8 +40,8 @@ export interface SortItem {
  */
 export type SortMode = 'server' | 'page' | 'client' | 'none'
 
-/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
-export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'excel' | 'csv'
+/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, expand = 트리 모두 펼치기·접기(접을 줄이 없으면 숨음), excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
+export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'expand' | 'excel' | 'csv'
 
 /**
  * 엑셀·CSV 저장 (도구 줄 excel·csv 단추, exportExcel()·exportCsv()).
@@ -86,10 +87,11 @@ export type VerticalAlign = 'top' | 'middle' | 'bottom'
  * - radio: 행 선택 라디오 버튼 (하나만 선택)
  * - button: 행마다 단추 (buttons). 누르면 동작 이름으로 actions·buttonClick. 기본 제공 동작: remove(행 지우기)
  * - image: 작은 그림 (image 옵션). 누르면 크게 보고, editable이면 고르자마자 올린다
+ * - spark: 숫자 배열을 작은 선이나 기둥으로 (spark 옵션). 복사·엑셀에는 숫자 글자로
  * - 그 밖의 이름: defineColumnType·columnTypes로 등록한 타입 (컬럼 기본값 묶음. 예: 'link', 'money')
  * 선택 컬럼은 사용자 컬럼 설정에서 빠지고 항상 맨 앞에 보인다.
  */
-export type ColumnType = 'data' | 'check' | 'radio' | 'button' | 'image' | (string & {})
+export type ColumnType = 'data' | 'check' | 'radio' | 'button' | 'image' | 'spark' | (string & {})
 
 /**
  * 등록 타입 = 컬럼 기본값 묶음. 컬럼에 직접 적은 값이 이긴다(cellClassName은 이어 붙임).
@@ -242,6 +244,10 @@ export interface CombGridColumn<R = AnyRow> {
   buttons?: ColumnButton<R>[]
   /** type: 'image'의 크기·개수·올리기. 값은 주소 글자, { url, thumb, name } 또는 그 배열 */
   image?: ImageOptions<R>
+  /** 숫자 뒤에 크기만큼 연한 막대를 깐다 (표에서만). true = 가장 큰 값에 맞춤, { max } = 눈금을 정함 */
+  bar?: boolean | BarOptions
+  /** type: 'spark'의 모양·크기. 값은 숫자 배열 (예: 열두 달 금액) */
+  spark?: SparkOptions
   /** 페이지 정렬 비교 (기본: 숫자·날짜는 크기, 글자는 한글·숫자 자연 정렬, 빈 값은 뒤. value로 꾸민 칸도 row[key]가 숫자·날짜면 그 값으로) */
   compare?: (a: unknown, b: unknown) => number
 
@@ -812,6 +818,9 @@ export interface CombGridTexts {
   linesNext: string
   /** 한 줄로 보기 */
   toolbarOneLine: string
+  /** 트리 모두 펼치기·접기 (toolbar: ['expand']) */
+  toolbarExpandAll: string
+  toolbarCollapseAll: string
   viewOneLine: string
   viewOneLineHelp: string
   viewFitMax: string
@@ -946,7 +955,7 @@ export interface CombGridOptions<R = AnyRow> {
   sortIndicator?: 'active' | 'always'
   /**
    * 표 위 도구 줄에 그리드가 그려 주는 단추 (기본 없음: 호스트가 직접 단추를 달고 openColumnChooser 등을 부른다).
-   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
+   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'expand' = 트리 모두 펼치기·접기, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
    */
   toolbar?: boolean | ToolbarItem[]
   /** 엑셀·CSV 저장 설정 (없어도 저장은 됨: 그리드가 가진 행으로) */
@@ -1073,6 +1082,8 @@ export interface CombGridOptions<R = AnyRow> {
   multiSort?: boolean
   /** 정렬과 상관없이 맨 위에 둘 행 (상단 고정 글). page·client 정렬에서 쓴다 — 서버 정렬은 서버가 맞춰 보낸다 */
   isPinned?: (row: R) => boolean
+  /** 정렬과 상관없이 맨 아래에 둘 행 ("기타" 줄 등). 트리면 같은 부모 안에서 맨 아래. page·client 정렬에서 쓴다. isPinned와 달리 거르기·합계에는 보통 행처럼 들어간다 */
+  isLast?: (row: R) => boolean
   /** 제어형 정렬. 넘기면 그대로 보여 준다. 안 넘기면 그리드가 들고 있는다 */
   sort?: SortItem[]
   /** 제어형이 아닐 때 처음 정렬 */

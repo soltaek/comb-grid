@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 칸 막대와 작은 선</title>
+  <link rel="stylesheet" href="../dist/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    @media (max-width: 600px) { body { margin: 14px; } }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    h2 { font-size: 16px; margin: 26px 0 4px; }
+    p { color: #5f6368; font-size: 13px; margin: 0 0 8px; }
+    #sales, #pivot { max-width: 900px; }
+  </style>
+</head>
+<body>
+<main>
+  <!-- comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 -->
+  <h1>칸 막대와 작은 선 (가짜 자료)</h1>
+  <h2>거래처별 금액</h2>
+  <p>금액 뒤의 막대는 크기, 작은 선은 1월부터 12월까지의 흐름입니다. 작은 선은 줄마다 자기 값에 맞춰 그리므로 높이는 줄끼리 견주지 않습니다. 마우스를 올리면 달마다의 값이 나옵니다.</p>
+  <div id="sales"></div>
+  <h2>피벗에 붙이기</h2>
+  <p>피벗이 만든 컬럼에 막대를 켜고, 연도별 값을 모아 "흐름" 컬럼을 더했습니다.</p>
+  <div id="pivot"></div>
+</main>
+<script type="module">
+    import { CombGrid } from '../dist/index.js'
+    import { pivot } from '../dist/pivot/index.js'
+    import { debug } from '../dist/debug/index.js'
+
+    // 늘 같은 가짜 자료. 거래처마다 다른 모양: 늘어남, 줄어듦, 여름에 몰림, 한 번 튐, 고름, 중간에 그만둠
+    const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
+    const SHAPES = {
+      '가람상사': (m) => 300 + m * 62,
+      '나래유통': (m) => 980 - m * 58,
+      '다온물산': (m) => 180 + 720 * Math.exp(-((m - 7) ** 2) / 4),
+      '라온테크': (m) => (m === 11 ? 1150 : 160),
+      '마루산업': () => 420,
+      '바름과학': (m) => (m <= 5 ? 500 - m * 40 : null),
+    }
+    const wobble = (m, i) => 1 + Math.sin(m * 2.4 + i * 1.7) * 0.09
+    const rows = Object.entries(SHAPES).map(([name, shape], i) => {
+      const months = MONTHS.map((m) => { const v = shape(m); return v === null ? null : Math.round(v * wobble(m, i)) * 1000 })
+      const total = months.reduce((a, b) => a + (b ?? 0), 0)
+      const last = Math.round(total / (1 + [0.42, -0.31, 0.08, 0.15, 0.01, -0.55][i]))
+      return { name, months, total, change: total - last }
+    })
+    const labels = MONTHS.map((m) => `${m}월`)
+    window.sales = new CombGrid(document.getElementById('sales'), {
+      id: 'cell-charts', rowKey: 'name', rows, sortMode: 'client', settings: false, plugins: [debug()],
+      columns: [
+        { key: 'name', title: '거래처', width: 100, hideable: false, card: 'title' },
+        { key: 'total', title: '올해 금액', editor: 'money', width: 170, bar: true, label: '올해' },
+        { key: 'change', title: '작년보다', editor: 'money', width: 170, bar: true, label: '작년보다' },
+        { key: 'months', title: '월별 흐름', type: 'spark', spark: { labels } },
+        { key: 'bars', title: '기둥으로', type: 'spark', spark: { shape: 'bar', labels }, value: (r) => r.months },
+      ],
+    })
+
+    const source = rows.flatMap((r, i) => [2021, 2022, 2023, 2024, 2025, 2026].map((year, y) => ({ name: r.name, year, amount: Math.round((r.total / 6) * (1 + [0.3, -0.25, 0.05, 0.1, 0, -0.18][i] * (y - 2.5)) * wobble(y, i)) })))
+    const result = pivot(source, { rows: [{ key: 'name', title: '거래처' }], columns: [{ key: 'year', text: (v) => `${v}년` }], values: [{ key: 'amount', width: 90 }] })
+    const years = result.columns.slice(1, -1).map((c) => c.key)
+    window.pivoted = new CombGrid(document.getElementById('pivot'), {
+      ...result, id: 'cell-charts-pivot', sortMode: 'client', settings: false,
+      columns: [
+        result.columns[0],
+        { key: 'trend', title: '흐름', type: 'spark', spark: { width: 80, labels: result.columns.slice(1, -1).map((c) => c.title) }, value: (row) => years.map((key) => row[key]), exportable: false },
+        ...result.columns.slice(1).map((c) => (c.key.startsWith('*') ? { ...c, width: 130, bar: true } : c)),
+      ],
+    })
+  </script>
+</body>
+</html>

@@ -64,12 +64,16 @@ export function defaultCompare(a: unknown, b: unknown): number {
 /**
  * 브라우저 정렬(page·client): 지금 가진 행을 정렬한 새 배열 (원본은 그대로). 안정 정렬.
  * 빈 값은 방향과 상관없이 늘 뒤에 둔다.
- * isPinned가 참인 행(상단 고정 글 등)은 정렬과 상관없이 맨 위에, 원래 순서대로 둔다.
+ * isPinned가 참인 행(상단 고정 글 등)은 정렬과 상관없이 맨 위에, isLast가 참인 행("기타" 줄 등)은 맨 아래에 원래 순서대로 둔다.
  */
-export function sortRows<R = AnyRow>(rows: R[], sort: SortItem[], columns: CombGridColumn<R>[], isPinned?: (row: R) => boolean): R[] {
+export function sortRows<R = AnyRow>(rows: R[], sort: SortItem[], columns: CombGridColumn<R>[], isPinned?: (row: R) => boolean, isLast?: (row: R) => boolean): R[] {
   if (isPinned) {
     const _pinned = rows.filter(isPinned)
-    if (_pinned.length) return [..._pinned, ...sortRows(rows.filter((r) => !isPinned(r)), sort, columns)]
+    if (_pinned.length) return [..._pinned, ...sortRows(rows.filter((r) => !isPinned(r)), sort, columns, undefined, isLast)]
+  }
+  if (isLast) {
+    const _last = rows.filter(isLast)
+    if (_last.length) return [...sortRows(rows.filter((r) => !isLast(r)), sort, columns), ..._last]
   }
   const _plan = sort
     .map((s) => ({ s, c: columns.find((c) => sortKeyOf(c as CombGridColumn<AnyRow>) === s.key) }))

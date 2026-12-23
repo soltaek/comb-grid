@@ -13,6 +13,8 @@ export type IconName =
   | 'chevronLeft'
   | 'chevronsLeft'
   | 'chevronsRight'
+  | 'expandAll'
+  | 'collapseAll'
   | 'close'
   | 'grip'
   | 'moreVertical'
@@ -34,6 +36,9 @@ const BUILT_IN: Record<IconName, string> = {
   oneLine: '<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>',
   // download
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  // chevrons-up-down, chevrons-down-up
+  expandAll: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+  collapseAll: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronLeft: '<path d="m15 18-6-6 6-6"/>',
   chevronsLeft: '<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>',

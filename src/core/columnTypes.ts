@@ -34,11 +34,14 @@ function flatten<R>(name: string, local: Record<string, ColumnTypeDefinition<R>>
   if (!_base || _base === name || BASE_TYPES.has(_base)) return { ..._definition, type: _base ?? 'data' }
   const _parent = flatten(_base, local, depth + 1)
   if (!_parent) return { ..._definition, type: 'data' }
-  return { ..._parent, ..._definition, ...mergeImage(_parent, _definition), type: _parent.type, cellClassName: joinClass(_parent.cellClassName, _definition.cellClassName) }
+  return { ..._parent, ..._definition, ...mergeNested(_parent, _definition), type: _parent.type, cellClassName: joinClass(_parent.cellClassName, _definition.cellClassName) }
 }
 
-/** image 옵션은 통째로 덮지 않고 적은 항목만 덮는다 (타입에 크기, 컬럼에 올리기 함수를 따로 적을 수 있게) */
-const mergeImage = <R>(base: ColumnTypeDefinition<R>, over: ColumnTypeDefinition<R>) => (base.image && over.image ? { image: { ...base.image, ...over.image } } : {})
+/** image·spark 옵션은 통째로 덮지 않고 적은 항목만 덮는다 (타입에 크기, 컬럼에 올리기 함수를 따로 적을 수 있게) */
+const mergeNested = <R>(base: ColumnTypeDefinition<R>, over: ColumnTypeDefinition<R>) => ({
+  ...(base.image && over.image ? { image: { ...base.image, ...over.image } } : {}),
+  ...(base.spark && over.spark ? { spark: { ...base.spark, ...over.spark } } : {}),
+})
 
 const joinClass = (...names: (string | undefined)[]) => names.filter(Boolean).join(' ') || undefined
 
@@ -61,12 +64,13 @@ export function expandColumns<R = AnyRow>(columns: CombGridColumn<R>[], local?: 
     const _expanded = {
       ..._definition,
       ...column,
-      ...mergeImage(_definition, column),
+      ...mergeNested(_definition, column),
       type: _definition.type,
       cellClassName: joinClass(_definition.cellClassName, column.cellClassName, `cg-type-${_name}`),
     } as CombGridColumn<R>
     // 이미지 칸은 그림만큼만 (너비가 없으면 표의 남는 폭을 나눠 가져 넓게 벌어진다)
     if (_expanded.editor === 'image' && _expanded.width === undefined) _expanded.width = (_expanded.image?.width ?? 40) + 24
+    if (_expanded.spark && _expanded.width === undefined) _expanded.width = (_expanded.spark.width ?? 100) + 24
     return _expanded
   })
 }

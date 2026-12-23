@@ -20,6 +20,8 @@ import { openPastePreview } from './view/PastePreview.js'
 import { defineColumnType, expandColumns } from './core/columnTypes.js'
 import { BUTTON_TYPE } from './view/buttons.js'
 import { imageText, isImageColumn } from './core/images.js'
+import { barOptionsOf, barScaleOf, sparkText, type BarScale } from './core/cellCharts.js'
+import { SPARK_TYPE } from './view/cellCharts.js'
 import { ImageCells } from './view/ImageCells.js'
 import { IMAGE_TYPE } from './view/images.js'
 import { openChoice, openConfirm } from './view/ConfirmDialog.js'
@@ -65,6 +67,7 @@ let gridSeq = 0
 // 기본 제공 컬럼 타입
 defineColumnType('button', BUTTON_TYPE)
 defineColumnType('image', IMAGE_TYPE)
+defineColumnType('spark', SPARK_TYPE)
 
 /**
  * CombGrid 본체: 옵션 → 모델(컬럼 합치기·정렬) → 그리기.
@@ -189,6 +192,7 @@ export class CombGrid<R = AnyRow> {
         else if (item === 'csv') void this.exportCsv()
         else if (item === 'filter') this.toggleFilterRow()
         else if (item === 'oneLine') this.setOneLine(!this.isOneLine())
+        else if (item === 'expand') this.treeOpenState() ? this.collapseAll() : this.expandAll()
       },
       columnLines: (key, lines) => this.setColumnLines(key, lines),
       filterChange: (key, filter) => this.setFilter(key, filter),
@@ -772,6 +776,31 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
+  /**
+   * 칸 막대 눈금 찾기. 거르거나 쪽을 넘겨도 같은 값이 같은 길이로 보이게 가진 행 전부로 정한다.
+   * 한 번 그리는 동안은 컬럼마다 한 번만 센다
+   */
+  private barScales(): (column: CombGridColumn<R>) => BarScale | null {
+    const _found = new Map<string, BarScale | null>()
+    const _tree = this.treeState()
+    return (column) => {
+      let _scale = _found.get(column.key)
+      if (_scale === undefined) {
+        const _options = barOptionsOf(column) ?? {}
+        const _isFixed = _options.min !== undefined && _options.max !== undefined
+        _scale = barScaleOf(_isFixed ? [] : (this.options.rows ?? []).map((r) => _tree?.sumOf(r, column) ?? numberOf(column, r)), _options)
+        _found.set(column.key, _scale)
+      }
+      return _scale
+    }
+  }
+
+  /** 지금 쪽이 모두 펼쳐졌는지 (접힌 줄이 하나라도 있으면 false). 트리 보기가 아니거나 자식 있는 행이 없으면 null */
+  private treeOpenState(): boolean | null {
+    if (!this.treePageRows || !this.treeIndex().children.size) return null
+    return this.displayedRows.length === this.treePageRows.length
+  }
+
   /** 부모 행 키 (맨 위 행·트리 아님 = null) */
   getParentKey(rowKey: string): string | null {
     if (!this.options.tree) return null
@@ -1228,13 +1257,13 @@ export class CombGrid<R = AnyRow> {
       const _index = this.filteredRows === this.options.rows ? this.treeIndex() : buildTreeIndex(this.filteredRows, this.rowKeyOf, this.treeParentOf)
       const _sort = this.getSort()
       const _mode = this.options.sortMode ?? 'server'
-      const _sortSiblings = (_mode === 'page' || _mode === 'client') && _sort.length ? (list: R[]) => sortRows(list, _sort, this.options.columns, this.options.isPinned) : undefined
+      const _sortSiblings = (_mode === 'page' || _mode === 'client') && _sort.length ? (list: R[]) => sortRows(list, _sort, this.options.columns, this.options.isPinned, this.options.isLast) : undefined
       return flattenTree(_index, this.rowKeyOf, _sortSiblings ? { sortSiblings: _sortSiblings } : {})
     }
     if (_paging?.mode !== 'local') return this.displayedRows
     const _rows = this.filteredRows
     const _sort = this.getSort()
-    return this.options.sortMode === 'client' && _sort.length ? sortRows(_rows, _sort, this.options.columns, this.options.isPinned) : _rows
+    return this.options.sortMode === 'client' && _sort.length ? sortRows(_rows, _sort, this.options.columns, this.options.isPinned, this.options.isLast) : _rows
   }
 
   /** 파일 이름 (확장자 없음) */
@@ -1800,7 +1829,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   private canEdit = (row: R, column: CombGridColumn<R>): boolean => {
-    if (this.options.readOnly || (column.type ?? 'data') !== 'data') return false
+    if (this.options.readOnly || (column.type ?? 'data') !== 'data' || column.spark) return false
     // 트리 합계 칸: 자식이 있는 행은 합계를 보이므로 못 고친다
     if (column.treeSum && this.treePageRows && this.treeIndex().children.has(this.rowKeyOf(row))) return false
     const _editable = column.editable
@@ -1834,6 +1863,7 @@ export class CombGrid<R = AnyRow> {
     if (column.editor === 'select') return optionLabel(column as CombGridColumn<AnyRow>, _value)
     if (column.editor === 'checkbox' && typeof _value === 'boolean') return _value ? 'Y' : 'N'
     if (isImageColumn(column)) return imageText(_value)
+    if (column.spark) return sparkText(_value)
     if (column.editText) return column.editText(row)
     return _value === null || _value === undefined ? '' : String(_value)
   }
@@ -2359,7 +2389,7 @@ export class CombGrid<R = AnyRow> {
     if (_treeOn && _rows !== _all && _rows.length !== _all.length) _rows = withAncestors(_rows, _all, this.rowKeyOf, this.treeIndex())
     this.filteredRows = _rows
     const _paging = this.pagingOptions()
-    const _sortRows = (list: R[]) => sortRows(list, _sort, this.options.columns, this.options.isPinned)
+    const _sortRows = (list: R[]) => sortRows(list, _sort, this.options.columns, this.options.isPinned, this.options.isLast)
     this.treePageRows = null
     if (_treeOn) {
       // 트리 순서: 정렬은 같은 부모 안에서만, 쪽 넘김은 맨 위 행 기준(자식은 부모와 같은 쪽), 접힌 자식은 화면에서만 뺀다
@@ -2405,9 +2435,11 @@ export class CombGrid<R = AnyRow> {
       rowSelectClick: this.options.select === 'row' || this.options.select === 'rows',
       rowLinks: !!this.options.rowHref,
       tree: this.treeState(),
+      barScaleOf: this.barScales(),
       appearanceVars: appearanceVars(this.appearance, this.options.theme, this.options.themes),
       currentRow: !!this.appearance.currentRow,
       toolbar: this.toolbarItems(),
+      treeOpen: this.treeOpenState(),
       filter: this.buildFilterState(),
       hasNewColumns: this.getNewColumns().length > 0,
       longPressMs: this.options.longPressMs ?? [700, 1300],
@@ -2478,7 +2510,7 @@ export class CombGrid<R = AnyRow> {
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
+      texts: { toolbarOneLine: this.texts.toolbarOneLine, toolbarExpandAll: this.texts.toolbarExpandAll, toolbarCollapseAll: this.texts.toolbarCollapseAll, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()

@@ -62,6 +62,7 @@ interface Inner<R> {
   displayedRows: R[]
   events: { emit(name: string, payload: unknown): void }
   render(): void
+  barScales(): (column: CombGridOptions<R>['columns'][number]) => { min: number; max: number } | null
   rowKeyOf(row: R): string
   setOptions(patch: Partial<CombGridOptions<R>>): void
   acceptChanges(): void
@@ -288,7 +289,17 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
     original.call(this, name, payload)
   }))
   let _shown = -1
+  let _lastSource: AnyRow[] | undefined
   let _loadingFrom: number | null = null
+  let _lastCharts = ''
+  const _noteCharts = () => {
+    const _charts = chartText(entry, inner)
+    if (_charts === _lastCharts) return
+    if (_charts) record(entry, '칸 그림', _charts, _charts.includes('못 그림') ? 'warn' : undefined)
+    _lastCharts = _charts
+  }
+  // 첫 그리기는 플러그인이 붙기 전에 끝나 있다
+  if (isOn(entry)) _noteCharts()
   let _lastLook = JSON.stringify(entry.grid.getAppearance())
   _undo.push(wrap(inner, 'render', (original) => function (this: Inner<AnyRow>) {
     const _start = performance.now()
@@ -310,11 +321,36 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
       record(entry, '보기 설정', _changed.map((k) => `${k} ${JSON.stringify(_before[k]) ?? '기본'} → ${JSON.stringify(_now[k]) ?? '기본'}`).join(' · '))
       _lastLook = _look
     }
+    // 칸 막대·작은 선: 안 그려질 때 까닭을 알 수 있게 (바뀔 때만)
+    _noteCharts()
     if (_elapsed > SLOW_RENDER) record(entry, '느린 그리기', `${_elapsed}ms · 보이는 행 ${_rows}`, 'warn')
+    // 피벗(comb-grid/pivot)이 만든 행이면 무엇을 얼마로 묶었는지 한 번 (진입점을 불러오지 않고 표시만 읽는다)
+    const _source = inner.options.rows
+    if (_source !== _lastSource) {
+      _lastSource = _source
+      const _pivot = (_source as unknown as Record<symbol, Record<string, number> | undefined> | undefined)?.[Symbol.for('comb-grid.pivot')]
+      if (_pivot) record(entry, '피벗', `원본 ${_pivot.sourceRows}행 → ${_pivot.rows}행 × ${_pivot.columns}열 · ${_pivot.elapsed}ms${_pivot.others ? ` · 기타로 묶은 값 ${_pivot.others}` : ''}${_pivot.hiddenColumns ? ` · 안 그린 열 묶음 ${_pivot.hiddenColumns}` : ''}`, _pivot.hiddenColumns ? 'warn' : undefined)
+    }
     if (_rows !== _shown) record(entry, '보이는 행', `${_rows}행 (받은 행 ${inner.options.rows?.length ?? 0})`)
     _shown = _rows
   }))
   return () => { for (const undo of _undo.reverse()) undo() }
+}
+
+/** 칸 막대의 눈금과 작은 선의 값 상태. 숫자는 셀 값이라 values를 켰을 때만 */
+function chartText(entry: Entry, inner: Inner<AnyRow>): string {
+  const _rows = inner.options.rows ?? []
+  if (!_rows.length) return ''
+  const _scaleOf = inner.barScales()
+  return inner.options.columns.flatMap((column) => {
+    if (column.bar) {
+      const _scale = _scaleOf(column)
+      return [`${column.key} 막대 ${!_scale ? '못 그림 (숫자가 없거나 모두 0)' : entry.options.values ? `${_scale.min} ~ ${_scale.max}` : '그림'}`]
+    }
+    if (!column.spark) return []
+    const _bad = _rows.filter((row) => { const _value = column.value ? column.value(row) : row[column.key]; return _value !== null && _value !== undefined && !Array.isArray(_value) }).length
+    return [`${column.key} 작은 선 ${_bad ? `못 그림 (값이 배열이 아닌 행 ${_bad})` : '그림'}`]
+  }).join(' · ')
 }
 
 // ---------------------------------------------------------------- 상태

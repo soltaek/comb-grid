@@ -7,6 +7,7 @@ import type { ViewState } from './TableView.js'
 import { iconHtml } from '../icons.js'
 import { isImageColumn } from '../core/images.js'
 import { fillImages } from './images.js'
+import { fillSpark } from './cellCharts.js'
 
 /**
  * 카드 보기 (휴대폰). 표 대신 행 하나 = 카드 한 장.
@@ -50,6 +51,7 @@ export function fillCell<R>(node: HTMLElement, row: R, rowKey: string, rowIndex:
     return
   }
   const _value = cellValue(column, row)
+  if (column.spark) return fillSpark(node, _value, column.spark)
   if (column.editor === 'checkbox' && typeof _value === 'boolean') node.textContent = _value ? '✓' : ''
   else node.textContent = displayText(column as CombGridColumn<AnyRow>, _value, display)
   if (typeof _value === 'number' && _value < 0 && isNumeric(column as CombGridColumn<AnyRow>)) node.classList.add('cg-negative')
