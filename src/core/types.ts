@@ -312,6 +312,8 @@ export interface ColumnSetting {
   width?: number
   /** 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두. 없으면 "긴 글자" 설정대로 */
   lines?: number
+  /** 사용자가 옮긴 묶음 (바깥 → 안쪽 이름, [] = 묶음 없음). 없으면 개발자가 정한 묶음. 정의에 없는 이름이면 무시한다 */
+  group?: string[]
 }
 
 /** 사용자 설정 (저장되는 JSON) */
@@ -421,6 +423,8 @@ export interface ResolvedColumn<R = AnyRow> {
   ownWidth?: number
   /** 사용자가 정한 줄 수 (ColumnSetting.lines) */
   lines?: number
+  /** 사용자가 옮긴 묶음 (ColumnSetting.group). 없으면 column.group을 따른다 */
+  group?: string[]
   /** 저장된 설정이 있는데 거기에 없는 칸 = 사용자가 설정한 뒤에 새로 생긴 칸 (고르기 창 "새" 표시) */
   isNew?: boolean
 }
@@ -628,6 +632,13 @@ export interface CombGridTexts {
   viewRowHeight: string
   rowHeightNone: string
   viewHandleSize: string
+  /** 툴바 모양·보일 단추 */
+  viewToolbarStyle: string
+  toolbarStyleBar: string
+  toolbarStyleIcons: string
+  toolbarStyleButtons: string
+  viewTools: string
+  viewToolsHelp: string
   viewStriped: string
   viewSortAlways: string
   viewFloatingHeader: string
@@ -795,9 +806,27 @@ export interface CombGridTexts {
   chooserPin: string
   chooserUnpin: string
   chooserFrozen: string
+  /** 머리글을 어느 줄부터 보일지: 바깥 묶음부터 모두, 안쪽 묶음부터, 컬럼 이름만 */
   chooserGroupHeader: string
+  chooserHeaderOuter: string
+  chooserHeaderInner: string
+  chooserHeaderColumn: string
   chooserHeaderRows: string
   chooserGroupToggle: string
+  /** 컬럼 화면: 줄의 단추, 숨긴 컬럼 상자, 고정 켜기 */
+  chooserSet: string
+  chooserRemove: string
+  chooserAdd: string
+  chooserHidden: string
+  chooserHiddenHelp: string
+  chooserHiddenNone: string
+  chooserFreeze: string
+  /** 다른 묶음으로 옮기기: 체크 이름, 켰을 때 안내, 빈 묶음, 묶음 밖 자리 */
+  chooserRegroup: string
+  chooserRegroupHelp: string
+  chooserGroupEmpty: string
+  chooserGroupNone: string
+  chooserMoveHint: string
   /** 컬럼마다 너비·줄 수. {n} = 개발자가 정한 너비 */
   chooserWidthDefault: string
   chooserWidthAuto: string
@@ -949,6 +978,11 @@ export interface CombGridOptions<R = AnyRow> {
    * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
    */
   toolbar?: boolean | ToolbarItem[]
+  /**
+   * 툴바 왼쪽 자리: 제목(글자)이나 업무 단추를 담은 요소. 요소는 그대로 옮겨 넣으므로 이벤트가 살아 있다.
+   * React 부품은 JSX도 된다. 모양은 defaultAppearance.toolbarStyle(bar·icons·buttons)로 정하고 사용자가 보기 설정에서 바꾼다
+   */
+  toolbarStart?: string | HTMLElement
   /** 엑셀·CSV 저장 설정 (없어도 저장은 됨: 그리드가 가진 행으로) */
   excel?: ExcelOptions<R>
   /**
@@ -1056,6 +1090,11 @@ export interface CombGridOptions<R = AnyRow> {
    * 'free' = 자유롭게 (묶음이 쪼개져 보일 수 있음)
    */
   groupMove?: 'group' | 'free'
+  /**
+   * 설정 창 "컬럼"에서 사용자가 컬럼이나 안쪽 묶음을 다른 묶음으로 옮길 수 있는지 (기본 true, 묶음이 있는 표에만 체크가 나온다).
+   * false면 체크가 없고, 전에 옮겨 둔 것도 개발자가 정한 묶음으로 보인다. 표 머리글을 끌 때는 늘 groupMove를 따른다
+   */
+  columnRegroup?: boolean
   /**
    * 사용자 설정에서 컬럼을 어디까지 따를지. all(기본) = 순서·보이기·너비, width = 너비만 (순서·보이기는 늘 정의대로).
    * 컬럼 고르기 창을 쓰지 않고 화면에 따라 컬럼이 늘고 주는 표(권한별 컬럼 등)는 width로: 나중에 생긴 컬럼이 숨김으로 붙지 않는다.

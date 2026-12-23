@@ -1,4 +1,4 @@
-import { cellValue, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
+import { cellValue, groupOf, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
 import { checkValue, convertText, isBlank, optionLabel, parseTsv, planPaste, toTsv, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
 import { loadSettings, pickStore } from './core/settings.js'
@@ -10,7 +10,7 @@ import { buildExportTable, exportLayoutOf, toCsv, type ExportLayout, type Export
 import { toXlsx } from './core/xlsx.js'
 import { groupPath, groupRuns, moveItem, moveRun } from './core/columnOrder.js'
 import { buildTreeIndex, descendantKeys, flattenTree, withAncestors, type TreeIndex } from './core/tree.js'
-import { appearanceVars, FONT_SIZES, normalizeAppearance, PRESET_LIMIT, saveAppearance, subscribeAppearance, THEMES, type Appearance, type AppearancePreset, type SharedAppearance, type TableAppearance } from './core/appearance.js'
+import { appearanceVars, FONT_SIZES, normalizeAppearance, PRESET_LIMIT, saveAppearance, subscribeAppearance, THEMES, type Appearance, type AppearancePreset, type PickableTool, type SharedAppearance, type TableAppearance } from './core/appearance.js'
 import { layerAppearance, patchTableAppearance, presetName, presetsOf, sharedFrom, tableFromValues } from './core/layers.js'
 import { activeFilters, filterKindOf, filterOptionsOf, filterRows, isFilterActive, type ColumnFilter, type FilterKind, type GridFilters } from './core/filter.js'
 import type {
@@ -50,13 +50,14 @@ function newPresetId(presets: AppearancePreset[]): string {
   for (let i = presets.length + 1; ; i++) if (!presets.some((p) => p.id === `p${i}`)) return `p${i}`
 }
 
-/** 화면에 쓸 컬럼 → 저장할 모양 (사용자가 정한 너비·줄 수만) */
+/** 화면에 쓸 컬럼 → 저장할 모양 (사용자가 정한 너비·줄 수·옮긴 묶음만) */
 function settingOf<R>(resolved: ResolvedColumn<R>): ColumnSetting {
   return {
     key: resolved.column.key,
     visible: resolved.visible,
     ...(resolved.ownWidth !== undefined ? { width: resolved.ownWidth } : {}),
     ...(resolved.lines !== undefined ? { lines: resolved.lines } : {}),
+    ...(resolved.group ? { group: resolved.group } : {}),
   }
 }
 
@@ -305,6 +306,8 @@ export class CombGrid<R = AnyRow> {
 
   private setTableAppearance(appearance: TableAppearance | undefined): void {
     this.saveSettings(withAppearance(this.settings, appearance))
+    // 사용자가 필터 단추를 빼면 필터 줄도 숨는다: 걸린 필터를 남기면 왜 행이 빠졌는지 알 수 없으므로 같이 푼다
+    if (this.appearance.tools?.filter === false && this.listedTools().includes('filter')) this.clearFilters()
     this.render()
   }
 
@@ -547,7 +550,8 @@ export class CombGrid<R = AnyRow> {
 
   /** 합치기 규칙을 거친 컬럼 (보이는 것·숨긴 것 모두, 화면 순서) */
   getColumns(): ResolvedColumn<R>[] {
-    return resolveColumns(this.options.columns, this.settings, this.options.saveColumns)
+    const _resolved = resolveColumns(this.options.columns, this.settings, this.options.saveColumns)
+    return this.options.columnRegroup === false ? _resolved.map(({ group: _group, ...rest }) => rest) : _resolved
   }
 
   getSettings(): GridSettings | null {
@@ -929,9 +933,10 @@ export class CombGrid<R = AnyRow> {
   }
 
   /** 설정 창 취소: 연 때의 이 표 설정으로 (바뀐 것만 저장) */
-  private revertSettings(snapshot: { settings: GridSettings | null; page: number; tree: TreeView; version: number }): void {
+  private revertSettings(snapshot: { settings: GridSettings | null; page: number; tree: TreeView; version: number; filters: GridFilters }): void {
     if (this.isDestroyed) return
     const _pageSize = this.getPageSize()
+    this.setFilters(snapshot.filters)
     if (this.settings !== snapshot.settings || this.settingsVersion !== snapshot.version) this.saveSettings(snapshot.settings)
     if (this.options.tree && this.getTreeView() !== snapshot.tree) {
       this.events.emit('treeViewChange', { view: snapshot.tree })
@@ -983,7 +988,7 @@ export class CombGrid<R = AnyRow> {
   openSettings(start: SettingsTab = 'columns', onlyColumns = false): { close(): void } {
     const _paging = this.pagingOptions()
     // 취소하면 되돌릴 값 (바꾸면 바로 보이고, 저장해야 남는다)
-    const _snapshot = { settings: this.settings, page: this.currentPage, tree: this.getTreeView(), version: this.settingsVersion }
+    const _snapshot = { settings: this.settings, page: this.currentPage, tree: this.getTreeView(), version: this.settingsVersion, filters: this.getFilters() }
     const _showView = !onlyColumns && this.options.appearanceSettings !== false
     /** 세팅을 적용하기 전 이 표의 보기 설정과, 그때 창을 취소하면 돌아갈 보기 설정 (되돌리기용) */
     let _beforePreset: { appearance: TableAppearance | undefined; saved: TableAppearance | undefined } | null = null
@@ -1020,6 +1025,7 @@ export class CombGrid<R = AnyRow> {
         current: this.getColumns().filter((r) => !isSelectColumn(r.column)).map((r) => ({ ...r, column: this.namedColumn(r.column) })),
         texts: this.texts,
         groupMove: this.options.groupMove,
+        regroup: this.options.columnRegroup !== false && this.options.saveColumns !== 'width' && this.groupDepth() > 0,
         freeze: this.isFreezable() ? { count: this.getFreeze(), offset: this.getColumns().filter((r) => r.visible && isSelectColumn(r.column)).length, default: this.options.defaultFreeze } : undefined,
         headerRows: this.groupDepth() > 0 ? { value: this.getHeaderRows(), max: this.groupDepth() + 1 } : undefined,
         fit: this.options.resizable === false ? undefined : (key) => this.fitWidthOf(key),
@@ -1038,6 +1044,9 @@ export class CombGrid<R = AnyRow> {
             hasSummary: this.hasSummary(),
             rowFreezeByDefault: (this.options.defaultFreezeRows ?? 0) > 0,
             cardView: !!this.options.cardView,
+            tools: this.toolChoices().filter((item): item is PickableTool => item !== 'settings' && (item !== 'filter' || this.options.columns.some((c) => !!c.filter))),
+            listedTools: this.listedTools(),
+            hasToolbar: this.listedTools().length > 0 || !!this.options.toolbarStart,
             fallback: {
               striped: this.options.striped !== false,
               sortAlways: (this.sortIndicator ?? this.options.sortIndicator) === 'always',
@@ -1192,8 +1201,10 @@ export class CombGrid<R = AnyRow> {
 
   /** 거르기 줄을 보이는지: 도구 줄에 filter 단추가 있으면 사용자가 고른 대로(처음엔 걸린 거르기가 있을 때만), 없으면 늘 */
   isFilterRowShown(): boolean {
-    if (!this.toolbarItems().includes('filter')) return true
-    return this.settings?.filterRow ?? Object.keys(this.getFilters()).length > 0
+    const _isListed = this.listedTools().includes('filter')
+    // 단추가 없는 표: 개발자가 안 적었으면 늘 보이고, 사용자가 단추를 뺐으면 줄도 숨는다
+    if (!this.toolbarItems().includes('filter')) return !_isListed
+    return this.settings?.filterRow ?? (!_isListed || Object.keys(this.getFilters()).length > 0)
   }
 
   /** 거르기 줄 보이기·숨기기 (사용자 설정에 저장) */
@@ -1202,8 +1213,32 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
-  private toolbarItems(): ToolbarItem[] {
+  /** 개발자가 적은 단추 */
+  private listedTools(): ToolbarItem[] {
     return this.options.toolbar === true ? ['settings'] : this.options.toolbar || []
+  }
+
+  /**
+   * 사용자가 고를 수 있는 단추: 개발자가 적은 것 + 필터·한 줄로·컬럼 (보는 방법만 바꾸는 것이라 늘 됨).
+   * 엑셀·CSV는 일부러 뺀 화면이 있을 수 있어 개발자가 적었을 때만. 툴바가 없는 표는 없음
+   */
+  private toolChoices(): ToolbarItem[] {
+    const _listed = this.listedTools()
+    if (!_listed.length) return []
+    const _more = (['filter', 'oneLine', 'columns'] as const).filter((item) => !_listed.includes(item) && (item !== 'filter' || this.options.columns.some((c) => !!c.filter)))
+    const _at = _listed.indexOf('settings')
+    return _at < 0 ? [..._listed, ..._more] : [..._listed.slice(0, _at), ..._more, ..._listed.slice(_at)]
+  }
+
+  /** 툴바에 보일 단추. 단추를 뺀 뒤에 호스트가 필터를 걸면 그동안은 필터 단추를 보인다 (안 보이는 조건으로 행이 빠지지 않게) */
+  private toolbarItems(): ToolbarItem[] {
+    const _listed = this.listedTools()
+    const _picked = this.appearance.tools ?? {}
+    return this.toolChoices().filter((item) => {
+      if (item === 'settings') return true
+      if (item === 'filter' && _listed.includes(item) && Object.keys(this.getFilters()).length) return true
+      return _picked[item] ?? _listed.includes(item)
+    })
   }
 
   /** 화면에 줄 거르기 상태 (거를 칸이 없으면 null) */
@@ -1291,6 +1326,7 @@ export class CombGrid<R = AnyRow> {
     const _treeKey = this.options.tree?.column && _visible.some((c) => c.key === this.options.tree!.column) ? this.options.tree.column : _visible.find((c) => (c.type ?? 'data') === 'data')?.key
     return buildExportTable({
       groupLevels: this.getHeaderRows() - 1,
+      groups: Object.fromEntries(this.getColumns().flatMap((r) => (r.group ? [[r.column.key, r.group]] : []))),
       ...(_treeIndex ? { rowLevels: _rows.map((r) => _treeIndex.level.get(this.rowKeyOf(r)) ?? 0), ...(_treeKey ? { treeColumnKey: _treeKey } : {}) } : {}),
       layout: {
         fileName: _fileName,
@@ -2420,6 +2456,8 @@ export class CombGrid<R = AnyRow> {
       appearanceVars: appearanceVars(this.appearance, this.options.theme, this.options.themes),
       currentRow: !!this.appearance.currentRow,
       toolbar: this.toolbarItems(),
+      toolbarStyle: this.appearance.toolbarStyle ?? 'bar',
+      toolbarStart: this.options.toolbarStart,
       filter: this.buildFilterState(),
       hasNewColumns: this.getNewColumns().length > 0,
       longPressMs: this.options.longPressMs ?? [700, 1300],
@@ -2552,17 +2590,15 @@ export class CombGrid<R = AnyRow> {
    * freeze를 주면 고정 수도 같이 바꾼다 (고정 안으로 넣음 +1, 밖으로 뺌 -1). 순서·고정 수를 한 번에 저장한다
    */
   moveColumn(key: string, beforeKey: string | null, freeze?: number): void {
-    const _list: ColumnSetting[] = this.getColumns().map(settingOf)
-    const _from = _list.findIndex((c) => c.key === key)
-    if (_from < 0 || key === beforeKey) return
     // 묶음 규칙: 묶음 칸은 자기 묶음 안에서만 (groupMove: 'free'면 자유)
-    const _groupOf = new Map(this.options.columns.map((c) => [c.key, c.group]))
-    const _items = _list.map((c) => ({ ...c, group: _groupOf.get(c.key) }))
+    const _items = this.orderItems()
+    const _from = _items.findIndex((c) => c.key === key)
+    if (_from < 0 || key === beforeKey) return
     const _rest = _items.filter((_, i) => i !== _from)
     const _beforeIndex = beforeKey === null ? -1 : _rest.findIndex((c) => c.key === beforeKey)
     const _moved = moveItem(_items, _from, _beforeIndex < 0 ? _rest.length : _beforeIndex, this.options.groupMove === 'free')
     if (_moved.every((c, i) => c.key === _items[i].key) && freeze === undefined) return
-    _list.splice(0, _list.length, ..._moved.map(({ group: _g, ...c }) => c))
+    const _list = _moved.map((c) => c.setting)
     const _freeze = freeze === undefined ? this.getFreeze() : Math.max(0, Math.floor(freeze))
     const _resolved = resolveColumns(this.options.columns, normalizeSettings({ v: 1, columns: _list }))
     this.saveSettings({
@@ -2575,6 +2611,11 @@ export class CombGrid<R = AnyRow> {
     this.events.emit('columnMove', _event)
     this.options.onColumnMove?.(_event)
     this.render()
+  }
+
+  /** 순서 규칙에 넣을 목록: 지금 묶음(사용자가 옮긴 것 포함)과 저장할 모양 */
+  private orderItems(): { key: string; group: string[]; setting: ColumnSetting }[] {
+    return this.getColumns().map((resolved) => ({ key: resolved.column.key, group: groupOf(resolved), setting: settingOf(resolved) }))
   }
 
   /** 칸 정의의 묶음 단계 수 (0~2) */
@@ -2591,8 +2632,7 @@ export class CombGrid<R = AnyRow> {
 
   /** 묶음째 옮기기 (묶음 머리글 끌기): firstKey 칸이 든 level 단계 묶음 덩어리를 beforeKey 앞으로 (null = 맨 끝) */
   moveGroup(firstKey: string, beforeKey: string | null, level = 0): void {
-    const _groupOf = new Map(this.options.columns.map((c) => [c.key, c.group]))
-    const _items = this.getColumns().map((resolved) => ({ ...settingOf(resolved), group: _groupOf.get(resolved.column.key) }))
+    const _items = this.orderItems()
     const _index = _items.findIndex((c) => c.key === firstKey)
     const _run = groupRuns(_items, level).find((r) => _index >= r.start && _index <= r.end)
     if (!_run) return
@@ -2601,7 +2641,7 @@ export class CombGrid<R = AnyRow> {
     const _size = _run.end - _run.start + 1
     const _moved = moveRun(_items, _run.start, _run.end, _target > _run.end ? _target - _size : _target, this.options.groupMove === 'free', level)
     if (_moved.every((c, i) => c.key === _items[i].key)) return
-    const _list: ColumnSetting[] = _moved.map(({ group: _g, ...c }) => c)
+    const _list = _moved.map((c) => c.setting)
     this.saveSettings({ ...(this.settings ?? { v: 1 }), v: 1, columns: toColumnSettings(resolveColumns(this.options.columns, normalizeSettings({ v: 1, columns: _list }))) })
     const _event = { key: firstKey, order: _list.map((c) => c.key), freeze: this.getFreeze() }
     this.events.emit('columnMove', _event)

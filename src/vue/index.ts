@@ -13,6 +13,7 @@ import type { AnyRow, CombGridColumn, CombGridOptions } from '../core/types.js'
  * - 이벤트는 핵심 옵션의 onXxx와 같은 이름: @rows-change = onRowsChange, @row-click = onRowClick …
  * - v-model:rows: 편집하면 update:rows로 새 행을 돌려준다.
  * - 셀에 Vue 부품을 넣으려면 슬롯 #cell-<컬럼 키>="{ row, rowKey }".
+ * - 툴바 왼쪽에 제목·업무 단추를 넣으려면 슬롯 #toolbar-start.
  * - 핵심 인스턴스: ref로 받아 getGrid(), 또는 :grid-ref="(grid) => …".
  * - 부모가 다시 그려도 바뀐 값만 핵심에 넘긴다 (rows·columns는 같은 배열이면 넘기지 않음).
  */
@@ -62,6 +63,17 @@ export const CombGrid = defineComponent({
       return _core
     }
 
+    /** 슬롯 #toolbar-start를 그려 넣을 상자 (핵심이 툴바 안으로 옮긴다). 서버에서 그릴 때는 document가 없어 화면에 붙은 뒤에만 만든다 */
+    const _startBox = shallowRef<HTMLElement | null>(null)
+    const _getStartBox = (): HTMLElement => {
+      if (!_startBox.value) {
+        const _box = document.createElement('div')
+        _box.style.display = 'contents'
+        _startBox.value = _box
+      }
+      return _startBox.value!
+    }
+
     /** 지금 받은 값 (속성 이름은 camelCase, 프록시는 벗김) */
     const _readInput = (): Input => {
       const _input: Input = {}
@@ -72,6 +84,7 @@ export const CombGrid = defineComponent({
       }
       _input.columns = unwrap(props.columns)
       if (props.rows !== undefined) _input.rows = unwrap(props.rows)
+      if (slots['toolbar-start']) _input.toolbarStart = _getStartBox()
       return _input
     }
 
@@ -145,10 +158,13 @@ export const CombGrid = defineComponent({
       return h(
         'div',
         { ref: _host, class: ['cg-host', attrs.class], style: attrs.style as string | undefined },
-        _portals.value.map((p) => {
-          const _column = p.key.slice(p.key.indexOf('\u0000') + 1)
-          return h(Teleport, { to: p.cell, key: p.key }, slots[`cell-${_column}`]?.({ row: p.row, rowKey: p.rowKey }) ?? [])
-        }),
+        [
+          ..._portals.value.map((p) => {
+            const _column = p.key.slice(p.key.indexOf('\u0000') + 1)
+            return h(Teleport, { to: p.cell, key: p.key }, slots[`cell-${_column}`]?.({ row: p.row, rowKey: p.rowKey }) ?? [])
+          }),
+          ...(_startBox.value && slots['toolbar-start'] ? [h(Teleport, { to: _startBox.value, key: 'toolbar-start' }, slots['toolbar-start']())] : []),
+        ],
       )
     }
   },

@@ -12,7 +12,7 @@
  * - 셀 값은 기본으로 찍지 않는다(values: true일 때만, 가짜 데이터 시험용). 행 키는 maskKeys로 가린다.
  */
 import type { CombGrid } from '../CombGrid.js'
-import type { AnyRow, CellAddress, CellChange, CombGridOptions, CombGridPlugin, PasteResult, UploadEvent } from '../core/types.js'
+import type { AnyRow, CellAddress, CellChange, ColumnSetting, CombGridOptions, CombGridPlugin, PasteResult, UploadEvent } from '../core/types.js'
 
 export interface DebugOptions {
   /** 처음 켬 (기본 true). 실행 중에는 CombGridDebug.on()/off(), localStorage 'cg-debug'가 이긴다 */
@@ -169,7 +169,11 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
     case 'rowClick': return `행 ${keyText(entry, payload.rowKey as string)}`
     case 'cellClick': return `칸 ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key}`
     case 'buttonClick': return `${payload.name} · 행 ${keyText(entry, payload.rowKey as string)}`
-    case 'settingsChange': return payload.settings ? `저장 · ${Object.keys(payload.settings).filter((k) => k !== 'v').join(', ')}` : '초기화'
+    case 'settingsChange': {
+      if (!payload.settings) return '초기화'
+      const _regrouped = ((payload.settings as { columns?: ColumnSetting[] }).columns ?? []).filter((c) => c.group)
+      return `저장 · ${Object.keys(payload.settings).filter((k) => k !== 'v').join(', ')}${_regrouped.length ? ` · 묶음 옮긴 컬럼 ${_regrouped.map((c) => `${c.key} → ${c.group!.join(' › ') || '묶음 없음'}`).join(', ')}` : ''}`
+    }
     case 'markChange': return `취소선 ${(payload.strike as string[]).length}행`
     case 'treeToggle': return `${keyText(entry, payload.rowKey as string)} ${payload.expanded ? '펼침' : '접음'}`
     case 'upload': return uploadText(entry, payload as unknown as UploadEvent)

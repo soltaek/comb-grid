@@ -8,13 +8,18 @@ export interface CombGridColumn<R = AnyRow> extends CoreColumn<R> {
   cell?: (row: R, rowKey: string) => ReactNode
 }
 
-export interface CombGridProps<R = AnyRow> extends Omit<CombGridOptions<R>, 'columns' | 'onRender'> {
+export interface CombGridProps<R = AnyRow> extends Omit<CombGridOptions<R>, 'columns' | 'onRender' | 'toolbarStart'> {
   columns: CombGridColumn<R>[]
+  /** 툴바 왼쪽 자리: 제목(글자)이나 업무 단추(JSX) */
+  toolbarStart?: ReactNode
   /** 그리드를 감싸는 div의 클래스 */
   className?: string
   /** 핵심 인스턴스 받기 (설정 창·다시 그리기 등 직접 부를 때) */
   gridRef?: (grid: Core<R> | null) => void
 }
+
+/** React가 무언가 그리는 값인지 (null·false·'' 등은 아무것도 안 그림) */
+const hasNode = (node: ReactNode): boolean => node !== undefined && node !== null && typeof node !== 'boolean' && node !== ''
 
 interface PortalItem {
   key: string
@@ -33,9 +38,21 @@ export function CombGrid<R = AnyRow>(props: CombGridProps<R>) {
   const _propsRef = useRef(props)
   _propsRef.current = props
   const [_portals, _setPortals] = useState<PortalItem[]>([])
+  // 서버에서 그릴 때는 document가 없다: 툴바 왼쪽 JSX는 화면에 붙은 뒤에 그린다
+  const [_isMounted, _setMounted] = useState(false)
   // 부모가 같은 columns 배열을 주면 바꾼 컬럼도 그대로 쓴다: 새 배열이면 그리드가 표 전체를 다시 그려
   // 방금 누른 칸이 바뀌어 포커스를 잃는다 (예: activeCellChange에서 부모가 state를 바꿔 다시 그릴 때)
   const _columnCache = useRef<{ source: CombGridColumn<R>[]; core: CombGridOptions<R>['columns'] } | null>(null)
+
+  /** 툴바 왼쪽 JSX를 그려 넣을 상자 (핵심이 툴바 안으로 옮긴다). display: contents라 배치는 툴바가 정한다 */
+  const _startBox = useRef<HTMLElement | null>(null)
+  const _getStartBox = (): HTMLElement => {
+    if (!_startBox.current) {
+      _startBox.current = document.createElement('div')
+      _startBox.current.style.display = 'contents'
+    }
+    return _startBox.current
+  }
 
   const _toCoreColumns = (columns: CombGridColumn<R>[]): CombGridOptions<R>['columns'] => {
     if (_columnCache.current?.source === columns) return _columnCache.current.core
@@ -54,9 +71,10 @@ export function CombGrid<R = AnyRow>(props: CombGridProps<R>) {
   }
 
   const _toCore = (gridProps: CombGridProps<R>): CombGridOptions<R> => {
-    const { columns: _columns, className: _unusedClassName, gridRef: _unusedGridRef, ..._rest } = gridProps
+    const { columns: _columns, className: _unusedClassName, gridRef: _unusedGridRef, toolbarStart: _start, ..._rest } = gridProps
     return {
       ..._rest,
+      toolbarStart: typeof _start === 'string' ? _start : hasNode(_start) ? _getStartBox() : undefined,
       columns: _toCoreColumns(_columns),
       onRender: () => {
         const _list = _pending.current
@@ -71,6 +89,7 @@ export function CombGrid<R = AnyRow>(props: CombGridProps<R>) {
   useLayoutEffect(() => {
     const _grid = new Core<R>(_hostRef.current!, _toCore(_propsRef.current))
     _gridRef.current = _grid
+    _setMounted(true)
     _propsRef.current.gridRef?.(_grid)
     return () => {
       _grid.destroy()
@@ -94,6 +113,7 @@ export function CombGrid<R = AnyRow>(props: CombGridProps<R>) {
   return (
     <div ref={_hostRef} className={['cg-host', props.className].filter(Boolean).join(' ')}>
       {_portals.map((p) => createPortal(p.node, p.cell, p.key))}
+      {_isMounted && typeof props.toolbarStart !== 'string' && hasNode(props.toolbarStart) && createPortal(props.toolbarStart, _getStartBox(), 'toolbar-start')}
     </div>
   )
 }

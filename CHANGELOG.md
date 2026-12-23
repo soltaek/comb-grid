@@ -8,11 +8,16 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 - **`setAppearance()` now changes only that table.** Each table keeps its own look. To set a look for all of a user's tables, save it with `savePreset()` and make it the default with `setDefaultPreset()`. `setOwnAppearance()` and `isOwnAppearance()` remain only as old names. Settings saved by 0.2.0 are carried over and look the same.
 - The freeze handle (❄) is 18 px instead of 12 px, and the strip above the header grew with it. `defaultAppearance: { handleSize: 'small' }` brings the old size back.
+- The toolbar is now attached to the table and shows icons only (names on hover). `defaultAppearance: { toolbarStyle: 'buttons' }` brings the old buttons with text back. Touch screens and narrow tables still show text.
+- **Settings → Columns has a new layout.** Checkboxes, the ⋮⋮ grip and 📌 are gone, so update any user guide that shows them. Saved column settings are read as before.
 - The npm package is minified and about a third smaller. Import only from the documented entry points (`comb-grid`, `comb-grid/react`, …), because the other files in `dist/` are gone, including `dist/comb-grid.iife.js` (use `dist/comb-grid.iife.min.js`). Readable files, source maps and the source are in `comb-grid@debug`.
 
 ### Added
 
 - **Settings per table**: every item starts with *Default (…)*, which shows the value in use. Named presets carry a look to other tables, and one preset (★) can be the user's default. Column width and line count, *Reset this table*, and a search box in the settings window.
+- **New column settings**: visible columns are a numbered list with header groups as merged cells. Drag a column or a whole group, hide with the − button, bring hidden columns back from the box below, and drag a line to set where freezing ends. Arrow keys and ▲ ▼ buttons work too.
+- **Move to other groups**: with this checked in Settings → Columns, users can drop a column or an inner group onto another header group. Saved per user and used in Excel as well. `columnRegroup: false` turns it off.
+- **Toolbar look and buttons**: users pick an attached toolbar or small icons (`toolbarStyle`) and which buttons show (`tools`). `toolbarStart` puts a title or your own buttons on the left (JSX in React, `#toolbar-start` slot in Vue).
 - **One-line view**: `toolbar` item `'oneLine'`, `setOneLine()`, `maxFitWidth`. Text that is cut off shows in full on hover or tap.
 - **Image columns**: `type: 'image'` with thumbnails, a viewer, and upload by picking, dropping or pasting files. `onUpload` / `upload` and `imageError` events, `isUploading()`.
 - **Loading state**: `loading`, `setLoading()`, `isLoading()`, `<comb-grid loading>`.
@@ -28,6 +33,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 - Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
 - The summary row and pasting failed with a very large number of rows (over about 100,000).
+- The freeze handle (❄) went off the screen once the page was scrolled, so columns could be frozen only from the top of the table. It now stays above the floating header.
 - Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
 - React: with `paging: { mode: 'local' }`, the grid went back to page 1 and cleared undo whenever the parent rendered again with the same `rows`.
 - `<comb-grid>`: `rows` or `columns` given inside `options` were lost when the element was attached later, or came back when an attribute changed.

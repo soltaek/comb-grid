@@ -190,6 +190,92 @@ test('한 줄로 보기: 도구 줄 단추로 켜고 끄고 이 표에 저장', 
   assert.equal(grid.isOneLine(), false)
 })
 
+const _filterColumns = [{ key: 'id', title: '번호' }, { key: 'name', title: '이름', filter: true }]
+const toolsOf = (host) => [...host.querySelectorAll('.cg-toolbar [data-tool]:not([hidden])')].map((b) => b.dataset.tool)
+
+test('툴바 단추 고르기: 더한 단추는 보기 설정 앞에, 엑셀은 개발자가 적었을 때만', () => {
+  const { grid, host, saved } = makeGrid({ grid: { toolbar: true, columns: _filterColumns } })
+  assert.deepEqual(toolsOf(host), ['settings'])
+  assert.equal(grid.isFilterRowShown(), true) // 단추가 없는 표는 필터 줄이 늘 보인다
+  grid.openSettings('look')
+  assert.deepEqual([...document.querySelectorAll('dialog [data-key^="tools:"]')].map((b) => b.dataset.key), ['tools:filter', 'tools:oneLine', 'tools:columns'])
+  press('tools:oneLine')
+  press('tools:filter')
+  assert.equal(pressed('tools:filter'), 'true')
+  assert.deepEqual(toolsOf(host), ['filter', 'oneLine', 'settings'])
+  assert.equal(grid.isFilterRowShown(), true)
+  press('save')
+  assert.deepEqual(saved.value.appearance.tools, { filter: true, oneLine: true, columns: false })
+  // 처음과 같아지면 고른 것을 지운다
+  grid.openSettings('look')
+  press('tools:oneLine')
+  press('tools:filter')
+  assert.equal(grid.getAppearance().tools, undefined)
+  press('save')
+})
+
+test('필터 단추를 빼면 필터 줄이 숨고 걸린 필터도 풀린다. 취소하면 필터까지 되돌아온다', () => {
+  const _changes = []
+  const { grid, host } = makeGrid({ grid: { toolbar: ['filter', 'excel', 'settings'], columns: _filterColumns, onFilterChange: (f) => _changes.push(Object.keys(f).length) } })
+  grid.setFilters({ name: { kind: 'text', text: '가' } })
+  const _count = () => host.querySelectorAll('tbody tr[data-key], tbody tr[data-row]').length
+  const _filtered = _count()
+  assert.equal(Object.keys(grid.getFilters()).length, 1)
+  grid.openSettings('look')
+  press('tools:filter')
+  assert.deepEqual(toolsOf(host), ['excel', 'settings'])
+  assert.equal(grid.isFilterRowShown(), false)
+  assert.deepEqual(grid.getFilters(), {})
+  assert.equal(_count(), _filtered + 1)
+  press('cancel')
+  assert.deepEqual(toolsOf(host), ['filter', 'excel', 'settings'])
+  assert.equal(Object.keys(grid.getFilters()).length, 1)
+  assert.equal(_count(), _filtered)
+  assert.deepEqual(_changes, [1, 0, 1])
+})
+
+test('툴바 모양: 처음 값은 표에 붙은 툴바, 글자 단추는 개발자가 정한 표에서만 고를 수 있다', () => {
+  const { grid, host } = makeGrid({ grid: { toolbar: true } })
+  const _wrap = host.querySelector('.cg-wrap')
+  assert.ok(_wrap.classList.contains('cg-tools-bar'))
+  grid.openSettings('look')
+  assert.equal(document.querySelector('dialog [data-key="toolbarStyle:buttons"]'), null)
+  press('toolbarStyle:icons')
+  assert.ok(_wrap.classList.contains('cg-tools-icons') && !_wrap.classList.contains('cg-tools-bar'))
+  press('cancel')
+  assert.ok(_wrap.classList.contains('cg-tools-bar'))
+  const _old = makeGrid({ grid: { toolbar: true, defaultAppearance: { toolbarStyle: 'buttons' } } })
+  assert.equal(/cg-tools-(bar|icons)/.test(_old.host.querySelector('.cg-wrap').className), false)
+  _old.grid.openSettings('look')
+  press('toolbarStyle:bar')
+  assert.ok(document.querySelector('dialog [data-key="toolbarStyle:buttons"]'))
+  press('cancel')
+  // 툴바가 없는 표에는 줄도 설정도 없다
+  const _none = makeGrid()
+  assert.equal(_none.host.querySelector('.cg-view-bar').hidden, true)
+  assert.equal(/cg-tools-(bar|icons)/.test(_none.host.querySelector('.cg-wrap').className), false)
+  _none.grid.openSettings('look')
+  assert.equal(document.querySelector('dialog [data-key^="toolbarStyle:"]'), null)
+  press('cancel')
+})
+
+test('툴바 왼쪽 자리: 글자는 제목으로, 요소는 그대로 옮겨 다시 그려도 같은 요소', () => {
+  const _button = document.createElement('button')
+  const { grid, host } = makeGrid({ grid: { toolbar: true, toolbarStart: _button } })
+  assert.equal(host.querySelector('.cg-toolbar-start').firstChild, _button)
+  _button.focus()
+  grid.render()
+  assert.equal(document.activeElement, _button)
+  grid.setOptions({ toolbarStart: '<b>주문</b>' })
+  assert.equal(host.querySelector('.cg-toolbar-title').textContent, '<b>주문</b>')
+  grid.setOptions({ toolbarStart: undefined })
+  assert.equal(host.querySelector('.cg-toolbar-start').hidden, true)
+})
+
+test('모르는 툴바 값은 버린다', () => {
+  assert.deepEqual(normalizeSharedAppearance({ v: 1, toolbarStyle: 'x', tools: { filter: 'y', nope: true } }), normalizeSharedAppearance({ v: 1 }))
+})
+
 test('설정 창: 맨 앞 "기본 (값)", 고르면 바로 보이고 취소하면 되돌아간다', () => {
   const { grid, saved, host } = makeGrid()
   host.style.fontSize = '15px'
@@ -285,9 +371,12 @@ test('설정 창 내 세팅: 지우기는 한 번 묻는다', () => {
 test('설정 창 컬럼: 너비를 숫자로 넣고 비우면 기본, 최소 너비 아래는 최소로', () => {
   const { grid, saved } = makeGrid()
   grid.openSettings()
+  press('set:name')
+  assert.equal(document.querySelector('dialog [data-key="width:name"]').placeholder, '기본 자동')
+  press('set:memo')
+  assert.equal(document.querySelector('dialog [data-key="width:name"]'), null)
   const _input = document.querySelector('dialog [data-key="width:memo"]')
   assert.equal(_input.placeholder, '기본 120')
-  assert.equal(document.querySelector('dialog [data-key="width:name"]').placeholder, '기본 자동')
   const _type = (value) => { _input.value = value; _input.dispatchEvent(new Event('change')) }
   _type('5')
   assert.equal(_input.value, '40')
@@ -298,6 +387,265 @@ test('설정 창 컬럼: 너비를 숫자로 넣고 비우면 기본, 최소 너
   press('width-reset-all')
   press('save')
   assert.equal(saved.value.columns.find((c) => c.key === 'memo').width, undefined)
+})
+
+// 묶음 두 단계: 거래 › 주문(번호·날짜)·거래 › 상대(거래처), 상품(품명·단가 숨김), 상태
+const GROUPED = [
+  { key: 'no', title: '번호', group: ['거래', '주문'], hideable: false }, { key: 'day', title: '날짜', group: ['거래', '주문'], filter: 'date' }, { key: 'who', title: '거래처', group: ['거래', '상대'] },
+  { key: 'name', title: '품명', group: '상품' }, { key: 'price', title: '단가', group: '상품', align: 'right', visible: false }, { key: 'state', title: '상태' },
+]
+const openGrouped = (options = {}) => {
+  const _made = makeGrid({ ...options, grid: { columns: GROUPED, ...options.grid } })
+  _made.grid.openSettings()
+  return _made
+}
+/** 목록에 보이는 차례. | = 고정선 */
+const rowsOf = () => [...document.querySelectorAll('dialog .cg-chooser-item, dialog .cg-chooser-line')].map((x) => x.dataset.item ?? '|').join(' ')
+const key = (name, code) => document.querySelector(`dialog [data-key="${name}"]`).dispatchEvent(new KeyboardEvent('keydown', { key: code, bubbles: true, cancelable: true }))
+const pointer = (target, type, clientY) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientY }))
+
+test('설정 창 컬럼: 묶음은 합친 칸으로, 잡은 칸만큼 옮긴다', () => {
+  const { saved } = openGrouped()
+  assert.equal(rowsOf(), 'no day who name state')
+  assert.deepEqual([...document.querySelectorAll('dialog .cg-chooser-group-name')].map((x) => x.textContent), ['거래', '주문', '상대', '상품'])
+  // 컬럼은 묶음 안에서만
+  key('num:day', 'ArrowUp')
+  key('num:day', 'ArrowUp')
+  assert.equal(rowsOf(), 'day no who name state')
+  assert.equal(document.activeElement.dataset.key, 'num:day')
+  // 안쪽 묶음은 바깥 묶음 안에서, 바깥 묶음은 통째로
+  key('name:거래/상대', 'ArrowUp')
+  key('name:거래/상대', 'ArrowUp')
+  assert.equal(rowsOf(), 'who day no name state')
+  key('name:거래', 'ArrowDown')
+  assert.equal(rowsOf(), 'name who day no state')
+  // 끌기: 묶음 이름을 잡고 맨 아래로
+  const _name = document.querySelector('dialog [data-key="name:상품"]')
+  pointer(_name, 'pointerdown', 10)
+  pointer(window, 'pointermove', 200)
+  pointer(window, 'pointerup', 200)
+  assert.equal(rowsOf(), 'who day no state name')
+  press('save')
+  // 숨긴 단가는 자기 묶음 뒤에 남는다
+  assert.deepEqual(saved.value.columns.map((c) => c.key), ['who', 'day', 'no', 'state', 'name', 'price'])
+})
+
+test('설정 창 컬럼: 빼면 숨긴 컬럼으로, 누르면 자기 묶음 끝에. 항상 보임은 남는다', () => {
+  const { saved } = openGrouped()
+  assert.equal(document.querySelector('dialog [data-key="remove:no"]'), null)
+  press('group-remove:거래')
+  assert.equal(rowsOf(), 'no name state')
+  press('add:price')
+  assert.equal(rowsOf(), 'no name price state')
+  press('add:day')
+  assert.equal(rowsOf(), 'no day name price state')
+  press('save')
+  assert.deepEqual(saved.value.columns.map((c) => [c.key, c.visible]), [['no', true], ['day', true], ['who', false], ['name', true], ['price', true], ['state', true]])
+})
+
+test('설정 창 컬럼: 머리글은 맨 위에 남는 줄 이름으로 고른다', () => {
+  const _names = () => [...document.querySelectorAll('dialog [data-key^="header-rows:"]')].map((x) => x.textContent)
+  const { host, saved } = openGrouped()
+  const _heads = () => [...host.querySelectorAll('thead th')].map((x) => x.textContent.trim())
+  assert.deepEqual(_names(), ['대분류', '중분류', '분류'])
+  press('header-rows:2')
+  assert.equal(_heads().some((x) => x.startsWith('거래') && !x.startsWith('거래처')), false)
+  assert.equal(_heads().some((x) => x.startsWith('주문')), true)
+  press('save')
+  assert.equal(saved.value.headerRows, 2)
+  const _single = makeGrid({ grid: { columns: [{ key: 'id', title: '번호', group: '기본' }, { key: 'name', title: '이름' }] } })
+  _single.grid.openSettings()
+  assert.deepEqual(_names(), ['대분류', '분류'])
+  press('cancel')
+})
+
+test('설정 창 컬럼: 마지막 하나는 뺄 수 없다', () => {
+  const { grid } = makeGrid({ grid: { columns: [{ key: 'id', title: '번호' }, { key: 'name', title: '이름' }] } })
+  grid.openSettings()
+  press('remove:id')
+  assert.equal(rowsOf(), 'name')
+  assert.equal(document.querySelector('dialog [data-key="remove:name"]').disabled, true)
+  press('cancel')
+})
+
+test('설정 창 컬럼: 고정은 체크를 켜면 선이 나오고, 컬럼이 선을 넘으면 고정 수가 바뀐다', () => {
+  const { grid, saved } = openGrouped()
+  const _check = () => document.querySelector('dialog [data-key="freeze"]')
+  assert.equal(_check().checked, false)
+  _check().click()
+  assert.equal(rowsOf(), 'no | day who name state')
+  key('num:day', 'ArrowUp') // 선을 넘음: 고정 2
+  assert.equal(rowsOf(), 'no day | who name state')
+  press('remove:day') // 고정된 컬럼을 빼면 1
+  assert.equal(rowsOf(), 'no | who name state')
+  press('add:day') // 주문 묶음 끝 = 선 바로 뒤
+  assert.equal(rowsOf(), 'no | day who name state')
+  _check().click()
+  assert.equal(rowsOf(), 'no day who name state')
+  _check().click()
+  press('save')
+  assert.equal(saved.value.freeze, 1)
+  // 이미 고정된 표는 켜진 채로 열린다. 취소하면 그대로
+  grid.openSettings()
+  assert.equal(_check().checked, true)
+  _check().click()
+  press('cancel')
+  assert.equal(saved.value.freeze, 1)
+  assert.equal(grid.getFreeze(), 1)
+})
+
+test('설정 창 컬럼: 고정선이 옮긴 묶음 안에 있으면 고정 수는 그대로', () => {
+  openGrouped({ saved: { v: 1, freeze: 1 } })
+  key('name:거래', 'ArrowDown')
+  assert.equal(rowsOf(), 'name | no day who state')
+  press('cancel')
+})
+
+test('설정 창 컬럼: 줄 수는 글자 컬럼에만, 이미 정한 컬럼에는 늘', () => {
+  const _has = (name) => { press(`set:${name}`); return !!document.querySelector(`dialog [data-key="lines:${name}"]`) }
+  openGrouped()
+  assert.deepEqual(['name', 'day'].map(_has), [true, false])
+  press('cancel')
+  openGrouped({ saved: { v: 1, columns: GROUPED.map((c) => ({ key: c.key, visible: true, ...(c.key === 'day' ? { lines: 1 } : {}) })) } })
+  assert.deepEqual(['price', 'day'].map(_has), [false, true])
+  press('cancel')
+})
+
+test('설정 창 컬럼: 묶음 규칙이 없는 표(groupMove: free)는 묶음 밖으로도 옮긴다', () => {
+  openGrouped({ grid: { groupMove: 'free' } })
+  key('num:state', 'ArrowUp')
+  key('num:state', 'ArrowUp')
+  assert.equal(rowsOf(), 'no day state who name')
+  assert.deepEqual([...document.querySelectorAll('dialog .cg-chooser-group-name')].map((x) => x.textContent), ['거래', '주문', '거래', '상대', '상품'])
+  press('cancel')
+})
+
+test('설정 창 컬럼: 15개가 넘으면 찾기. 보이는 컬럼과 숨긴 컬럼에서 같이 찾는다', () => {
+  const { grid } = makeGrid({ grid: { columns: Array.from({ length: 16 }, (_, i) => ({ key: `c${i}`, title: `항목 ${i}`, visible: i < 12 })) } })
+  grid.openSettings()
+  const _search = document.querySelector('dialog .cg-chooser-search')
+  _search.value = '항목 1'
+  _search.dispatchEvent(new Event('input'))
+  assert.equal(rowsOf(), 'c1 c10 c11')
+  assert.deepEqual([...document.querySelectorAll('dialog .cg-chooser-add')].map((x) => x.dataset.key), ['add:c12', 'add:c13', 'add:c14', 'add:c15'])
+  key('num:c10', 'ArrowUp') // 찾는 중에는 옮기지 않는다
+  assert.equal(rowsOf(), 'c1 c10 c11')
+  press('cancel')
+})
+
+/** 떨구기: jsdom에는 배치가 없으므로 포인터 밑 요소와 위·아래 절반을 정해 준다 */
+const dropOn = (from, to, half = 'after') => {
+  const _to = document.querySelector(to)
+  const _old = document.elementFromPoint
+  document.elementFromPoint = () => _to
+  // 모든 상자가 0,0이라 clientY가 0보다 크면 아래 절반, 아니면 위 절반
+  const _y = half === 'after' ? 60 : -60
+  pointer(document.querySelector(from), 'pointerdown', 10)
+  pointer(window, 'pointermove', _y)
+  pointer(window, 'pointerup', _y)
+  document.elementFromPoint = _old
+}
+const N = (name) => `dialog [data-key="${name}"]`
+const I = (name) => `dialog [data-item="${name}"]`
+/** 묶음 이름 칸 (빈 묶음도) */
+const C = (...path) => `dialog .cg-chooser-group[data-path='${JSON.stringify(path)}'] > .cg-chooser-group-cell`
+const groupsOf = (grid) => Object.fromEntries(grid.getColumns().filter((r) => r.group).map((r) => [r.column.key, r.group.join('/')]))
+
+test('다른 분류로 이동: 체크를 켜야 되고, 떨군 묶음이 새 소속이 된다', () => {
+  const { grid, host, saved } = openGrouped()
+  assert.equal(document.querySelector(N('regroup')).checked, false)
+  dropOn(N('num:day'), C('상품')) // 꺼져 있으면 자기 묶음 안에서만
+  assert.deepEqual(groupsOf(grid), {})
+  press('regroup')
+  dropOn(N('num:day'), C('상품')) // 이름 칸 = 그 묶음 끝
+  assert.equal(rowsOf(), 'no who name day state')
+  dropOn(N('num:state'), I('who'), 'before') // 줄 위 = 그 줄 앞
+  assert.equal(rowsOf(), 'no state who name day')
+  dropOn(N('num:name'), 'dialog .cg-chooser-list > .cg-chooser-vacant:not(.cg-chooser-group)') // 묶음 밖 자리
+  assert.equal(rowsOf(), 'no state who day name')
+  assert.equal(document.querySelector('dialog .cg-chooser-tag'), null)
+  press('save')
+  assert.deepEqual(groupsOf(grid), { day: '상품', state: '거래/상대', name: '' })
+  assert.deepEqual(saved.value.columns.find((c) => c.key === 'name').group, [])
+  assert.equal(saved.value.columns.find((c) => c.key === 'who').group, undefined)
+  // 표 머리글과 엑셀도 새 소속으로
+  assert.deepEqual([...host.querySelectorAll('thead th.cg-group')].map((x) => `${x.textContent}${x.colSpan}`).sort(), ['거래3', '상대2', '상품1', '주문1'])
+  const _table = grid.getExportTable()
+  assert.deepEqual(_table.columns.find((c) => c.key === 'state').groups, ['거래', '상대'])
+  // 표에서 옮길 때는 새 묶음 안에서만 움직이고, 소속은 남는다
+  grid.moveColumn('state', null)
+  assert.deepEqual(saved.value.columns.filter((c) => c.visible).map((c) => c.key), ['no', 'who', 'state', 'day', 'name'])
+  assert.equal(groupsOf(grid).state, '거래/상대')
+  // 다시 열면 꺼져 있고, 초기화하면 개발자가 정한 묶음으로
+  grid.openSettings()
+  assert.equal(document.querySelector(N('regroup')).checked, false)
+  press('reset')
+  press('save')
+  assert.deepEqual(groupsOf(grid), {})
+})
+
+test('다른 분류로 이동: 안쪽 묶음은 숨긴 컬럼까지 통째로, 빈 묶음은 떨굴 자리로 남는다', () => {
+  const { grid } = openGrouped()
+  press('remove:day')
+  press('regroup')
+  dropOn(N('name:거래/주문'), C('상품'))
+  assert.equal(rowsOf(), 'who name no state')
+  assert.ok(document.querySelector(C('거래', '주문'))) // 빈 자리
+  press('add:day')
+  assert.equal(rowsOf(), 'who name no day state')
+  dropOn(N('num:who'), C('상품', '주문'))
+  assert.equal(rowsOf(), 'name no day who state')
+  // 거래가 통째로 비었어도 되돌릴 수 있다
+  dropOn(N('name:상품/주문'), C('거래'))
+  assert.equal(rowsOf(), 'name state no day who')
+  press('save')
+  assert.deepEqual(groupsOf(grid), { who: '거래/주문' })
+})
+
+test('다른 분류로 이동: 바깥 묶음은 다른 묶음에 들어가지 않는다', () => {
+  const { grid } = openGrouped()
+  press('regroup')
+  dropOn(N('name:상품'), C('거래'))
+  press('save')
+  assert.deepEqual(groupsOf(grid), {})
+})
+
+test('다른 분류로 이동: 고정선을 넘으면 고정 수가 바뀐다, 취소하면 그대로', () => {
+  const { grid, saved } = openGrouped({ saved: { v: 1, freeze: 1 } })
+  press('regroup')
+  dropOn(N('num:state'), I('no'), 'before')
+  assert.equal(rowsOf(), 'state no | day who name')
+  dropOn(N('num:state'), C('상품'))
+  assert.equal(rowsOf(), 'no | day who name state')
+  press('cancel')
+  assert.deepEqual(saved.value, { v: 1, freeze: 1 })
+  assert.deepEqual(groupsOf(grid), {})
+})
+
+test('다른 분류로 이동: 개발자가 끄거나(columnRegroup) 묶음 이름을 바꾸면 정의대로', () => {
+  const _saved = { v: 1, columns: GROUPED.map((c) => ({ key: c.key, visible: true, ...(c.key === 'state' ? { group: ['거래', '주문'] } : {}) })) }
+  const _on = openGrouped({ saved: structuredClone(_saved) })
+  assert.deepEqual(groupsOf(_on.grid), { state: '거래/주문' })
+  press('cancel')
+  const _off = openGrouped({ saved: structuredClone(_saved), grid: { columnRegroup: false } })
+  assert.equal(document.querySelector(N('regroup')), null)
+  assert.deepEqual(groupsOf(_off.grid), {})
+  press('cancel')
+  const _renamed = makeGrid({ saved: structuredClone(_saved), grid: { columns: GROUPED.map((c) => (c.group?.[1] === '주문' ? { ...c, group: ['거래', '접수'] } : c)) } })
+  assert.deepEqual(groupsOf(_renamed.grid), {})
+})
+
+test('설정 창: 저장 안내는 아래 단추 줄에, 바로 저장되는 내 세팅에는 없다', () => {
+  const { grid } = makeGrid()
+  const _hint = () => document.querySelector('dialog .cg-chooser-foot .cg-set-save-hint')?.textContent
+  grid.openSettings()
+  assert.equal(_hint(), '[저장]을 눌러야 저장됩니다.')
+  assert.equal(document.querySelectorAll('dialog .cg-set-save-hint').length, 1)
+  press('nav:preset')
+  assert.equal(_hint(), undefined)
+  press('nav:look')
+  assert.equal(_hint(), '[저장]을 눌러야 저장됩니다.')
+  press('cancel')
 })
 
 test('설정 창 모두 처음으로: 컬럼·모양은 지우고 필터·취소선은 남긴다, 취소하면 되돌아간다', () => {

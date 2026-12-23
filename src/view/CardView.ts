@@ -1,6 +1,5 @@
-import { cellValue } from '../core/columns.js'
+import { cellValue, groupOf } from '../core/columns.js'
 import { addSheetGrip } from './SheetGrip.js'
-import { groupPath } from '../core/columnOrder.js'
 import { formatValue, displayText, isNumeric, type DisplayOptions } from '../core/edit.js'
 import type { AnyRow, CombGridColumn } from '../core/types.js'
 import type { ViewState } from './TableView.js'
@@ -310,14 +309,14 @@ export function buildDetail<R>(state: ViewState<R>, row: R, rowKey: string, rowI
   const _name = _titleCol && !_titleCol.render ? formatValue(_titleCol as CombGridColumn<AnyRow>, cellValue(_titleCol, row)) : ''
   const _list = document.createElement('dl')
   _list.className = 'cg-detail-list'
-  const _columns = [...state.columns.filter((c) => c.visible), ...state.columns.filter((c) => !c.visible)].map((c) => c.column)
-  for (const _column of _columns) {
+  for (const _resolved of [...state.columns.filter((c) => c.visible), ...state.columns.filter((c) => !c.visible)]) {
+    const _column = _resolved.column
     if (_column.type === 'check' || _column.type === 'radio' || _column.type === 'button' || _column.card === 'actions') continue
     const _value = document.createElement('dd')
     if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, rowKey, _column, 'detail')
     else fillCell(_value, row, rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
     if (!_value.textContent?.trim() && !_value.querySelector('img,svg,input')) continue
-    const _group = groupPath(_column.group)
+    const _group = groupOf(_resolved)
     const _term = Object.assign(document.createElement('dt'), { textContent: _column.label ?? _column.title })
     if (_group.length) _term.title = [..._group, _column.title].join(' › ')
     _list.append(_term, _value)

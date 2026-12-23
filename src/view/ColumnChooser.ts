@@ -1,5 +1,5 @@
-import { resolveColumns } from '../core/columns.js'
-import { groupPath, groupRuns, moveItem, moveRun, type GroupRun } from '../core/columnOrder.js'
+import { groupOf, resolveColumns } from '../core/columns.js'
+import { arrangeShown, groupPath, groupRuns, joinPosition, moveItem, moveRun, shownPosition, type GroupRun } from '../core/columnOrder.js'
 import type { AnyRow, ColumnSetting, CombGridColumn, CombGridTexts, ResolvedColumn } from '../core/types.js'
 import { icon } from '../icons.js'
 
@@ -16,7 +16,9 @@ export interface ChooserTarget<R = AnyRow> {
   closed?(): void
   /** 묶음 칸 옮기기 규칙 (기본 group) */
   groupMove?: 'group' | 'free'
-  /** 창 안 📌 고정: 지금 고정 칸 수와 앞에 붙은 선택 칸 수(창에는 안 보임) */
+  /** 다른 묶음으로 옮기는 체크를 보일지 */
+  regroup?: boolean
+  /** 창 안 고정: 지금 고정 칸 수와 앞에 붙은 선택 칸 수(창에는 안 보임) */
   freeze?: { count: number; offset: number; default?: number }
   /** 머리글 줄 수: 지금 값·최대 (칸에 묶음이 있을 때만 줌). 바깥 묶음 줄부터 숨김 */
   headerRows?: { value: number; max: number }
@@ -32,8 +34,9 @@ export interface ChooserTarget<R = AnyRow> {
 interface Item {
   key: string
   title: string
-  /** 묶음 (문자 하나 또는 바깥 → 안쪽 배열) */
-  group?: string | string[]
+  /** 지금 묶음 (바깥 → 안쪽)과 개발자가 정한 묶음 */
+  group: string[]
+  baseGroup: string[]
   visible: boolean
   locked: boolean
   /** 사용자가 정한 너비 (없으면 기본) */
@@ -66,11 +69,20 @@ function buildElement<K extends keyof HTMLElementTagNameMap>(tag: K, props: Prop
   return _node
 }
 
+/** 긴 글자가 들어갈 수 있는 컬럼인지: 줄 수는 이런 컬럼에서만 고른다 */
+const isTextColumn = <R>(column: CombGridColumn<R>): boolean =>
+  !column.noClip
+  && !['button', 'check', 'radio', 'image'].includes(column.type ?? '')
+  && (column.editor === undefined || column.editor === 'text')
+  && column.filter !== 'number' && column.filter !== 'date'
+  && column.align !== 'right'
+
 const toItems = <R>(list: ResolvedColumn<R>[]): Item[] =>
   list.map((resolved) => ({
     key: resolved.column.key,
     title: resolved.column.title,
-    group: resolved.column.group,
+    group: groupOf(resolved),
+    baseGroup: groupPath(resolved.column.group),
     visible: resolved.visible,
     locked: resolved.column.hideable === false,
     width: resolved.ownWidth,
@@ -78,12 +90,21 @@ const toItems = <R>(list: ResolvedColumn<R>[]): Item[] =>
     minWidth: resolved.column.minWidth ?? 40,
     resizable: resolved.column.resizable !== false,
     lines: resolved.lines,
-    hasLines: !resolved.column.noClip && resolved.column.type !== 'button' && resolved.column.editor !== 'checkbox',
+    // 이미 줄 수를 정한 컬럼은 되돌릴 수 있게 늘 보인다
+    hasLines: resolved.lines !== undefined || isTextColumn(resolved.column),
     isNew: resolved.isNew,
   }))
 
 /** 직접 넣을 수 있는 가장 넓은 너비 px */
 const WIDTH_LIMIT = 2000
+
+/** 묶음 칸 너비 px: 가장 긴 묶음 이름에 맞추되 이 사이에서. 더 길면 줄을 바꾼다 */
+const GROUP_WIDTH = { min: 96, max: 150 }
+
+const isShown = (item: Item) => item.visible || item.locked
+
+/** 묶음 경로를 비교·저장할 글자로 (이름에 어떤 글자가 있어도 섞이지 않게) */
+const pathKey = (path: string[]) => JSON.stringify(path)
 
 /** 칸 탭 내용: 설명 + 목록. 적용·기본으로는 창이 부른다 */
 export interface ColumnPanel {
@@ -98,12 +119,13 @@ export interface ColumnPanel {
 
 /**
  * 컬럼 고르기 목록 (③ 사용자 설정을 바꾸는 곳)
- * - 묶음(group)별로 나눠 보이고, 묶음 줄 체크로 묶음 전체 켜고 끄기(일부면 반 체크)·켜진 수·접기
- * - 줄을 끌어 순서(마우스는 줄 어디든, 손가락은 ⋮⋮ 손잡이). 묶음 칸은 묶음 안에서만, 묶음 줄을 끌면 묶음째
- * - 줄마다 너비 칸(비우면 기본)·[맞춤]·줄 수
- * - ▲▼는 마우스를 올리거나 포커스가 있을 때만 (휴대폰은 늘)
+ * - 보이는 컬럼은 번호 붙은 줄, 숨긴 컬럼은 아래 상자의 단추(누르면 자기 묶음 끝에 들어감)
+ * - 묶음은 표 머리글처럼 합친 칸(1단·2단·3단). 잡은 칸만큼 움직이고, 빼기도 칸마다 있다
+ * - 마우스는 줄·묶음 칸 어디든, 손가락은 번호나 묶음 이름을 잡고 끈다. 번호·이름에서 ↑↓ 키로도 옮긴다
+ * - 줄의 [설정]을 누르면 너비(비우면 기본)·[맞춤]·줄 수·▲▼가 그 아래에 펼쳐진다
+ * - "왼쪽 컬럼 고정"을 켜면 줄 사이에 고정선이 나오고, 끌어서 자리를 정한다. 컬럼이 선을 넘으면 고정 수도 바뀐다
+ * - "다른 분류로 이동"을 켜면 컬럼과 안쪽 묶음을 다른 묶음 영역에 떨궈 소속을 바꾼다. 빈 묶음과 묶음 밖 자리도 떨굴 수 있게 보인다
  * - 칸이 15개 넘으면 찾기 칸 (찾는 중에는 끌기 없음)
- * - 📌 여기까지 고정, 묶음 머리글 줄 보이기·숨기기
  * - 바꾸면 뒤의 표가 바로 따라 바뀌고(미리 보기), 취소하면 원래대로. "적용"을 눌러야 저장된다
  */
 export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPanel {
@@ -116,18 +138,56 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
   const _offset = target.freeze?.offset ?? 0
   let _headerRows = target.headerRows?.value
   let _query = ''
-  const _collapsed = new Set<string>()
-  const _hasGroups = _items.some((x) => groupPath(x.group).length > 0)
+  /** [설정]을 펼친 컬럼 */
+  let _openKey = ''
+  const _depth = Math.max(0, ..._items.map((x) => x.baseGroup.length))
+  /** 개발자가 정한 묶음 경로 모두 (바깥 묶음 자체도). 안의 것을 다 옮겨도 떨굴 자리로 남긴다 */
+  const _basePaths = [...new Map(_items.flatMap((x) => x.baseGroup.map((_, i) => x.baseGroup.slice(0, i + 1))).map((path) => [pathKey(path), path])).values()]
+  /** 다른 바깥 묶음에 넣을 수 있는 묶음인지: 안쪽 묶음, 또는 묶음 밖으로 꺼내 둔 안쪽 묶음 */
+  const _canJoin = (path: string[]) => path.length > 1 || (!_basePaths.some((p) => p.length === 1 && p[0] === path[0]) && _basePaths.some((p) => p[1] === path[0]))
+
+  const _shown = () => _items.filter(isShown)
+  /** 창에 보이는 컬럼 중 고정된 수 */
+  const _frozen = () => Math.min(_shown().length, Math.max(0, (_freeze ?? 0) - _offset))
+  /** 고정을 껐다 켤 때 돌아갈 자리 */
+  let _lastFrozen = _frozen() || 1
+  const _setFrozen = (count: number) => {
+    if (_freeze === undefined) return
+    _freeze = count > 0 ? _offset + count : 0
+    if (count > 0) _lastFrozen = count
+  }
 
   const _list = buildElement('ul', { className: 'cg-chooser-list' })
+  const _tray = buildElement('div', { className: 'cg-chooser-tray' })
+  const _scroll = buildElement('div', { className: 'cg-chooser-scroll' }, [
+    _list,
+    buildElement('p', { className: 'cg-chooser-hidden-title' }, [buildElement('b', { text: _texts.chooserHidden }), ' ', _texts.chooserHiddenHelp]),
+    _tray,
+  ])
   const _search = _items.length > 15 ? buildElement('input', { type: 'search', className: 'cg-chooser-search', placeholder: _texts.chooserSearch, 'aria-label': _texts.chooserSearch }) : null
   _search?.addEventListener('input', () => {
     _query = _search.value.trim().toLowerCase()
     _draw()
   })
   const _headerChoice = buildElement('div', { className: 'cg-chooser-options' })
+  const _pin = buildElement('input', { type: 'checkbox', 'data-key': 'freeze' })
+  _pin.addEventListener('change', () => {
+    _setFrozen(_pin.checked ? Math.min(_lastFrozen, _shown().length) : 0)
+    _changed()
+  })
 
-  const _settings = (): ColumnSetting[] | null => (_isDefault ? null : _items.map((it) => ({ key: it.key, visible: it.visible || it.locked, ...(it.width ? { width: it.width } : {}), ...(it.lines !== undefined ? { lines: it.lines } : {}) })))
+  /** 다른 묶음으로 옮기기: 잘못 옮기지 않게 창을 열 때마다 꺼져 있다 */
+  const _join = buildElement('input', { type: 'checkbox', 'data-key': 'regroup' })
+  const _help = buildElement('p', { className: 'cg-chooser-help', text: _texts.chooserHelp })
+  _join.addEventListener('change', () => {
+    _help.textContent = _join.checked ? _texts.chooserRegroupHelp : _texts.chooserHelp
+    _draw()
+  })
+
+  const _settings = (): ColumnSetting[] | null => (_isDefault ? null : _items.map((it) => ({
+    key: it.key, visible: isShown(it), ...(it.width ? { width: it.width } : {}), ...(it.lines !== undefined ? { lines: it.lines } : {}),
+    ...(pathKey(it.group) !== pathKey(it.baseGroup) ? { group: it.group } : {}),
+  })))
   const _extra = () => ({ ...(_freeze !== undefined ? { freeze: _freeze } : {}), ...(_headerRows !== undefined ? { headerRows: _headerRows } : {}) })
   /** 바꿀 때마다: 다시 그리고 뒤의 표에 미리 보기 */
   const _changed = (focusKey?: string) => {
@@ -140,6 +200,8 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     _isDefault = false
     _changed(focusKey)
   }
+  /** 보이는 컬럼의 새 순서 */
+  const _setOrder = (shown: Item[], focusKey?: string) => _setItems(arrangeShown(_items, shown), focusKey)
 
   /** 너비·줄 수만 바꿈: 목록을 다시 그리지 않는다 (Tab으로 다음 칸에 갈 때 갈 곳이 사라지지 않게) */
   const _patchItem = (key: string, patch: Partial<Item>) => {
@@ -149,8 +211,50 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     target.preview?.(_settings(), _extra())
   }
 
-  /** 너비 칸·[맞춤]·줄 수 */
-  const _sizeTools = (item: Item): HTMLElement[] => {
+  /** 컬럼 하나 또는 묶음째 빼기 (항상 보임 컬럼은 남는다) */
+  const _hide = (members: Item[]) => {
+    const _keys = new Set(members.filter((x) => !x.locked).map((x) => x.key))
+    _setFrozen(_frozen() - _shown().slice(0, _frozen()).filter((x) => _keys.has(x.key)).length)
+    _setItems(_items.map((x) => (_keys.has(x.key) ? { ...x, visible: false } : x)), `add:${[..._keys][0]}`)
+  }
+  /** 뺄 컬럼이 있고, 빼도 하나는 남는지 */
+  const _canHide = (members: Item[]) => {
+    const _count = members.filter((x) => !x.locked).length
+    return _count > 0 && _count < _shown().length
+  }
+  const _show = (item: Item) => {
+    const _next = _shown()
+    const _to = shownPosition(_next, item)
+    if (_to < _frozen()) _setFrozen(_frozen() + 1)
+    _next.splice(_to, 0, { ...item, visible: true })
+    // 이어서 누를 수 있게 다음 숨긴 컬럼으로, 없으면 넣은 줄로
+    const _hidden = _items.filter((x) => !isShown(x))
+    const _after = _hidden[_hidden.indexOf(item) + 1] ?? _hidden[_hidden.indexOf(item) - 1]
+    _setOrder(_next, _after ? `add:${_after.key}` : `num:${item.key}`)
+  }
+
+  const _drawOptions = () => {
+    const _max = target.headerRows?.max ?? 1
+    if (_headerRows === undefined || !_depth || _max < 2) {
+      _headerChoice.hidden = true
+      return
+    }
+    _headerChoice.hidden = false
+    // 줄 수 → 맨 위에 남는 줄 이름. 줄이면 바깥 묶음(대분류)부터 사라진다
+    const _nameOf = (count: number) => (count < 2 ? _texts.chooserHeaderColumn : count === _max ? _texts.chooserHeaderOuter : _texts.chooserHeaderInner)
+    _headerChoice.replaceChildren(
+      buildElement('span', { className: 'cg-set-label', text: _texts.chooserGroupHeader }),
+      buildElement('div', { className: 'cg-set-seg', role: 'group', 'aria-label': _texts.chooserGroupHeader },
+        Array.from({ length: _max }, (_, i) => _max - i).map((n) => buildElement('button', {
+          type: 'button', 'aria-pressed': String(_headerRows === n), 'data-key': `header-rows:${n}`, text: _nameOf(n),
+          onclick: () => { _headerRows = n; _drawOptions(); _changed(`header-rows:${n}`) },
+        })),
+      ),
+    )
+  }
+
+  /** [설정]을 누르면 줄 아래에 펼쳐지는 것: 너비·[맞춤]·줄 수·▲▼ */
+  const _setPanel = (item: Item): HTMLElement => {
     const _tools: HTMLElement[] = []
     if (target.fit && item.resizable) {
       const _base = item.baseWidth === undefined ? _texts.chooserWidthAuto : typeof item.baseWidth === 'number' ? String(item.baseWidth) : item.baseWidth
@@ -167,250 +271,387 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
         const _number = Math.round(Number(_input.value.replace(/px$/i, '').trim()))
         _setWidth(_number > 0 ? Math.min(WIDTH_LIMIT, Math.max(item.minWidth, _number)) : undefined)
       })
-      const _isShown = item.visible || item.locked
-      _tools.push(_input, buildElement('button', {
-        type: 'button', className: 'cg-chooser-fit', text: _texts.chooserFit, title: _texts.chooserFitHint, 'aria-label': `${item.title} ${_texts.chooserFitHint}`, 'data-key': `fit:${item.key}`, disabled: !_isShown,
-        onclick: () => {
-          const _width = target.fit!(item.key)
-          if (_width) _setWidth(_width)
-        },
-      }))
+      _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [
+        buildElement('span', { text: _texts.chooserWidth }), _input,
+        buildElement('button', {
+          type: 'button', className: 'cg-chooser-fit', text: _texts.chooserFit, title: _texts.chooserFitHint, 'aria-label': `${item.title} ${_texts.chooserFitHint}`, 'data-key': `fit:${item.key}`,
+          onclick: () => {
+            const _width = target.fit!(item.key)
+            if (_width) _setWidth(_width)
+          },
+        }),
+      ]))
     }
     if (item.hasLines) {
       const _isClip = target.clip?.() ?? false
       const _count = (n: number) => _texts.linesCount.replace('{n}', String(n))
-      const _select = buildElement('select', { className: 'cg-chooser-lines', 'aria-label': `${item.title} ${_texts.chooserLines}`, title: _texts.chooserLines, 'data-key': `lines:${item.key}` }, [
+      const _select = buildElement('select', { className: 'cg-chooser-lines', 'aria-label': `${item.title} ${_texts.chooserLines}`, 'data-key': `lines:${item.key}` }, [
         buildElement('option', { value: '', text: _texts.valueDefault.replace('{v}', _isClip ? _count(1) : _texts.linesAll) }),
         ...[1, 2, 3].map((n) => buildElement('option', { value: String(n), text: _count(n) })),
         buildElement('option', { value: '0', text: _texts.linesAll }),
       ])
       _select.value = item.lines === undefined ? '' : String(item.lines)
       _select.addEventListener('change', () => _patchItem(item.key, { lines: _select.value === '' ? undefined : Number(_select.value) }))
-      _tools.push(_select)
+      _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [buildElement('span', { text: _texts.chooserLines }), _select]))
     }
-    return _tools.length ? [buildElement('span', { className: 'cg-chooser-size' }, _tools)] : []
+    const _moveButton = (by: -1 | 1) => {
+      const _label = by < 0 ? _texts.chooserMoveUp : _texts.chooserMoveDown
+      const _key = `${by < 0 ? 'up' : 'down'}:${item.key}`
+      return buildElement('button', {
+        type: 'button', className: 'cg-chooser-move', text: by < 0 ? '▲' : '▼', title: _label, 'aria-label': `${item.title} ${_label}`, 'data-key': _key, disabled: !!_query,
+        onclick: (e: Event) => _step((e.currentTarget as HTMLElement).closest<HTMLElement>('.cg-chooser-item')!, by, _key),
+      })
+    }
+    _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [_moveButton(-1), _moveButton(1)]))
+    return buildElement('div', { className: 'cg-chooser-set-panel' }, _tools)
   }
 
-  /** 보이는 칸 중 몇 번째인지 (고정 계산용, 숨긴 칸은 -1) */
-  const _visibleIndex = (index: number) => (_items[index].visible || _items[index].locked ? _items.slice(0, index).filter((x) => x.visible || x.locked).length : -1)
-  const _frozenCount = () => Math.max(0, (_freeze ?? 0) - _offset)
+  const _removeButton = (name: string, members: Item[], key: string) => buildElement('button', {
+    type: 'button', className: 'cg-chooser-remove', title: _texts.chooserRemove, 'aria-label': `${name} ${_texts.chooserRemove}`, 'data-key': key, disabled: !_canHide(members),
+    onclick: () => _hide(members),
+  }, [icon('hide')])
 
-  const _drawOptions = () => {
-    const _max = target.headerRows?.max ?? 1
-    if (_headerRows === undefined || !_hasGroups || _max < 2) {
-      _headerChoice.hidden = true
-      return
-    }
-    _headerChoice.hidden = false
-    _headerChoice.replaceChildren(
-      buildElement('span', { className: 'cg-set-label', text: _texts.chooserGroupHeader }),
-      buildElement('div', { className: 'cg-set-seg', role: 'group', 'aria-label': _texts.chooserGroupHeader },
-        Array.from({ length: _max }, (_, i) => _max - i).map((n) => buildElement('button', {
-          type: 'button', 'aria-pressed': String(_headerRows === n), 'data-key': `header-rows:${n}`, text: _texts.chooserHeaderRows.replace('{n}', String(n)),
-          onclick: () => { _headerRows = n; _drawOptions(); _changed(`header-rows:${n}`) },
-        })),
-      ),
-    )
-  }
-
-  /** 칸 한 줄 */
-  const _itemRow = (item: Item, i: number, depth: number): HTMLElement => {
-    const _id = `cg-chooser-${item.key}`
-    const _check = buildElement('input', { type: 'checkbox', id: _id, checked: item.visible || item.locked, disabled: item.locked, 'data-key': `check:${item.key}` })
-    _check.addEventListener('change', () => _setItems(_items.map((x, j) => (j === i ? { ...x, visible: _check.checked } : x)), `check:${item.key}`))
-    const _shown = item.visible || item.locked
-    const _vi = _visibleIndex(i)
-    const _isFrozen = _freeze !== undefined && _vi >= 0 && _vi < _frozenCount()
-    const _isLastFrozen = _isFrozen && _vi === _frozenCount() - 1
-    // 위·아래 단추: 규칙에 맞게 실제로 움직일 수 있을 때만 켬
-    const _canMove = (delta: number) => {
-      if (_query) return false
-      const _next = moveItem(_items, i, i + delta, _free)
-      return _next.some((x, j) => x.key !== _items[j].key)
-    }
-    const _parts: HTMLElement[] = [
-      buildElement('span', { className: 'cg-chooser-grip', 'aria-hidden': 'true' }, [icon('grip')]),
-      buildElement('label', { for: _id }, [
-        _check, ' ', item.title,
-        ...(_query && item.group ? [buildElement('span', { className: 'cg-chooser-in', text: groupPath(item.group).join(' › ') })] : []),
-        ...(item.isNew ? [buildElement('span', { className: 'cg-chooser-new', text: _texts.chooserNew })] : []),
-        ...(item.locked ? [buildElement('span', { className: 'cg-chooser-lock', text: ` (${_texts.chooserLocked})` })] : []),
-      ]),
-    ]
-    _parts.push(..._sizeTools(item))
-    if (_freeze !== undefined && _shown) {
-      _parts.push(buildElement('button', {
-        type: 'button', className: 'cg-chooser-pin', 'aria-pressed': String(_isLastFrozen), 'data-key': `pin:${item.key}`,
-        title: _isLastFrozen ? _texts.chooserUnpin : _texts.chooserPin, 'aria-label': `${item.title} ${_isLastFrozen ? _texts.chooserUnpin : _texts.chooserPin}`,
-        onclick: () => {
-          _freeze = _isLastFrozen ? 0 : _offset + _vi + 1
-          _changed(`pin:${item.key}`)
-        },
-      }, [buildLineIcon('M6 2.5h4M7 2.5v4.2L4.8 9h6.4L9 6.7V2.5M8 9v4.5')]))
-    }
-    _parts.push(
-      buildElement('button', { type: 'button', className: 'cg-chooser-move', 'aria-label': `${item.title} ${_texts.chooserMoveUp}`, title: _texts.chooserMoveUp, disabled: !_canMove(-1), text: '▲', 'data-key': `up:${item.key}`, onclick: () => _setItems(moveItem(_items, i, i - 1, _free), `up:${item.key}`) }),
-      buildElement('button', { type: 'button', className: 'cg-chooser-move', 'aria-label': `${item.title} ${_texts.chooserMoveDown}`, title: _texts.chooserMoveDown, disabled: !_canMove(1), text: '▼', 'data-key': `down:${item.key}`, onclick: () => _setItems(moveItem(_items, i, i + 1, _free), `down:${item.key}`) }),
-    )
-    const _li = buildElement('li', { className: 'cg-chooser-item' + (_shown ? '' : ' cg-off') + (depth ? ' cg-in-group' : '') + (_isFrozen ? ' cg-frozen-item' : '') + (_isLastFrozen ? ' cg-frozen-last' : ''), 'data-index': String(i) }, _parts)
-    if (depth > 1) _li.style.paddingLeft = `${8 + depth * 18}px`
-    _li.addEventListener('pointerdown', (e) => _startDrag(e, _li, { kind: 'item', from: i }))
-    return _li
-  }
-
-  /** 묶음 줄 (level 단계) */
-  const _runKey = (run: GroupRun) => `${run.path.join('/')}:${run.start}`
-  const _groupRow = (run: GroupRun): HTMLElement => {
-    const _members = _items.slice(run.start, run.end + 1)
-    const _on = _members.filter((x) => x.visible || x.locked).length
-    const _key = _runKey(run)
-    const _id = `cg-chooser-group-${run.level}-${run.start}`
-    const _check = buildElement('input', { type: 'checkbox', id: _id, checked: _on === _members.length, 'data-key': `group-check:${_key}` })
-    _check.indeterminate = _on > 0 && _on < _members.length
-    _check.addEventListener('change', () => {
-      const _value = _check.checked
-      _setItems(_items.map((x, j) => (j >= run.start && j <= run.end && !x.locked ? { ...x, visible: _value } : x)), `group-check:${_key}`)
-    })
-    const _isCollapsed = _collapsed.has(_key)
-    const _li = buildElement('li', { className: 'cg-chooser-group' + (_on ? '' : ' cg-off'), 'data-run': String(run.start), 'data-level': String(run.level) }, [
-      buildElement('span', { className: 'cg-chooser-grip', 'aria-hidden': 'true' }, [icon('grip')]),
-      buildElement('button', {
-        type: 'button', className: 'cg-chooser-fold', 'aria-expanded': String(!_isCollapsed), 'aria-label': `${run.group} ${_texts.chooserGroupToggle}`, title: _texts.chooserGroupToggle, 'data-key': `fold:${_key}`, text: _isCollapsed ? '▸' : '▾',
-        onclick: () => {
-          if (_isCollapsed) _collapsed.delete(_key)
-          else _collapsed.add(_key)
-          _draw(`fold:${_key}`)
-        },
-      }),
-      buildElement('label', { for: _id }, [_check, ' ', run.group, buildElement('span', { className: 'cg-chooser-count', text: `${_on}/${_members.length}` })]),
+  /** 컬럼 한 줄. index = 보이는 컬럼 중 순서, level = 들어 있는 묶음 단계 */
+  const _itemRow = (item: Item, index: number, level: number): HTMLElement => {
+    const _isOpen = _openKey === item.key
+    const _name = buildElement('span', { className: 'cg-chooser-title-text' }, [
+      item.title,
+      ...(_query && item.group.length ? [buildElement('span', { className: 'cg-chooser-in', text: item.group.join(' › ') })] : []),
+      ...(item.isNew ? [buildElement('span', { className: 'cg-chooser-new', text: _texts.chooserNew })] : []),
+      ...(item.locked ? [buildElement('span', { className: 'cg-chooser-lock', text: ` (${_texts.chooserLocked})` })] : []),
     ])
-    if (run.level) _li.style.paddingLeft = `${8 + run.level * 18}px`
-    _li.addEventListener('pointerdown', (e) => _startDrag(e, _li, { kind: 'run', run }))
+    const _li = buildElement('li', { className: 'cg-chooser-item', 'data-index': String(index), 'data-item': item.key }, [
+      buildElement('div', { className: 'cg-chooser-cells' }, [
+        buildElement('button', { type: 'button', className: 'cg-chooser-num', text: String(index + 1), title: _texts.chooserMoveHint, 'aria-label': `${index + 1} ${item.title}`, 'data-key': `num:${item.key}` }),
+        _name,
+        buildElement('button', {
+          type: 'button', className: 'cg-chooser-set', text: _texts.chooserSet, 'aria-label': `${item.title} ${_texts.chooserSet}`, 'aria-expanded': String(_isOpen), 'data-key': `set:${item.key}`,
+          onclick: () => { _openKey = _isOpen ? '' : item.key; _draw(`set:${item.key}`) },
+        }),
+        ...(item.locked ? [] : [_removeButton(item.title, [item], `remove:${item.key}`)]),
+      ]),
+      ...(_isOpen ? [_setPanel(item)] : []),
+    ])
+    _li.style.setProperty('--cg-chooser-gap', String(_query ? 0 : _depth - level))
     return _li
   }
 
-  /** start..end 칸을 level 단계 묶음으로 나눠 줄로 (안쪽 묶음은 다시 나눔) */
-  const _drawRange = (start: number, end: number, level: number, rows: HTMLElement[]) => {
-    const _runs = groupRuns(_items, level).filter((r) => r.start >= start && r.end <= end)
+  /** 묶음: 이름 칸 + 안에 든 줄들 */
+  const _groupRow = (run: GroupRun, members: Item[], kids: HTMLElement[]): HTMLElement => {
+    const _key = run.path.join('/')
+    return buildElement('li', { className: 'cg-chooser-group', 'data-start': String(run.start), 'data-end': String(run.end), 'data-level': String(run.level), 'data-path': pathKey(run.path) }, [
+      buildElement('div', { className: 'cg-chooser-group-cell' }, [
+        buildElement('div', {}, [
+          buildElement('button', { type: 'button', className: 'cg-chooser-group-name', text: run.group, title: _texts.chooserMoveHint, 'data-key': `name:${_key}` }),
+          ...(members.some((x) => !x.locked) ? [_removeButton(run.group, members, `group-remove:${_key}`)] : []),
+        ]),
+      ]),
+      buildElement('ul', {}, kids),
+    ])
+  }
+
+  /** 보이는 컬럼이 없는 묶음: 떨굴 자리로만 쓴다 (끌 수 없음) */
+  const _emptyGroup = (path: string[]): HTMLElement => {
+    const _kids = _basePaths.filter((p) => p.length === path.length + 1 && pathKey(p.slice(0, -1)) === pathKey(path)).map(_emptyGroup)
+    return buildElement('li', { className: 'cg-chooser-group cg-chooser-vacant', 'data-path': pathKey(path) }, [
+      buildElement('div', { className: 'cg-chooser-group-cell' }, [buildElement('div', {}, [buildElement('span', { className: 'cg-chooser-vacant-name', text: path[path.length - 1] })])]),
+      buildElement('ul', {}, _kids.length ? _kids : [buildElement('li', { className: 'cg-chooser-vacant', text: _texts.chooserGroupEmpty })]),
+    ])
+  }
+  /** path 묶음 바로 아래의 떨굴 자리: 빈 묶음들, 맨 바깥이면 묶음 밖 자리도 */
+  const _vacantRows = (shown: Item[], path: string[]): HTMLElement[] => {
+    if (!_join.checked) return []
+    const _used = new Set(shown.flatMap((x) => x.group.map((_, i) => pathKey(x.group.slice(0, i + 1)))))
+    return [
+      ..._basePaths.filter((p) => p.length === path.length + 1 && pathKey(p.slice(0, -1)) === pathKey(path) && !_used.has(pathKey(p))).map(_emptyGroup),
+      ...(!path.length && shown.every((x) => x.group.length) ? [buildElement('li', { className: 'cg-chooser-vacant', text: _texts.chooserGroupNone })] : []),
+    ]
+  }
+
+  const _freezeLine = () => buildElement('li', { className: 'cg-chooser-line', role: 'separator', title: _texts.chooserMoveHint }, [buildElement('span', { text: `❄ ${_texts.chooserPin}` })])
+
+  /** 보이는 컬럼 start..end를 level 단계로 나눠 그린다. 고정선은 그 자리가 묶음 경계이면 바깥에, 묶음 가운데면 안쪽에 */
+  const _drawRange = (shown: Item[], start: number, end: number, path: string[] = []): HTMLElement[] => {
+    const level = path.length
+    const _runs = groupRuns(shown, level)
+    const _rows: HTMLElement[] = []
     for (let i = start; i <= end; i++) {
       const _run = _runs.find((r) => r.start === i)
       if (_run) {
-        rows.push(_groupRow(_run))
-        if (!_collapsed.has(_runKey(_run))) _drawRange(_run.start, _run.end, level + 1, rows)
+        _rows.push(_groupRow(_run, shown.slice(_run.start, _run.end + 1), _drawRange(shown, _run.start, _run.end, _run.path)))
         i = _run.end
       } else {
-        rows.push(_itemRow(_items[i], i, level))
+        _rows.push(_itemRow(shown[i], i, level))
       }
+      if (i + 1 === _frozen() && (i < end || level === 0)) _rows.push(_freezeLine())
     }
+    _rows.push(..._vacantRows(shown, path))
+    return _rows
   }
 
   const _draw = (focusKey?: string) => {
-    const _rows: HTMLElement[] = []
-    if (_query) {
-      _items.forEach((item, i) => {
-        if (item.title.toLowerCase().includes(_query) || groupPath(item.group).join(' ').toLowerCase().includes(_query)) _rows.push(_itemRow(item, i, 0))
-      })
-      if (!_rows.length) _rows.push(buildElement('li', { className: 'cg-chooser-none', text: _texts.chooserNoMatch }))
-    } else if (_items.length) {
-      _drawRange(0, _items.length - 1, 0, _rows)
-    }
+    const _all = _shown()
+    const _matches = (item: Item) => !_query || item.title.toLowerCase().includes(_query) || item.group.join(' ').toLowerCase().includes(_query)
+    const _rows = _query
+      ? _all.flatMap((item, i) => (_matches(item) ? [_itemRow(item, i, 0)] : []))
+      : _all.length ? _drawRange(_all, 0, _all.length - 1) : []
+    const _hidden = _items.filter((x) => !isShown(x) && _matches(x))
+    if (!_rows.length) _rows.push(buildElement('li', { className: 'cg-chooser-none', text: _texts.chooserNoMatch }))
     _list.replaceChildren(..._rows)
     _list.classList.toggle('cg-chooser-searching', !!_query)
+
+    const _longest = Math.max(0, ..._all.flatMap((x) => x.group).map((name) => [...name].reduce((sum, c) => sum + (c.charCodeAt(0) > 0x2e7f ? 14 : 8), 0)))
+    _scroll.style.setProperty('--cg-chooser-group', `${Math.min(GROUP_WIDTH.max, Math.max(GROUP_WIDTH.min, _longest + 54))}px`)
+
+    _tray.replaceChildren(...(_hidden.length ? _hidden.map((item) => buildElement('button', {
+      type: 'button', className: 'cg-chooser-add', 'aria-label': `${item.title} ${_texts.chooserAdd}`, 'data-key': `add:${item.key}`, onclick: () => _show(item),
+    }, [
+      '+ ',
+      ...(item.group.length ? [buildElement('small', { text: `${item.group.join(' › ')} › ` })] : []),
+      item.title,
+      ...(item.isNew ? [buildElement('span', { className: 'cg-chooser-new', text: _texts.chooserNew })] : []),
+    ])) : [buildElement('span', { text: _query ? _texts.chooserNoMatch : _texts.chooserHiddenNone })]))
+    _pin.checked = _frozen() > 0
+
     if (focusKey) {
-      // 다시 그린 뒤에도 같은 단추에 포커스 (키보드로 계속). 끝에 닿아 꺼졌으면 옆 단추로
-      let _el = _list.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`) ?? _headerChoice.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`)
-      if (_el instanceof HTMLButtonElement && _el.disabled) _el = _el.parentElement?.querySelector<HTMLButtonElement>('button.cg-chooser-move:not(:disabled)') ?? _el
-      _el?.focus()
+      // 다시 그린 뒤에도 같은 단추에 포커스 (키보드로 계속)
+      const _selector = `[data-key="${CSS.escape(focusKey)}"]`
+      ;(_scroll.querySelector<HTMLElement>(_selector) ?? _headerChoice.querySelector<HTMLElement>(_selector))?.focus()
+    }
+  }
+
+  /** 화면에 놓인 순서를 그대로 담는다. 고정 수 = 선 위의 컬럼 수 (선이 옮긴 묶음 안에 있으면 그대로) */
+  const _takeOrder = (moved: HTMLElement, focusKey?: string) => {
+    const _rows = [..._list.querySelectorAll<HTMLElement>('.cg-chooser-item, .cg-chooser-line')]
+    const _line = _rows.findIndex((x) => x.matches('.cg-chooser-line'))
+    if (_line >= 0 && !moved.querySelector('.cg-chooser-line')) _setFrozen(_line)
+    const _byKey = new Map(_items.map((x) => [x.key, x]))
+    _setOrder(_rows.flatMap((x) => _byKey.get(x.dataset.item ?? '') ?? []), focusKey)
+  }
+
+  /** 한 칸 옮기기 (▲▼, ↑↓ 키). 묶음 규칙이 없는 표(free)는 이웃 묶음 안으로도 들어간다 */
+  const _step = (el: HTMLElement, by: -1 | 1, focusKey: string) => {
+    if (_free) {
+      const _all = _shown()
+      const _next = el.dataset.index !== undefined
+        ? moveItem(_all, Number(el.dataset.index), Number(el.dataset.index) + by, true)
+        : moveRun(_all, Number(el.dataset.start), Number(el.dataset.end), Number(el.dataset.start) + by, true, Number(el.dataset.level))
+      _setOrder(_next, focusKey)
+      return
+    }
+    let _near = by < 0 ? el.previousElementSibling : el.nextElementSibling
+    while (_near?.matches('.cg-chooser-vacant')) _near = by < 0 ? _near.previousElementSibling : _near.nextElementSibling
+    if (!_near) return
+    if (by < 0) _near.before(el)
+    else _near.after(el)
+    _takeOrder(el, focusKey)
+  }
+
+  _list.addEventListener('keydown', (event) => {
+    const _handle = (event.target as HTMLElement).closest<HTMLElement>('.cg-chooser-num, .cg-chooser-group-name')
+    if (!_handle || _query || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    event.preventDefault()
+    _step(_handle.closest<HTMLElement>('.cg-chooser-item, .cg-chooser-group')!, event.key === 'ArrowUp' ? -1 : 1, _handle.dataset.key!)
+  })
+
+  /**
+   * 끌기: 마우스는 줄·묶음 칸 어디서든(단추 빼고, 5px 넘게 움직이면 시작), 손가락·펜은 번호·묶음 이름·고정선으로(목록 스크롤과 안 겹치게).
+   * 잡은 덩어리는 그대로 두고 같은 자리의 이웃을 반대편으로 옮긴다: 누른 요소를 문서에서 떼면 손가락 끌기가 끊긴다.
+   * 목록 위·아래 끝에 가까우면 스크롤된다
+   */
+  _list.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || _query) return
+    const _from = event.target as HTMLElement
+    const _isHandle = !!_from.closest('.cg-chooser-num, .cg-chooser-group-name, .cg-chooser-line')
+    if (!_isHandle && (event.pointerType !== 'mouse' || _from.closest('button, input, select, .cg-chooser-set-panel'))) return
+    const _el = _from.closest<HTMLElement>('.cg-chooser-line, .cg-chooser-item, .cg-chooser-group')
+    if (!_el || _from.closest('.cg-chooser-vacant')) return
+    if (_join.checked && !_el.matches('.cg-chooser-line') && (!_el.dataset.path || _canJoin(JSON.parse(_el.dataset.path)))) _startDrag(event, _el, _joinDrag(_el))
+    else if (_el.matches('.cg-chooser-line')) _startDrag(event, _el, _lineDrag(_el))
+    else _startDrag(event, _el, _free ? _freeDrag(_el) : _liveDrag(_el))
+  })
+
+  interface Drag {
+    /** 옮기는 중. want = 끌고 있는 요소가 있어야 할 위쪽 자리 */
+    move(event: PointerEvent, want: number): void
+    drop(): void
+    /** 놓았든 끊겼든 끝날 때 치울 것 */
+    end?(): void
+  }
+
+  /** 묶음 안에서 옮기기: 가는 쪽 가장자리가 이웃의 가운데를 넘으면 자리를 바꾼다 */
+  const _liveDrag = (el: HTMLElement): Drag => ({
+    move: (_event, want) => {
+      for (let p; (p = el.previousElementSibling as HTMLElement | null) && want < p.offsetTop + p.offsetHeight / 2;) el.after(p)
+      for (let n; (n = el.nextElementSibling as HTMLElement | null) && want + el.offsetHeight > n.offsetTop + n.offsetHeight / 2;) el.before(n)
+      _list.querySelectorAll('.cg-chooser-num').forEach((x, i) => { x.textContent = String(i + 1) })
+      el.style.transform = `translateY(${want - el.offsetTop}px)`
+    },
+    drop: () => _takeOrder(el),
+  })
+
+  /** 고정선: 포인터 위에 있는 줄 수만큼 고정 (끄는 것은 체크로) */
+  const _lineDrag = (el: HTMLElement): Drag => {
+    const _rows = [..._list.querySelectorAll<HTMLElement>('.cg-chooser-item')]
+    let _count = _frozen()
+    return {
+      move: (event, want) => {
+        _count = Math.max(1, _rows.filter((x) => { const r = x.getBoundingClientRect(); return event.clientY > r.top + r.height / 2 }).length)
+        _rows.forEach((x, i) => x.classList.toggle('cg-drop-after', i + 1 === _count && _count !== _frozen()))
+        el.style.transform = `translateY(${want - el.offsetTop}px)`
+      },
+      drop: () => { _setFrozen(_count); _isDefault = false; _changed() },
+    }
+  }
+
+  /** 묶음 규칙이 없는 표: 놓을 자리를 선으로 보이고, 놓을 때 옮긴다 */
+  const _freeDrag = (el: HTMLElement): Drag => {
+    const _rows = [..._list.querySelectorAll<HTMLElement>('.cg-chooser-item')]
+    let _insert = -1
+    return {
+      move: (event) => {
+        // 묶음 칸 위에 있어도 같은 높이의 줄로 본다
+        _insert = _rows.filter((x) => { const r = x.getBoundingClientRect(); return event.clientY > r.top + r.height / 2 }).length
+        _rows.forEach((x, i) => {
+          x.classList.toggle('cg-drop-before', i === _insert)
+          x.classList.toggle('cg-drop-after', i === _rows.length - 1 && _insert === _rows.length)
+        })
+      },
+      drop: () => {
+        const _all = _shown()
+        const _start = Number(el.dataset.index ?? el.dataset.start)
+        const _end = Number(el.dataset.index ?? el.dataset.end)
+        const _to = _insert > _end ? _insert - (_end - _start + 1) : Math.min(_insert, _start)
+        if (_insert < 0 || _to === _start) _draw()
+        else _setOrder(el.dataset.index !== undefined ? moveItem(_all, _start, _to, true) : moveRun(_all, _start, _end, _to, true, Number(el.dataset.level)))
+      },
     }
   }
 
   /**
-   * 줄 끌기: 마우스는 줄 어디서든(체크·단추 빼고, 5px 넘게 움직이면 시작), 손가락·펜은 ⋮⋮ 손잡이로(목록 스크롤과 안 겹치게).
-   * 놓을 자리는 포인터 밑 줄의 위쪽 반 = 그 앞, 아래쪽 반 = 그 뒤. 목록 위·아래 끝에 가까우면 목록이 스크롤된다
+   * 다른 묶음으로 옮기기: 포인터 밑의 묶음이 새 소속이 된다. 묶음 이름 칸이면 그 묶음 끝에, 줄 위면 그 줄 앞뒤에 들어간다.
+   * 끄는 것은 제자리에 두고, 이름표가 포인터를 따라다니며 어디로 가는지 보인다
    */
-  type Drag = { kind: 'item'; from: number } | { kind: 'run'; run: GroupRun }
-  const _startDrag = (event: PointerEvent, li: HTMLElement, drag: Drag) => {
-    if (event.button !== 0 || _query) return
-    const _onGrip = !!(event.target as HTMLElement).closest('.cg-chooser-grip')
-    if (event.pointerType !== 'mouse' && !_onGrip) return
-    if (!_onGrip && (event.target as HTMLElement).closest('input, button, select')) return
-    if (_onGrip) event.preventDefault()
-    const _startY = event.clientY
-    let _active = false
-    let _insert = -1
-    const _clearMarks = () => _list.querySelectorAll('.cg-drop-before, .cg-drop-after').forEach((x) => x.classList.remove('cg-drop-before', 'cg-drop-after'))
-    const _onMove = (moveEvent: PointerEvent) => {
-      if (!_active) {
-        if (Math.abs(moveEvent.clientY - _startY) < 5) return
-        _active = true
-        try {
-          li.setPointerCapture(moveEvent.pointerId)
-        } catch {
-          // 포인터를 못 잡아도 window에서 받으므로 계속
-        }
-        li.classList.add('cg-dragging')
-        document.getSelection()?.removeAllRanges()
-      }
-      moveEvent.preventDefault()
-      const _under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)?.closest<HTMLElement>('.cg-chooser-item, .cg-chooser-group')
-      _clearMarks()
-      if (_under && _list.contains(_under)) {
-        const _rect = _under.getBoundingClientRect()
-        const _after = moveEvent.clientY > _rect.top + _rect.height / 2
-        if (_under.dataset.run !== undefined) {
-          const _start = Number(_under.dataset.run)
-          const _run = groupRuns(_items, Number(_under.dataset.level ?? 0)).find((r) => r.start === _start)!
-          // 묶음 줄 아래쪽: 펼쳐 있으면 묶음 첫 칸 앞, 접혀 있으면 묶음 뒤
-          _insert = !_after ? _start : _collapsed.has(_runKey(_run)) ? _run.end + 1 : _start
-        } else {
-          const _index = Number(_under.dataset.index)
-          _insert = _after ? _index + 1 : _index
-        }
-        _under.classList.add(_after ? 'cg-drop-after' : 'cg-drop-before')
-      }
-      const _rect = _list.getBoundingClientRect()
-      if (moveEvent.clientY < _rect.top + 24) _list.scrollTop -= 8
-      else if (moveEvent.clientY > _rect.bottom - 24) _list.scrollTop += 8
+  const _joinDrag = (el: HTMLElement): Drag => {
+    const _all = _shown()
+    const _start = Number(el.dataset.index ?? el.dataset.start)
+    const _end = Number(el.dataset.index ?? el.dataset.end)
+    const _from: string[] = el.dataset.path ? JSON.parse(el.dataset.path) : _all[_start].group
+    /** 묶음째 옮기는 중이면 그 이름 */
+    const _name = el.dataset.path ? _from[_from.length - 1] : undefined
+    const _label = _name ?? _all[_start].title
+    const _tag = buildElement('div', { className: 'cg-chooser-tag' })
+    let _target: { path: string[]; to: number } | null = null
+    const _clear = () => _list.querySelectorAll('.cg-drop-into, .cg-drop-before, .cg-drop-after').forEach((x) => x.classList.remove('cg-drop-into', 'cg-drop-before', 'cg-drop-after'))
+
+    const _find = (event: PointerEvent): typeof _target => {
+      const _under = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.cg-chooser-group-cell, .cg-chooser-item, .cg-chooser-vacant')
+      if (!_under || !_list.contains(_under) || el.contains(_under)) return null
+      const _inner = _under.closest<HTMLElement>('.cg-chooser-group')
+      // 묶음째 옮길 때는 바깥 묶음이 받는다
+      const _box = _name === undefined ? _inner : _inner?.parentElement!.closest<HTMLElement>('.cg-chooser-group') ?? _inner
+      const _path: string[] = _box ? JSON.parse(_box.dataset.path!) : []
+      _box?.classList.add('cg-drop-into')
+      // 줄이나 안쪽 묶음 위면 그 앞뒤, 이름 칸·빈 자리면 끝
+      const _block = _under.matches('.cg-chooser-item') && (_name === undefined || !_inner || _inner === _box) ? _under : _inner !== _box ? _inner! : null
+      const _first = _block?.dataset.index ?? _block?.dataset.start
+      if (!_block || _first === undefined) return { path: _path, to: _box?.dataset.end !== undefined ? Number(_box.dataset.end) + 1 : _all.length }
+      const _rect = _block.getBoundingClientRect()
+      const _isAfter = event.clientY > _rect.top + _rect.height / 2
+      _block.classList.add(_isAfter ? 'cg-drop-after' : 'cg-drop-before')
+      return { path: _path, to: _isAfter ? Number(_block.dataset.index ?? _block.dataset.end) + 1 : Number(_first) }
     }
-    const _onUp = (upEvent: PointerEvent) => {
+
+    return {
+      move: (event) => {
+        if (!_tag.isConnected) _scroll.parentElement!.append(_tag)
+        _clear()
+        _target = _find(event)
+        _tag.textContent = _target ? `${_label} → ${_target.path.join(' › ') || _texts.chooserGroupNone}` : _label
+        _tag.style.transform = `translate(${event.clientX + 12}px, ${event.clientY - 40}px)`
+      },
+      drop: () => {
+        if (!_target) return _draw()
+        const _path = _name === undefined ? _target.path : [..._target.path, _name]
+        const _block = new Set(_all.slice(_start, _end + 1).map((x) => x.key))
+        // 묶음째면 그 묶음의 숨긴 컬럼도 같이 넘어간다
+        const _isMoved = (x: Item) => _block.has(x.key) || (_name !== undefined && !isShown(x) && pathKey(x.group) === pathKey(_from))
+        const _next = _items.map((x) => (_isMoved(x) ? { ...x, group: _path } : x))
+        const _nextShown = _next.filter(isShown)
+        const _rest = _nextShown.filter((x) => !_block.has(x.key))
+        const _size = _block.size
+        const _to = joinPosition(_rest, _path, _target.to > _end ? _target.to - _size : Math.min(_target.to, _start))
+        if (_to === _start && pathKey(_path) === pathKey(_from)) return _draw()
+        // 고정선: 선 앞에 놓으면 고정, 뒤면 풀림, 바로 그 자리면 옮기기 전 그대로
+        if (_frozen()) {
+          const _inside = Math.max(0, Math.min(_size, _frozen() - _start))
+          const _line = _frozen() - _inside
+          _setFrozen(_line + (_to < _line ? _size : _to > _line ? 0 : _inside))
+        }
+        _rest.splice(_to, 0, ..._nextShown.filter((x) => _block.has(x.key)))
+        _setItems(arrangeShown(_next, _rest), _name === undefined ? `num:${el.dataset.item}` : `name:${_path.join('/')}`)
+      },
+      end: () => { _clear(); _tag.remove() },
+    }
+  }
+
+  const _startDrag = (event: PointerEvent, el: HTMLElement, drag: Drag) => {
+    const _at = (e: PointerEvent) => e.clientY + _scroll.scrollTop
+    const _from = _at(event)
+    const _base = el.offsetTop
+    let _last = event
+    let _timer: ReturnType<typeof setInterval> | undefined
+    const _move = () => drag.move(_last, _base + _at(_last) - _from)
+    const _scrollEdge = () => {
+      const _rect = _scroll.getBoundingClientRect()
+      // 잡은 자리가 이미 끝에 가까워도, 그쪽으로 끌 때만 스크롤한다
+      const _way = _last.clientY - event.clientY
+      const _by = _way < 0 && _last.clientY < _rect.top + 40 ? -8 : _way > 0 && _last.clientY > _rect.bottom - 40 ? 8 : 0
+      if (!_by) return
+      _scroll.scrollTop += _by
+      _move()
+    }
+    const _onMove = (e: PointerEvent) => {
+      if (!_timer) {
+        if (Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < 5) return
+        el.classList.add('cg-dragging')
+        document.getSelection()?.removeAllRanges()
+        _timer = setInterval(_scrollEdge, 16)
+      }
+      e.preventDefault()
+      _last = e
+      _move()
+    }
+    const _onUp = (e: PointerEvent) => {
       window.removeEventListener('pointermove', _onMove, true)
       window.removeEventListener('pointerup', _onUp, true)
       window.removeEventListener('pointercancel', _onUp, true)
-      li.classList.remove('cg-dragging')
-      _clearMarks()
-      if (!_active || upEvent.type !== 'pointerup' || _insert < 0) return
-      // 끌기 뒤 따라오는 click(체크 바뀜)을 한 번 막음
-      const _block = (e: Event) => { e.stopPropagation(); e.preventDefault() }
-      window.addEventListener('click', _block, true)
-      setTimeout(() => window.removeEventListener('click', _block, true), 0)
-      if (drag.kind === 'item') {
-        const _to = _insert > drag.from ? _insert - 1 : _insert
-        const _next = moveItem(_items, drag.from, _to, _free)
-        if (_next.some((x, j) => x.key !== _items[j].key)) _setItems(_next)
-      } else {
-        const { start, end } = drag.run
-        const _size = end - start + 1
-        const _to = _insert > end ? _insert - _size : _insert > start ? start : _insert
-        const _next = moveRun(_items, start, end, _to, _free, drag.run.level)
-        if (_next.some((x, j) => x.key !== _items[j].key)) _setItems(_next)
-      }
+      if (!_timer) return
+      clearInterval(_timer)
+      drag.end?.()
+      // 창이 닫혔거나 끌기가 끊겼으면 바꾸지 않는다
+      if (e.type === 'pointerup' && _list.isConnected) drag.drop()
+      else _draw()
     }
     window.addEventListener('pointermove', _onMove, true)
     window.addEventListener('pointerup', _onUp, true)
     window.addEventListener('pointercancel', _onUp, true)
   }
 
+  const _tools = [
+    _headerChoice,
+    ...(_freeze !== undefined ? [buildElement('label', { className: 'cg-set-check' }, [_pin, ' ', _texts.chooserFreeze])] : []),
+    ...(target.regroup && _depth ? [buildElement('label', { className: 'cg-set-check' }, [_join, ' ', _texts.chooserRegroup])] : []),
+    ...(target.fit ? [buildElement('button', { type: 'button', className: 'cg-chooser-width-reset', 'data-key': 'width-reset-all', text: _texts.chooserWidthResetAll, onclick: () => _setItems(_items.map((x) => ({ ...x, width: undefined }))) })] : []),
+  ]
   _drawOptions()
   _draw()
   return {
     element: buildElement('div', { className: 'cg-chooser-panel' }, [
-      buildElement('p', { className: 'cg-chooser-help', text: _texts.chooserHelp }),
-      _headerChoice,
-      ...(target.fit ? [buildElement('div', { className: 'cg-chooser-options' }, [
-        buildElement('button', { type: 'button', className: 'cg-chooser-width-reset', 'data-key': 'width-reset-all', text: _texts.chooserWidthResetAll, onclick: () => _setItems(_items.map((x) => ({ ...x, width: undefined }))) }),
-      ])] : []),
+      _help,
+      buildElement('div', { className: 'cg-chooser-tools' }, _tools),
       ...(_search ? [_search] : []),
-      _list,
+      _scroll,
     ]),
     isDirty: () => _isDirty,
     apply: () => {
@@ -421,6 +662,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       _items = toItems(resolveColumns(target.definitions, null))
       _isDefault = true
       if (_freeze !== undefined) _freeze = target.freeze?.default ?? 0
+      _lastFrozen = _frozen() || 1
       if (_headerRows !== undefined) _headerRows = target.headerRows!.max
       _drawOptions()
       _changed()
@@ -430,24 +672,6 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       _isDirty = false
     },
   }
-}
-
-/** 선 아이콘 (16칸 그림) */
-function buildLineIcon(path: string): SVGSVGElement {
-  const _svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  _svg.setAttribute('viewBox', '0 0 16 16')
-  _svg.setAttribute('width', '14')
-  _svg.setAttribute('height', '14')
-  _svg.setAttribute('aria-hidden', 'true')
-  const _path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  _path.setAttribute('d', path)
-  _path.setAttribute('fill', 'none')
-  _path.setAttribute('stroke', 'currentColor')
-  _path.setAttribute('stroke-width', '1.4')
-  _path.setAttribute('stroke-linecap', 'round')
-  _path.setAttribute('stroke-linejoin', 'round')
-  _svg.appendChild(_path)
-  return _svg
 }
 
 export { buildElement }

@@ -161,6 +161,8 @@ export function buildExportTable<R>(input: {
   summaryRows?: { label: string; values: Record<string, unknown>; texts: Record<string, string> }[]
   /** 보일 묶음 단계 수 (화면 머리글 줄 수 - 1, 바깥부터 숨김). 없으면 모두 */
   groupLevels?: number
+  /** 사용자가 옮긴 묶음 (컬럼 키 → 바깥·안쪽 이름). 없는 컬럼은 정의대로 */
+  groups?: Record<string, string[]>
   /** 트리: rows와 같은 순서의 깊이 + 들여 쓸 칸 키 */
   rowLevels?: number[]
   treeColumnKey?: string
@@ -172,7 +174,7 @@ export function buildExportTable<R>(input: {
     const _kind = exportKindOf(c as CombGridColumn<AnyRow>)
     const _width = input.widths[c.key] || (typeof c.width === 'number' ? c.width : 0) || 100
     const _column: ExportColumn = { key: c.key, title: c.title, width: Math.round(_width), kind: _kind }
-    const _fullPath = groupPath(c.group)
+    const _fullPath = input.groups?.[c.key] ?? groupPath(c.group)
     const _path = input.groupLevels === undefined ? _fullPath : input.groupLevels <= 0 ? [] : _fullPath.slice(-input.groupLevels)
     if (_path.length) _column.group = _path[_path.length - 1]
     if (_path.length > 1) _column.groups = _path

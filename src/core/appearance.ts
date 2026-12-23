@@ -6,12 +6,17 @@ import { isKnownFont } from '../i18n/index.js'
  * 기본 저장소는 localStorage, 개발자가 서버 저장소를 주면 서버가 원본 + localStorage는 빠른 사본(열 때 깜빡임 없게).
  * DOM 없음(localStorage만 있으면 씀).
  */
-import type { PagingStyle, SettingsStore } from './types.js'
+import type { PagingStyle, SettingsStore, ToolbarItem } from './types.js'
 
 /** site = 표를 넣은 자리의 글자 크기 그대로 (아무것도 안 골랐을 때와 같음) */
 export type FontSize = 'site' | 'small' | 'normal' | 'large' | 'xlarge' | 'xxlarge' | 'huge'
 /** 고정 손잡이(❄) 크기 */
 export type HandleSize = 'small' | 'normal' | 'large'
+/** 툴바 모양: bar = 표와 한 상자, icons = 표 위 작은 아이콘, buttons = 표 밖 글자 단추 */
+export type ToolbarStyle = 'bar' | 'icons' | 'buttons'
+/** 사용자가 보이고 숨길 수 있는 단추 (보기 설정 단추는 숨기면 되돌릴 길이 없어 뺌) */
+export type PickableTool = Exclude<ToolbarItem, 'settings'>
+export const PICKABLE_TOOLS: PickableTool[] = ['filter', 'oneLine', 'columns', 'excel', 'csv']
 export type Density = 'compact' | 'normal' | 'comfortable'
 /** 색 항목: 머리글·두 번째 줄(줄무늬)·마우스 올림·지금 행·선택 행 */
 export type ColorItem = 'head' | 'even' | 'hover' | 'current' | 'selected'
@@ -38,6 +43,10 @@ export interface Appearance {
   rowFreeze?: boolean
   /** 고정 손잡이 크기 (없으면 보통). 손가락 화면에서는 작게를 골라도 누를 수 있는 크기까지만 작아진다 */
   handleSize?: HandleSize
+  /** 툴바 모양 (없으면 bar). 좁은 화면·손가락 화면·카드 보기는 늘 글자 단추 */
+  toolbarStyle?: ToolbarStyle
+  /** 툴바에 보일 단추: 사용자가 바꾼 것만 (없는 단추 = 개발자가 toolbar에 적은 대로) */
+  tools?: Partial<Record<PickableTool, boolean>>
   /** 스크롤: page = 페이지 전체, inner = 표 안(화면 높이에 맞춤). 없으면 개발자가 정한 대로 (height·maxHeight가 있으면 표 안) */
   scrollMode?: 'page' | 'inner'
   /** 합계 줄 자리: end = 표 맨 끝(같이 스크롤). 없으면 아래에 고정(표 안 스크롤은 표 아래, 페이지 스크롤은 화면 아래에 떠 있음) */
@@ -366,6 +375,12 @@ export function normalizeAppearance(raw: unknown): Appearance {
   _pick('pagerPosition', ['bottom', 'top'])
   _pick('pagingStyle', ['block', 'slide', 'ellipsis'])
   _pick('handleSize', ['small', 'normal', 'large'])
+  _pick('toolbarStyle', ['bar', 'icons', 'buttons'])
+  if (_object.tools && typeof _object.tools === 'object') {
+    const _tools = _object.tools as Record<string, unknown>
+    const _known = PICKABLE_TOOLS.filter((item) => typeof _tools[item] === 'boolean')
+    if (_known.length) _result.tools = Object.fromEntries(_known.map((item) => [item, _tools[item]])) as Appearance['tools']
+  }
   _pick('cardSize', ['narrow', 'normal', 'wide'])
   _pick('scrollMode', ['page', 'inner'])
   _pick('summaryPosition', ['stick', 'end'])

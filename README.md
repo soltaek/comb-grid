@@ -258,7 +258,7 @@ new CombGrid(el, {
 ```
 
 - `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. Order: column → grid → type default (numbers and money right). A header follows its cell alignment unless `headerAlign` is given.
-- `group`: header groups, one level. Ungrouped headers span both header rows. Groups follow the current column order (moving a column out splits the group).
+- `group`: header groups, one level (`'A'`) or two (`['A', 'B']`, outer first). Ungrouped headers span all header rows. Columns move only inside their own group unless `groupMove: 'free'`.
 - `mergeSame`: display only — editable columns are not merged; empty values are not merged; merges are recomputed after sorting. Keyboard ↑↓ treats a merged cell as one cell.
 - Free cell merging (colspan/rowspan from a function) is left for the spreadsheet add-on.
 - Drag a header to move the column (`columnMove`, default on; off with `saveColumns: 'width'`; `movable: false` per column). Dropping it left of the freeze line freezes it too, dragging a frozen column out unfreezes it (the freeze count goes up or down by one). Esc cancels. The order is saved in the user settings; `columnMove` / `onColumnMove` report it.
@@ -269,6 +269,11 @@ See `examples/layout.html`.
 ## Personal settings (the settings window)
 
 CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'settings', 'excel', 'csv', 'columns']`).
+
+**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, and choose which buttons show (*Look* → *Toolbar buttons*). They can always add the filter, one-line and columns buttons. Excel and CSV are offered only if you list them, and **View settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
+
+- `defaultAppearance: { toolbarStyle: 'bar' | 'icons' | 'buttons' }` sets the starting look (`'bar'` by default). Users can pick `'buttons'` only where you set it.
+- `toolbarStart` fills the left side: a title (string) or your own element with buttons. React takes JSX, Vue the `#toolbar-start` slot.
 
 **Every table keeps its own settings.** For each item the grid uses the first value it finds:
 
@@ -287,7 +292,9 @@ The window works like a phone's settings app: a list of sections on the left, th
 
 Every change previews on the grid right away. **Save** and **Cancel** sit in a footer that never scrolls away: Save keeps everything, Cancel (or Esc, or a click outside) puts everything back as it was when the window opened. *Reset this section* resets only the open section. Sections that differ from the defaults get a dot in the list, and *Find a setting* searches every section. `openSettings('look')` opens a given section (`'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'`; the older `'view'`, `'paging'`, `'table'` and `'card'` still work).
 
-- **Columns**: show/hide, order, width and line count. Each column has a width box (empty = the developer's width, shown as `Default 120`), a *Fit* button and how many lines to show; *All default widths* clears them all. Widths are per user and per table. A column with `resizable: false` keeps its width. Columns are listed by header group (a group checkbox toggles the whole group, half-checked when mixed, with a 4/5 count and a fold arrow). Drag a row to reorder (mouse: anywhere on the row; touch: the ⋮⋮ grip); drag a group row to move the whole group. A search box appears above 15 columns. 📌 freezes up to that column. "Group header row: show / hide" lets users drop the group row. The table behind the window previews every change; **Cancel** (or Esc) restores it and **Save** keeps it.
+- **Columns**: order, show/hide, width, line count and freezing. The visible columns are a numbered list, with header groups drawn as merged cells just like the table header. Drag a column, or a group name to move the whole group (mouse: anywhere on the row; touch: the number or the group name; keyboard: ↑ ↓ on either). The − button hides a column or a whole group; hidden columns wait in a box below, and clicking one puts it back at the end of its group. *Options* opens the width box (empty = the developer's width, shown as `Default 120`), a *Fit* button, the line count (text columns only) and ▲ ▼ buttons; *All default widths* clears every width. Widths are per user and per table. A column with `resizable: false` keeps its width. Tick *Freeze left columns* to get a line that can be dragged to where the frozen part ends. A search box appears above 15 columns. *Header* picks the topmost header row to show: *Groups* (all rows), *Subgroups* (with two levels) or *Columns* (column names only). The table behind the window previews every change; **Cancel** (or Esc) restores it and **Save** keeps it.
+  By default a column moves only inside its own header group, both here and in the table header. `groupMove: 'free'` lets it go anywhere; it still belongs to its group, so the group name shows again above it in the new place.
+  *Move to other groups* (off each time the window opens) lets the user drop a column, or a whole inner group, onto another group. The new group is saved per user (`ColumnSetting.group`), used by the table header and Excel, and undone by *Reset*. Groups are matched by name: if a saved name is no longer in `columns` (renamed, or shown in another language), the column goes back to its own group. `columnRegroup: false` turns this off.
 - **Look**: theme, per-item colors (header, second row, hover, current row, selected row — only colors that suit the theme are offered), stripes, "always show ▲▼", "shade the current row", **merge same values** (cells merged with `mergeSame` show one value per row, on screen and in Excel; `setMerge()`) and tree or flat.
 - **Text & values**: font size (the site's size, or 12 · 13 · 14 · 16 · 18 · 20 px), font (only fonts installed on this PC), row height (3 steps), minimum row height in px (`defaultAppearance: { rowHeight: 40 }`, 20–200; rows still grow with wrapped text), one-line view and long text (next paragraph).
 
@@ -382,7 +389,7 @@ Built-in icons (toolbar, tree arrow, pager, freeze handle, column grip, view swi
 CombGrid.setIcons({ filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>', close: '<svg viewBox="0 0 16 16">…</svg>' })
 ```
 
-Names: `columns`, `settings`, `filter`, `download`, `chevronRight`, `chevronLeft`, `chevronsLeft`, `chevronsRight`, `close`, `grip`, `moreVertical`, `snowflake`, `cards`, `table`. Buttons keep their text or accessible names; icons are `aria-hidden`.
+Names: `columns`, `settings`, `filter`, `download`, `chevronRight`, `chevronLeft`, `chevronsLeft`, `chevronsRight`, `close`, `grip`, `moreVertical`, `snowflake`, `cards`, `table`, `hide`. Buttons keep their text or accessible names; icons are `aria-hidden`.
 
 ## Plugins
 

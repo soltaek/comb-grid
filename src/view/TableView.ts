@@ -1,7 +1,6 @@
-import { cellValue } from '../core/columns.js'
+import { cellValue, groupOf } from '../core/columns.js'
 import { alignOf, formatValue, optionLabel, displayText, isBlank, isNumeric } from '../core/edit.js'
 import { sortKeyOf } from '../core/sort.js'
-import { groupPath } from '../core/columnOrder.js'
 import { writeClipboard } from './clipboard.js'
 import { openHeaderMenu } from './HeaderMenu.js'
 import { renderPager, type PagerModel } from './Pager.js'
@@ -10,6 +9,7 @@ import { isFilterTextValid, type ColumnFilter, type FilterKind, type GridFilters
 import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, setupInput } from './CardView.js'
 import { fillImages, type ImageUploadView } from './images.js'
 import { isImageColumn } from '../core/images.js'
+import type { ToolbarStyle } from '../core/appearance.js'
 import type { ActivateEvent, Align, AnyRow, CellAddress, CombGridColumn, CombGridColors, GridView, ResolvedColumn, SelectionMode, SortItem, SortMode, ToolbarItem, VerticalAlign } from '../core/types.js'
 import { formatNumber } from '../i18n/index.js'
 import { icon, type IconName } from '../icons.js'
@@ -166,6 +166,10 @@ export interface ViewState<R = AnyRow> {
   wideView: GridView
   /** 넓은 화면에도 [카드로 보기] 단추 (보기 설정 viewSwitch, cardView를 켠 표만) */
   wideSwitch: boolean
+  /** 툴바 모양 (좁은 화면·손가락 화면·카드 보기는 늘 buttons로 그림) */
+  toolbarStyle: ToolbarStyle
+  /** 툴바 왼쪽 개발자 자리 */
+  toolbarStart?: string | HTMLElement
   /** 카드에 놓을 컬럼 (정의 순서, 선택 컬럼 제외) */
   cardColumns: CombGridColumn<R>[]
   /** 행 이름 (화면 읽기용 단추 이름 등) */
@@ -404,6 +408,8 @@ export class TableView<R = AnyRow> implements View<R> {
   private side!: HTMLElement
   private sideKey: string | null = null
   private toolbarBox: HTMLDivElement
+  /** 툴바 왼쪽 개발자 자리 (제목·업무 단추) */
+  private toolbarStart: HTMLDivElement
   /** 지금 그린 도구 줄 (같으면 다시 안 그림) */
   private toolbarDrawn = ''
   private sheet: HTMLDialogElement | null = null
@@ -561,7 +567,10 @@ export class TableView<R = AnyRow> implements View<R> {
     this.viewSwitch.addEventListener('click', () => this.handlers.viewChange(this.isCardMode ? 'table' : 'card', !this.isNarrow))
     this.toolbarBox = document.createElement('div')
     this.toolbarBox.className = 'cg-toolbar'
-    this.viewBar.append(this.toolbarBox, this.viewSwitch)
+    this.toolbarStart = document.createElement('div')
+    this.toolbarStart.className = 'cg-toolbar-start'
+    this.toolbarStart.hidden = true
+    this.viewBar.append(this.toolbarStart, this.toolbarBox, this.viewSwitch)
     this.toast = document.createElement('div')
     this.toast.className = 'cg-toast'
     this.toast.setAttribute('aria-hidden', 'true') // 화면 읽기는 live로 알린다
@@ -713,19 +722,21 @@ export class TableView<R = AnyRow> implements View<R> {
     const _state = this.lastRender?.state
     const _head = this.table.tHead
     const _pageMode = !!_state && !this.isCardMode && !this.scroll.classList.contains('cg-scroll-y') && !this.wrap.classList.contains('cg-table-hidden') && this.scroll.isConnected
+    // 머리글이 멈출 자리: 고정 손잡이 띠가 머리글 위에 있으므로 띠 높이만큼 아래. 띠까지 화면에 남아야 내린 채로도 고정할 수 있다
+    const _top = typeof _state?.floating.top === 'function' ? _state.floating.top() : _state?.floating.top ?? 0
+    const _line = _top + (_state?.floating.header ? this.freezeBar.offsetHeight : 0)
     // 머리글
     let _shift = 0
     if (_pageMode && _state!.floating.header && _head) {
       const _tableRect = this.table.getBoundingClientRect()
       const _headHeight = _head.offsetHeight
       const _footHeight = this.table.tFoot?.offsetHeight ?? 0
-      const _top = typeof _state!.floating.top === 'function' ? _state!.floating.top() : _state!.floating.top
-      _shift = Math.max(0, Math.min(_top - _tableRect.top, _tableRect.height - _headHeight - _footHeight - 1))
+      _shift = Math.max(0, Math.min(_line - _tableRect.top, _tableRect.height - _headHeight - _footHeight - 1))
       _shift = Math.round(_shift)
     }
     // 합친 칸 글자 따라오기 (페이지 스크롤 표): 안쪽 스크롤 표는 CSS sticky로 되지만, 페이지가 스크롤되는 표는
     // 가로 스크롤 상자(.cg-scroll) 때문에 sticky가 듣지 않는다 → 글자를 머리글 바로 아래로 옮겨 준다
-    this.followMergedText(_pageMode, _state && _head ? (typeof _state.floating.top === 'function' ? _state.floating.top() : _state.floating.top) + (_state.floating.header ? _head.offsetHeight : 0) : 0)
+    this.followMergedText(_pageMode, _state && _head ? _line + (_state.floating.header ? _head.offsetHeight : 0) : 0)
     if (_shift !== this.headShift) {
       this.headShift = _shift
       const _transform = _shift ? `translateY(${_shift}px)` : ''
@@ -733,6 +744,7 @@ export class TableView<R = AnyRow> implements View<R> {
       this.table.classList.toggle('cg-head-floating', _shift > 0)
       // 칸 고정 손잡이·파란 줄도 머리글과 같이
       this.freezeBar.style.transform = _transform
+      this.freezeBar.classList.toggle('cg-floating', _shift > 0)
     }
     // 가로 스크롤바
     let _showBar = false
@@ -830,6 +842,7 @@ export class TableView<R = AnyRow> implements View<R> {
         _button.className = `cg-tool cg-tool-${item}`
         _button.dataset.tool = item
         const _label = document.createElement('span')
+        _label.className = 'cg-tool-label'
         _label.textContent = _labels[index]
         _button.append(icon(TOOLBAR_ICONS[item] ?? 'columns'), _label)
         if ((item === 'columns' || (item === 'settings' && !state.toolbar.includes('columns'))) && state.hasNewColumns) {
@@ -903,8 +916,10 @@ export class TableView<R = AnyRow> implements View<R> {
     this.hideTip()
     this.drawPager(state)
     this.viewSwitch.hidden = !_narrow && !state.wideSwitch
-    this.viewBar.hidden = this.viewSwitch.hidden && !state.toolbar.length
-    this.viewSwitch.replaceChildren(icon(_cardMode ? 'table' : 'cards'), _cardMode ? state.texts.viewTable : state.texts.viewCard)
+    this.drawToolbarStart(state.toolbarStart)
+    this.viewBar.hidden = this.viewSwitch.hidden && !state.toolbar.length && this.toolbarStart.hidden
+    this.viewSwitch.replaceChildren(icon(_cardMode ? 'table' : 'cards'), Object.assign(document.createElement('span'), { className: 'cg-tool-label', textContent: _cardMode ? state.texts.viewTable : state.texts.viewCard }))
+    this.syncToolbarStyle(state)
     const _keep = this.editing && !this.editing.done && !_cardMode ? this.editing : null
     const _caret = _keep?.el instanceof HTMLInputElement ? [_keep.el.selectionStart, _keep.el.selectionEnd] : null
     this.isRelocating = true
@@ -978,7 +993,7 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 머리글·컬럼이 그대로인지 알아보는 글자 (같으면 머리글을 두고 바뀐 행만 다시 그린다) */
   private signatureOfHead(state: ViewState<R>, visible: ResolvedColumn<R>[]): string {
     return [
-      visible.map((c) => `${c.column.key}:${c.width ?? ''}`).join(','), JSON.stringify(state.sort), state.sortMode,
+      visible.map((c) => `${c.column.key}:${c.width ?? ''}${c.group ? `:${c.group.join('/')}` : ''}`).join(','), JSON.stringify(state.sort), state.sortMode,
       state.selection.mode, state.selection.all, state.rows.some((r) => state.selection.isSelectable(r)), !!state.edit,
       state.tableClassName ?? '', state.emptyText, state.resizable, state.columnMove, state.columnSelect, JSON.stringify(state.aligns),
       state.filter?.shown ? JSON.stringify(state.filter.kinds) : '', state.groupLevels,
@@ -1373,8 +1388,8 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 보일 묶음 단계 수 (사용자 설정) */
   private groupLevels = 2
   /** 화면에 그릴 묶음 경로 (바깥 단계부터 숨김) */
-  private pathOf(column: CombGridColumn<R>): string[] {
-    const _path = groupPath(column.group)
+  private pathOf(resolved: ResolvedColumn<R>): string[] {
+    const _path = groupOf(resolved)
     return this.groupLevels <= 0 ? [] : _path.slice(-this.groupLevels)
   }
 
@@ -2336,6 +2351,7 @@ export class TableView<R = AnyRow> implements View<R> {
         this.handlers.refresh()
         return
       }
+      if (this.lastRender) this.syncToolbarStyle(this.lastRender.state)
       if (this.lastRender?.state.height === 'fill') {
         const _height = this.fillHeight()
         if (this.scroll.style.height !== _height) this.scroll.style.height = _height
@@ -2798,10 +2814,37 @@ export class TableView<R = AnyRow> implements View<R> {
     _table.classList.toggle('cg-sort-always', state.sortIndicator === 'always')
     this.wrap.classList.toggle('cg-head-wrap', state.display.headWrap)
     this.wrap.classList.toggle('cg-negative-red', state.display.negativeRed)
-    // 쪽 넘김 줄 자리: 표 위면 도구 줄 바로 아래로 옮김
-    const _pagerAfter = state.display.pagerTop ? this.viewBar : this.status
-    if (_pagerAfter.nextSibling !== this.pagerBox) _pagerAfter.after(this.pagerBox)
-    this.pagerBox.classList.toggle('cg-pager-top', state.display.pagerTop)
+  }
+
+  /** 툴바 왼쪽 개발자 자리. 요소는 그대로 옮겨 넣고, 같은 것이면 두어 포커스가 남게 한다 */
+  private drawToolbarStart(start: string | HTMLElement | undefined): void {
+    this.toolbarStart.hidden = !start
+    if (typeof start === 'object') {
+      if (this.toolbarStart.firstChild !== start || this.toolbarStart.childNodes.length > 1) this.toolbarStart.replaceChildren(start)
+    } else if (!start) this.toolbarStart.replaceChildren()
+    else if (this.toolbarStart.textContent !== start || this.toolbarStart.firstElementChild?.className !== 'cg-toolbar-title') {
+      this.toolbarStart.replaceChildren(Object.assign(document.createElement('strong'), { className: 'cg-toolbar-title', textContent: start }))
+    }
+  }
+
+  /**
+   * 툴바 모양을 바깥 상자 클래스로. 아이콘만 있으면 마우스를 올려야 이름이 보이므로 좁은 화면·손가락 화면은 글자 단추로 둔다.
+   * 표에 붙는 모양이면 표 위 쪽 넘김 줄은 툴바 위로 간다 (툴바와 표 사이가 벌어지지 않게)
+   */
+  private syncToolbarStyle(state: ViewState<R>): void {
+    const _isTouch = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches
+    const _isSmall = this.wrap.clientWidth > 0 && this.wrap.clientWidth < 560
+    const _style = this.viewBar.hidden || this.isCardMode || this.isNarrow || _isTouch || _isSmall || this.wrap.classList.contains('cg-table-hidden') ? 'buttons' : state.toolbarStyle
+    this.wrap.classList.toggle('cg-tools-bar', _style === 'bar')
+    this.wrap.classList.toggle('cg-tools-icons', _style === 'icons')
+    this.wrap.classList.toggle('cg-tools-start', !this.toolbarStart.hidden)
+    const _isTop = state.display.pagerTop
+    if (_isTop && _style !== 'buttons') { if (this.viewBar.previousSibling !== this.pagerBox) this.viewBar.before(this.pagerBox) }
+    else {
+      const _pagerAfter = _isTop ? this.viewBar : this.status
+      if (_pagerAfter.nextSibling !== this.pagerBox) _pagerAfter.after(this.pagerBox)
+    }
+    this.pagerBox.classList.toggle('cg-pager-top', _isTop)
   }
 
   /**
@@ -2897,7 +2940,7 @@ export class TableView<R = AnyRow> implements View<R> {
   private buildHead(state: ViewState<R>, visible: ResolvedColumn<R>[]): HTMLTableSectionElement {
     this.groupLevels = state.groupLevels
     const _thead = document.createElement('thead')
-    const _paths = visible.map((v) => this.pathOf(v.column))
+    const _paths = visible.map((v) => this.pathOf(v))
     const _depth = Math.max(0, ..._paths.map((p) => p.length))
     const _rows = Array.from({ length: _depth + 1 }, (_, i) => {
       const _row = _thead.insertRow()
@@ -2928,7 +2971,7 @@ export class TableView<R = AnyRow> implements View<R> {
         _group.style.textAlign = state.aligns.headerAlign ?? 'center'
         if (state.aligns.headerValign) _group.style.verticalAlign = state.aligns.headerValign
         // 끌기: 화면에서 숨긴 바깥 단계만큼 더해 진짜 단계로
-        const _realLevel = level + (groupPath(column.group).length - _path.length)
+        const _realLevel = level + (groupOf(visible[index]).length - _path.length)
         if (state.columnMove) this.bindGroupMove(_group, _path[level], index, _last, column.key, _realLevel)
         this.groupHeads.push(_group)
         _cells.push({ row: level, index, el: _group })

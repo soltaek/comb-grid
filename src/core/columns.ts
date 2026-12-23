@@ -1,3 +1,4 @@
+import { groupPath, MAX_GROUP_DEPTH } from './columnOrder.js'
 import { normalizeTableAppearance } from './layers.js'
 import { isSelectColumn } from './selection.js'
 import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, ResolvedColumn } from './types.js'
@@ -31,11 +32,24 @@ function ownParts(setting: ColumnSetting | undefined): { width?: number; ownWidt
   }
 }
 
+/** 이 표에서 쓰는 묶음 (바깥 → 안쪽 이름): 사용자가 옮긴 것, 없으면 정의 */
+export function groupOf<R>(resolved: ResolvedColumn<R>): string[] {
+  return resolved.group ?? groupPath(resolved.column.group)
+}
+
 function resolveDataColumns<R>(columns: CombGridColumn<R>[], settings?: GridSettings | null): ResolvedColumn<R>[] {
   const _byKey = new Map(columns.map((c) => [c.key, c]))
   const _saved = settings?.columns?.filter((s) => _byKey.has(s.key)) ?? []
   const _defaults = (): ResolvedColumn<R>[] => columns.map((c) => ({ column: c, visible: c.visible !== false || c.hideable === false, width: c.width }))
   if (!_saved.length) return _defaults()
+
+  // 옮긴 묶음은 정의에 아직 있는 이름일 때만 따른다 (개발자가 묶음 이름을 바꾸거나 없애면 정의대로)
+  const _groupNames = new Set(columns.flatMap((c) => groupPath(c.group)))
+  const _movedGroup = (setting: ColumnSetting, column: CombGridColumn<R>): { group?: string[] } => {
+    const _group = setting.group
+    if (!_group || !_group.every((name) => _groupNames.has(name)) || _group.join('\n') === groupPath(column.group).join('\n')) return {}
+    return { group: groupPath(_group) }
+  }
 
   const _used = new Set<string>()
   const _result: ResolvedColumn<R>[] = []
@@ -43,7 +57,7 @@ function resolveDataColumns<R>(columns: CombGridColumn<R>[], settings?: GridSett
     if (_used.has(_setting.key)) continue
     _used.add(_setting.key)
     const _column = _byKey.get(_setting.key)!
-    _result.push({ column: _column, visible: _setting.visible || _column.hideable === false, width: _column.width, ...ownParts(_setting) })
+    _result.push({ column: _column, visible: _setting.visible || _column.hideable === false, width: _column.width, ...ownParts(_setting), ..._movedGroup(_setting, _column) })
   }
   // 설정에 없는 칸 = 설정한 뒤에 새로 생긴 칸: 정의에서 바로 앞 칸 뒤에 넣는다(같은 묶음 근처에 오게). 앞 칸이 없으면 맨 앞.
   // 기본은 숨김(사용자가 고른 화면을 함부로 안 바꿈), newVisible이면 보임
@@ -72,6 +86,7 @@ export function toColumnSettings<R = AnyRow>(resolved: ResolvedColumn<R>[]): Col
     const _width = entry.ownWidth ?? (typeof entry.width === 'number' && entry.width !== entry.column.width ? entry.width : undefined)
     if (_width !== undefined) _setting.width = _width
     if (entry.lines !== undefined) _setting.lines = entry.lines
+    if (entry.group) _setting.group = [...entry.group]
     return _setting
   })
 }
@@ -89,6 +104,7 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
         const _setting: ColumnSetting = { key: entry.key as string, visible: entry.visible !== false }
         if (typeof entry.width === 'number' && entry.width > 0) _setting.width = entry.width
         if (typeof entry.lines === 'number' && [0, 1, 2, 3].includes(entry.lines)) _setting.lines = entry.lines
+        if (Array.isArray(entry.group)) _setting.group = entry.group.filter((g): g is string => typeof g === 'string' && g !== '').slice(0, MAX_GROUP_DEPTH)
         return _setting
       })
   }

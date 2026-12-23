@@ -196,6 +196,51 @@ test('Vue: 속성·이벤트·v-model:rows·슬롯 셀·바뀐 값만 넘기기�
   assert.equal(core, null, 'unmount 때 gridRef(null)')
 })
 
+test('툴바 왼쪽 자리: React는 JSX, Vue는 슬롯. 부모가 값을 바꾸면 따라 바뀌고 빼면 자리가 없어진다', async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 30))
+  const start = (el) => el.querySelector('.cg-toolbar-start')
+  {
+    const React = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    const { CombGrid: ReactGrid } = await import('../dist/react/index.js')
+    const el = host()
+    const root = createRoot(el)
+    const rows = [{ id: 1, name: '가' }]
+    let pressed = 0
+    const draw = async (node) => {
+      root.render(React.createElement(ReactGrid, { columns, rows, rowKey: 'id', settings: false, toolbar: true, toolbarStart: node }))
+      await wait()
+    }
+    await draw(React.createElement('button', { className: 'own', onClick: () => pressed++ }, '등록 1'))
+    const button = start(el).querySelector('.own')
+    button.click()
+    assert.equal(pressed, 1)
+    await draw(React.createElement('button', { className: 'own', onClick: () => pressed++ }, '등록 2'))
+    assert.equal(start(el).querySelector('.own'), button, '같은 요소를 고쳐 씀')
+    assert.equal(button.textContent, '등록 2')
+    await draw('제목')
+    assert.equal(start(el).textContent, '제목')
+    await draw(false)
+    assert.equal(start(el).hidden, true)
+    root.unmount()
+    await wait()
+  }
+  {
+    const { createApp, h, ref } = await import('vue')
+    const { CombGrid: VueGrid } = await import('../dist/vue/index.js')
+    const label = ref('등록 1')
+    const app = createApp({ render: () => h(VueGrid, { columns, rows: [], rowKey: 'id', settings: false, toolbar: true }, { 'toolbar-start': () => h('b', label.value) }) })
+    const el = host()
+    app.mount(el)
+    await wait()
+    assert.equal(start(el).textContent, '등록 1')
+    label.value = '등록 2'
+    await wait()
+    assert.equal(start(el).textContent, '등록 2')
+    app.unmount()
+  }
+})
+
 test('columnSelect: 만든 뒤에 켜고 꺼도 머리글 메뉴 단추가 바로 생기고 없어진다', () => {
   const el = host()
   const grid = new CombGrid(el, { rowKey: 'id', rows: [{ id: 1, name: '가' }], settings: false, columns })

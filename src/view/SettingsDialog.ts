@@ -9,7 +9,8 @@
  */
 import { COLOR_CHOICES, COLOR_ITEMS, FIT_MAX_CHOICES, FONT_SIZES, ROW_HEIGHT_CHOICES, SORT_COLORS, sortColorValue, themeOf, type Appearance, type AppearanceKey, type AppearancePreset, type ColorItem, type GridTheme, type SharedAppearance, type SortColor, type TableAppearance } from '../core/appearance.js'
 import { ownValue } from '../core/layers.js'
-import type { AnyRow, CombGridTexts, PagingStyle } from '../core/types.js'
+import type { PickableTool, ToolbarStyle } from '../core/appearance.js'
+import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/types.js'
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
 import { getLocale } from '../i18n/index.js'
 
@@ -60,6 +61,12 @@ export interface SettingsTarget<R = AnyRow> {
     rowFreezeByDefault?: boolean
     /** 이 표에 카드 보기가 있는지 (있으면 카드 줄을 보임) */
     cardView?: boolean
+    /** 툴바가 있는 표 (툴바 모양을 보임) */
+    hasToolbar?: boolean
+    /** 사용자가 보이고 숨길 수 있는 툴바 단추 (놓이는 순서) */
+    tools?: PickableTool[]
+    /** 개발자가 툴바에 적은 단추 (안 골랐을 때 보이는 것) */
+    listedTools?: ToolbarItem[]
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
     fallback: { striped: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
     /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
@@ -221,7 +228,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
 
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
-    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'currentRow', 'sortIndicator'],
+    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
     text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
     page: ['pagingStyle', 'pagerPosition', 'summaryPosition', 'viewSwitch', 'cardSize'],
     action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'handleSize', 'enterMove', 'askConfirm'],
@@ -412,6 +419,35 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     ])
   }
 
+  /** 툴바 모양과 보일 단추. 글자 단추 모양은 개발자가 처음 값으로 정한 표에서만 고를 수 있다 */
+  const _toolbarRows = (): HTMLElement[] => {
+    if (!_a?.hasToolbar) return []
+    const _styles: { value: ToolbarStyle; text: string }[] = [{ value: 'bar', text: _texts.toolbarStyleBar }, { value: 'icons', text: _texts.toolbarStyleIcons }]
+    const _state = _a.state()
+    if ([_state.base.toolbarStyle, _state.now.toolbarStyle].includes('buttons')) _styles.push({ value: 'buttons', text: _texts.toolbarStyleButtons })
+    const _rows = [_choice('toolbarStyle', _texts.viewToolbarStyle, _styles, 'bar')]
+    const _tools = _a.tools ?? []
+    if (!_tools.length) return _rows
+    const _names: Record<PickableTool, string> = { filter: _texts.toolbarFilter, oneLine: _texts.toolbarOneLine, columns: _texts.toolbarColumns, excel: _texts.toolbarExcel, csv: _texts.toolbarCsv }
+    const _shownIn = (tools: Appearance['tools'], item: PickableTool) => tools?.[item] ?? !!_a!.listedTools?.includes(item)
+    const _toggle = (item: PickableTool) => {
+      const _next = Object.fromEntries(_tools.map((t) => [t, t === item ? !_shownIn(_state.now.tools, t) : _shownIn(_state.now.tools, t)])) as NonNullable<Appearance['tools']>
+      // 기본과 똑같아지면 고른 것을 지운다 (기본이 바뀌면 따라가게)
+      _change({ tools: _tools.every((t) => _next[t] === _shownIn(_state.base.tools, t)) ? undefined : _next })
+    }
+    const _buttons = _tools.map((item) => buildElement('button', {
+      type: 'button', 'aria-pressed': String(_shownIn(_state.now.tools, item)), 'data-key': `tools:${item}`, text: _names[item], onclick: () => _toggle(item),
+    }))
+    _rows.push(
+      buildElement('div', { className: 'cg-set-row' }, [
+        buildElement('span', { className: 'cg-set-label', text: _texts.viewTools }),
+        buildElement('div', { className: 'cg-set-toggles', role: 'group', 'aria-label': _texts.viewTools }, _buttons),
+      ]),
+      buildElement('p', { className: 'cg-set-scope', text: _texts.viewToolsHelp }),
+    )
+    return _rows
+  }
+
   const _lookPanel = (): HTMLElement[] => [
     ...(_a ? [
       _themeRow(),
@@ -422,6 +458,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       _onOff('striped', _texts.viewStriped, _a.fallback.striped),
       _onOff('currentRow', _texts.viewCurrentRow, false),
       _choice('sortIndicator', _texts.viewSortAlways, [{ value: 'always', text: _texts.valueOn }, { value: 'active', text: _texts.valueOff }], _a.fallback.sortAlways ? 'always' : 'active'),
+      ..._toolbarRows(),
     ] : []),
     ..._tableOnOff('tree', _texts.viewTree),
     ..._tableOnOff('merge', _texts.viewMerge),
@@ -627,7 +664,6 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     _nav.replaceChildren(
       _search,
       ...(searching && _isPhone() ? _searchResults() : _sections.map(_item)),
-      buildElement('p', { className: 'cg-set-save-hint', text: _texts.saveHint }),
     )
   }
 
@@ -654,10 +690,13 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     } else _panel.replaceChildren(..._build[_section]())
     if (_section !== 'columns' || _showResults) _panel.scrollTop = _scroll
     // 발: 늘 보임 (스크롤 밖). 묶음 기본으로 · 취소 · 저장
-    const _canReset = !_searching && _section !== 'more' && _section !== 'preset' && !(_atList && _isPhone())
+    const _isListOnly = _atList && _isPhone()
+    const _canReset = !_searching && _section !== 'more' && _section !== 'preset' && !_isListOnly
+    // 내 세팅에서 한 일은 바로 저장되므로 거기서는 안내를 빼 둔다
+    const _hasHint = _hasNav && (_searching || _isListOnly || _section !== 'preset')
     _foot.replaceChildren(
       ...(_canReset ? [_button(_section === 'columns' ? _texts.chooserReset : _texts.tabReset, () => _resetSection(_section), 'cg-chooser-reset', 'reset')] : []),
-      buildElement('span', { className: 'cg-chooser-space' }),
+      _hasHint ? buildElement('p', { className: 'cg-set-save-hint', text: _texts.saveHint }) : buildElement('span', { className: 'cg-chooser-space' }),
       _button(_texts.chooserCancel, () => _close(false), undefined, 'cancel'),
       _button(_hasNav ? _texts.settingsSave : _texts.chooserApply, () => _close(true), 'cg-chooser-apply', 'save'),
     )
