@@ -13,7 +13,9 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Fixed
 
-- The summary row failed with a very large number of rows.
+- Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
+- The summary row and pasting failed with a very large number of rows (over about 100,000).
+- Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
 
 ## 0.3.0 (2026-12-23)
 
