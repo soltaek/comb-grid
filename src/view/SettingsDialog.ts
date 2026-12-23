@@ -14,7 +14,7 @@ import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/ty
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
 import { getLocale } from '../i18n/index.js'
 
-/** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 언어·설정 관리 */
+/** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 일반 */
 export type SettingsSection = 'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'
 /** 처음 열 묶음. 예전 이름 view(→ 모양)·paging·table·card(→ 페이지·합계·카드)도 받음 */
 export type SettingsTab = SettingsSection | 'view' | 'paging' | 'table' | 'card'
@@ -165,11 +165,13 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _main = buildElement('div', { className: 'cg-set-main' })
   const _nav = buildElement('nav', { className: 'cg-set-nav', 'aria-label': _texts.settingsTitle })
   const _content = buildElement('div', { className: 'cg-set-content' })
+  /** 내용 머리: 지금 연 화면의 이름과 그 화면만 되돌리는 [초기화] */
+  const _contentHead = buildElement('div', { className: 'cg-set-content-head' })
   const _contentTitle = buildElement('h3', { className: 'cg-set-content-title' })
   const _panel = buildElement('div', { className: 'cg-set-panel', role: 'region' })
   const _foot = buildElement('div', { className: 'cg-chooser-foot' })
   const _search = buildElement('input', { type: 'search', className: 'cg-set-search', placeholder: _texts.settingsSearch, 'aria-label': _texts.settingsSearch, 'data-key': 'search' })
-  _content.append(_contentTitle, _panel)
+  _content.append(_contentHead, _panel)
   _main.append(...(_hasNav ? [_nav] : []), _content)
   _body.append(_head, _main, _foot)
   _dialog.append(_body)
@@ -547,7 +549,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     ]
   }
 
-  // ------------------------------------------------------------------ 언어·설정 관리
+  // ------------------------------------------------------------------ 일반
 
   const _languageRow = (): HTMLElement[] => {
     const _l = _a?.language
@@ -682,20 +684,26 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     if (_hasNav) _drawNav(_searching)
     const _showResults = _searching && !_isPhone()
     _contentTitle.textContent = _showResults ? `${_texts.settingsSearch}: ${_query.trim()}` : _sectionLabel[_section]
-    _contentTitle.hidden = !_hasNav
+    const _isListOnly = _atList && _isPhone()
+    const _canReset = !_searching && _section !== 'more' && _section !== 'preset' && !_isListOnly
+    const _resetButton = _canReset ? [_button(_section === 'columns' ? _texts.chooserReset : _texts.tabReset, () => _resetSection(_section), 'cg-chooser-reset', 'reset')] : []
+    // 화면이 하나뿐인 창은 창 제목이 곧 화면 이름이라, 내용 머리 없이 [초기화]를 발에 둔다
+    _contentHead.hidden = !_hasNav
+    if (_hasNav) {
+      _resetButton[0]?.setAttribute('aria-label', `${_resetButton[0].textContent}: ${_sectionLabel[_section]}`)
+      _contentHead.replaceChildren(_contentTitle, ..._resetButton)
+    }
     _panel.classList.toggle('cg-set-panel-columns', !_showResults && _section === 'columns')
     if (_showResults) _panel.replaceChildren(..._searchResults())
     else if (_section === 'columns') {
       if (_panel.firstChild !== _columnPanel!.element) _panel.replaceChildren(_columnPanel!.element)
     } else _panel.replaceChildren(..._build[_section]())
     if (_section !== 'columns' || _showResults) _panel.scrollTop = _scroll
-    // 발: 늘 보임 (스크롤 밖). 묶음 기본으로 · 취소 · 저장
-    const _isListOnly = _atList && _isPhone()
-    const _canReset = !_searching && _section !== 'more' && _section !== 'preset' && !_isListOnly
+    // 발: 늘 보임 (스크롤 밖). 창 전체의 취소 · 저장
     // 내 세팅에서 한 일은 바로 저장되므로 거기서는 안내를 빼 둔다
     const _hasHint = _hasNav && (_searching || _isListOnly || _section !== 'preset')
     _foot.replaceChildren(
-      ...(_canReset ? [_button(_section === 'columns' ? _texts.chooserReset : _texts.tabReset, () => _resetSection(_section), 'cg-chooser-reset', 'reset')] : []),
+      ...(_hasNav ? [] : _resetButton),
       _hasHint ? buildElement('p', { className: 'cg-set-save-hint', text: _texts.saveHint }) : buildElement('span', { className: 'cg-chooser-space' }),
       _button(_texts.chooserCancel, () => _close(false), undefined, 'cancel'),
       _button(_hasNav ? _texts.settingsSave : _texts.chooserApply, () => _close(true), 'cg-chooser-apply', 'save'),

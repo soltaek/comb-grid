@@ -9,12 +9,13 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - **`setAppearance()` now changes only that table.** Each table keeps its own look. To set a look for all of a user's tables, save it with `savePreset()` and make it the default with `setDefaultPreset()`. `setOwnAppearance()` and `isOwnAppearance()` remain only as old names. Settings saved by 0.2.0 are carried over and look the same.
 - The freeze handle (❄) is 18 px instead of 12 px, and the strip above the header grew with it. `defaultAppearance: { handleSize: 'small' }` brings the old size back.
 - The toolbar is now attached to the table and shows icons only (names on hover). `defaultAppearance: { toolbarStyle: 'buttons' }` brings the old buttons with text back. Touch screens and narrow tables still show text.
+- The *View settings* button and window are now called *Settings* (Korean: 설정, Chinese: 设置). To keep the old name, set `texts: { toolbarSettings, settingsTitle }`.
 - **Settings → Columns has a new layout.** Checkboxes, the ⋮⋮ grip and 📌 are gone, so update any user guide that shows them. Saved column settings are read as before.
 - The npm package is minified and about a third smaller. Import only from the documented entry points (`comb-grid`, `comb-grid/react`, …), because the other files in `dist/` are gone, including `dist/comb-grid.iife.js` (use `dist/comb-grid.iife.min.js`). Readable files, source maps and the source are in `comb-grid@debug`.
 
 ### Added
 
-- **Settings per table**: every item starts with *Default (…)*, which shows the value in use. Named presets carry a look to other tables, and one preset (★) can be the user's default. Column width and line count, *Reset this table*, and a search box in the settings window.
+- **Settings per table**: every item starts with *Default (…)*, which shows the value in use. Named presets carry a look to other tables, and one preset (★) can be the user's default. Column width and line count, *Reset* next to each section title, *Reset all* for the whole table, and a search box in the settings window.
 - **New column settings**: visible columns are a numbered list with header groups as merged cells. Drag a column or a whole group, hide with the − button, bring hidden columns back from the box below, and drag a line to set where freezing ends. Arrow keys and ▲ ▼ buttons work too.
 - **Move to other groups**: with this checked in Settings → Columns, users can drop a column or an inner group onto another header group. Saved per user and used in Excel as well. `columnRegroup: false` turns it off.
 - **Row groups with subtotals**: `groupBy: 'kind'` (up to 3 columns) gathers rows under title rows that fold and show the row count and the column totals. `groupable: true` on a column lets users group by it from the header ⋮ menu; their choice is saved. Works with paging, large tables, cards and Excel (outline). Off unless you set it.

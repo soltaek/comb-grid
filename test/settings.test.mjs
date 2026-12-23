@@ -648,6 +648,27 @@ test('설정 창: 저장 안내는 아래 단추 줄에, 바로 저장되는 내
   press('cancel')
 })
 
+test('설정 창: [초기화]는 화면 제목 옆에 있고 그 화면만 되돌린다', () => {
+  const { grid, saved } = makeGrid({ saved: { v: 1, appearance: { v: 1, fontSize: 'large', striped: false, dev: [] } } })
+  const _reset = () => document.querySelector('dialog .cg-set-content-head > [data-key="reset"]')
+  grid.openSettings('look')
+  assert.equal(document.querySelector('dialog .cg-set-content-title').textContent, '모양')
+  assert.equal(_reset().textContent, '초기화')
+  assert.equal(_reset().getAttribute('aria-label'), '초기화: 모양')
+  assert.equal(document.querySelector('dialog .cg-chooser-foot [data-key="reset"]'), null)
+  press('nav:columns')
+  assert.equal(_reset().textContent, '초기화')
+  for (const section of ['preset', 'more']) {
+    press(`nav:${section}`)
+    assert.equal(_reset(), null)
+  }
+  press('nav:look')
+  press('reset')
+  press('save')
+  assert.equal(saved.value.appearance.fontSize, 'large')
+  assert.equal(saved.value.appearance.striped, undefined)
+})
+
 test('설정 창 모두 처음으로: 컬럼·모양은 지우고 필터·취소선은 남긴다, 취소하면 되돌아간다', () => {
   const _before = { v: 1, columns: [{ key: 'memo', visible: true, width: 200 }, { key: 'id', visible: true }, { key: 'name', visible: false }], freeze: 1, appearance: { v: 1, fontSize: 'large', dev: [] }, marks: { strike: ['1'] } }
   const { grid, saved } = makeGrid({ saved: structuredClone(_before) })
