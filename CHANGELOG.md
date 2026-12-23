@@ -2,7 +2,7 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
-## 0.3.0 (not released yet)
+## 0.3.0 (2026-12-23)
 
 ### Check when upgrading
 

@@ -1,6 +1,6 @@
 {
   "name": "comb-grid",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CombGrid - a data grid for React, Vue 3 and plain web pages with per-user column personalization.",
   "keywords": [
     "grid",
