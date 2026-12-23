@@ -51,11 +51,16 @@ export function activeFilters(filters: GridFilters | undefined): GridFilters {
   return _result
 }
 
+/** 값 목록을 options에서 가져오는 컬럼인지: 목록 편집 칸이거나, 목록으로 거르는데 options를 준 칸 */
+function hasOptionList(column: CombGridColumn<any>): boolean {
+  return column.editor === 'select' || (!!column.options?.length && column.editor !== 'checkbox' && filterKindOf(column) === 'select')
+}
+
 /** 화면 글자 (포함 검색·목록 값): 목록은 이름, 참거짓은 Y/N */
 export function filterTextOf<R>(column: CombGridColumn<R>, row: R): string {
   const _value = cellValue(column, row)
   if (_value === null || _value === undefined) return ''
-  if (column.editor === 'select') return optionLabel(column as CombGridColumn<AnyRow>, _value)
+  if (hasOptionList(column)) return optionLabel(column as CombGridColumn<AnyRow>, _value)
   if (column.editor === 'image') return imageText(_value)
   if (typeof _value === 'boolean') return _value ? 'Y' : 'N'
   // 참거짓 칸 값이 1/0·'Y'/'N' 같은 글이어도 목록(Y·N)과 맞게
@@ -221,7 +226,7 @@ export function filterRows<R>(rows: R[], columns: CombGridColumn<R>[], filters: 
 
 /** 목록 거르기의 값 목록: 칸 options 이름, 아니면 행에서 모은 글(가나다순, 최대 limit개). 빈 값은 ''. 잘렸으면 truncated */
 export function filterOptionsOf<R>(column: CombGridColumn<R>, rows: R[], limit = FILTER_LIST_LIMIT): string[] & { truncated?: boolean } {
-  if (column.options?.length && column.editor === 'select') return column.options.map((o) => (typeof o === 'object' ? o.label : String(o)))
+  if (column.options?.length && hasOptionList(column)) return column.options.map((o) => (typeof o === 'object' ? o.label : String(o)))
   if (column.editor === 'checkbox') return ['Y', 'N']
   const _set = new Set<string>()
   let _truncated = false

@@ -8,7 +8,10 @@ import { isKnownFont } from '../i18n/index.js'
  */
 import type { PagingStyle, SettingsStore } from './types.js'
 
-export type FontSize = 'small' | 'normal' | 'large' | 'xlarge'
+/** site = 표를 넣은 자리의 글자 크기 그대로 (아무것도 안 골랐을 때와 같음) */
+export type FontSize = 'site' | 'small' | 'normal' | 'large' | 'xlarge' | 'xxlarge' | 'huge'
+/** 고정 손잡이(❄) 크기 */
+export type HandleSize = 'small' | 'normal' | 'large'
 export type Density = 'compact' | 'normal' | 'comfortable'
 /** 색 항목: 머리글·두 번째 줄(줄무늬)·마우스 올림·지금 행·선택 행 */
 export type ColorItem = 'head' | 'even' | 'hover' | 'current' | 'selected'
@@ -24,6 +27,8 @@ export interface Appearance {
   /** 글꼴 CSS 값 ('' = 사이트 글꼴) */
   font?: string
   density?: Density
+  /** 행의 최소 높이 px (20~200, 0 = 안 정함). 글자가 여러 줄이면 이보다 높아진다 */
+  rowHeight?: number
   striped?: boolean
   sortIndicator?: 'active' | 'always'
   floatingHeader?: boolean
@@ -31,6 +36,8 @@ export interface Appearance {
   freezable?: boolean
   /** 행 고정 사용 (❄ 아래로 끌기, 표 안 스크롤일 때만). 없으면 안 씀 (개발자 defaultFreezeRows가 있으면 씀) */
   rowFreeze?: boolean
+  /** 고정 손잡이 크기 (없으면 보통). 손가락 화면에서는 작게를 골라도 누를 수 있는 크기까지만 작아진다 */
+  handleSize?: HandleSize
   /** 스크롤: page = 페이지 전체, inner = 표 안(화면 높이에 맞춤). 없으면 개발자가 정한 대로 (height·maxHeight가 있으면 표 안) */
   scrollMode?: 'page' | 'inner'
   /** 합계 줄 자리: end = 표 맨 끝(같이 스크롤). 없으면 아래에 고정(표 안 스크롤은 표 아래, 페이지 스크롤은 화면 아래에 떠 있음) */
@@ -306,12 +313,18 @@ export const THEMES: GridTheme[] = [
 ]
 
 /** 글자 크기 px */
-export const FONT_SIZES: Record<FontSize, number> = { small: 12, normal: 13, large: 14, xlarge: 16 }
+export const FONT_SIZES: Record<Exclude<FontSize, 'site'>, number> = { small: 12, normal: 13, large: 14, xlarge: 16, xxlarge: 18, huge: 20 }
 
 /** 글꼴 고르기 후보는 언어 파일(i18n/*.ts의 fonts)에 있다 */
 
 /** 행 높이: 칸 여백 */
 export const DENSITY_PADDING: Record<Density, string> = { compact: '4px 8px', normal: '7px 10px', comfortable: '11px 12px' }
+
+/** 행 최소 높이 고르기 후보 px (0 = 안 정함) */
+export const ROW_HEIGHT_CHOICES = [0, 28, 32, 36, 40, 48, 60]
+
+/** 고정 손잡이 지름 px */
+export const HANDLE_SIZES: Record<HandleSize, number> = { small: 12, normal: 18, large: 24 }
 
 /** 최대 폭 고르기 후보 px */
 export const FIT_MAX_CHOICES = [300, 400, 600, 800]
@@ -330,7 +343,8 @@ export function normalizeAppearance(raw: unknown): Appearance {
     }
     if (Object.keys(_colors).length) _result.colors = _colors
   }
-  if (typeof _object.fontSize === 'string' && _object.fontSize in FONT_SIZES) _result.fontSize = _object.fontSize as FontSize
+  if (typeof _object.fontSize === 'string' && (_object.fontSize === 'site' || Object.keys(FONT_SIZES).includes(_object.fontSize))) _result.fontSize = _object.fontSize as FontSize
+  if (Number.isInteger(_object.rowHeight) && (_object.rowHeight === 0 || ((_object.rowHeight as number) >= 20 && (_object.rowHeight as number) <= 200))) _result.rowHeight = _object.rowHeight as number
   if (typeof _object.font === 'string' && (_object.font === '' || isKnownFont(_object.font))) _result.font = _object.font
   if (_object.density === 'compact' || _object.density === 'normal' || _object.density === 'comfortable') _result.density = _object.density
   for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
@@ -350,7 +364,8 @@ export function normalizeAppearance(raw: unknown): Appearance {
   _pick('enterMove', ['down', 'right', 'stay'])
   _pick('askConfirm', [true, false])
   _pick('pagerPosition', ['bottom', 'top'])
-  _pick('pagingStyle', ['block', 'slide'])
+  _pick('pagingStyle', ['block', 'slide', 'ellipsis'])
+  _pick('handleSize', ['small', 'normal', 'large'])
   _pick('cardSize', ['narrow', 'normal', 'wide'])
   _pick('scrollMode', ['page', 'inner'])
   _pick('summaryPosition', ['stick', 'end'])
@@ -435,7 +450,9 @@ export function appearanceVars(appearance: Appearance, developerTheme: string | 
   if (appearance.cardSize && appearance.cardSize !== 'normal') _vars['--cg-card-min'] = appearance.cardSize === 'narrow' ? '260px' : '420px'
   const _sortColor = sortColorValue(appearance.sortColor)
   if (_sortColor) _vars['--cg-sort-color'] = _sortColor
-  if (appearance.fontSize) _vars['--cg-font-size'] = `${FONT_SIZES[appearance.fontSize]}px`
+  if (appearance.fontSize && appearance.fontSize !== 'site') _vars['--cg-font-size'] = `${FONT_SIZES[appearance.fontSize]}px`
+  if (appearance.rowHeight) _vars['--cg-row-height'] = `${appearance.rowHeight}px`
+  if (appearance.handleSize) _vars['--cg-handle-size'] = `${HANDLE_SIZES[appearance.handleSize]}px`
   if (appearance.font) _vars['--cg-font-family'] = appearance.font
   if (appearance.density && appearance.density !== 'normal') _vars['--cg-cell-padding'] = DENSITY_PADDING[appearance.density]
   return _vars

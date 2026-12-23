@@ -102,7 +102,7 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   if (_object.view === 'card' || _object.view === 'table') _result.view = _object.view
   if (_object.wideView === 'card' || _object.wideView === 'table') _result.wideView = _object.wideView
   if (typeof _object.pageSize === 'number' && Number.isInteger(_object.pageSize) && _object.pageSize > 0) _result.pageSize = _object.pageSize
-  if (_object.pagingStyle === 'block' || _object.pagingStyle === 'slide') _result.pagingStyle = _object.pagingStyle
+  if (_object.pagingStyle === 'block' || _object.pagingStyle === 'slide' || _object.pagingStyle === 'ellipsis') _result.pagingStyle = _object.pagingStyle
   if (typeof _object.filterRow === 'boolean') _result.filterRow = _object.filterRow
   if (typeof _object.floatingHeader === 'boolean') _result.floatingHeader = _object.floatingHeader
   if (typeof _object.groupHeader === 'boolean') _result.groupHeader = _object.groupHeader

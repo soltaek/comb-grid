@@ -121,7 +121,7 @@ test('목록이 없던 때의 공통 설정은 "내 기본값" 세팅으로 보�
 })
 
 test('세팅 목록 다듬기: 같은 id·이상한 값은 버리고 없는 기본값은 지운다', () => {
-  const _value = normalizeSharedAppearance({ presets: [{ id: 'a', name: 'A', values: { fontSize: 'huge', density: 'compact' } }, { id: 'a', name: 'B', values: {} }, { name: 'C' }, null], star: 'zz' })
+  const _value = normalizeSharedAppearance({ presets: [{ id: 'a', name: 'A', values: { fontSize: 'giant', density: 'compact' } }, { id: 'a', name: 'B', values: {} }, { name: 'C' }, null], star: 'zz' })
   assert.deepEqual(_value, { v: 1, presets: [{ id: 'a', name: 'A', values: { v: 1, density: 'compact' } }] })
 })
 
@@ -191,9 +191,11 @@ test('한 줄로 보기: 도구 줄 단추로 켜고 끄고 이 표에 저장', 
 })
 
 test('설정 창: 맨 앞 "기본 (값)", 고르면 바로 보이고 취소하면 되돌아간다', () => {
-  const { grid, saved } = makeGrid()
+  const { grid, saved, host } = makeGrid()
+  host.style.fontSize = '15px'
   grid.openSettings('text')
-  assert.equal(document.querySelector('dialog [data-key="fontSize:default"]').textContent, '기본 (보통)')
+  // 아무도 크기를 안 정하면 사이트 글자 크기를 따르므로 그 크기를 보인다
+  assert.equal(document.querySelector('dialog [data-key="fontSize:default"]').textContent, '기본 (사이트 크기 15)')
   assert.equal(pressed('fontSize:default'), 'true')
   press('fontSize:normal')
   assert.equal(pressed('fontSize:normal'), 'true')
@@ -202,6 +204,53 @@ test('설정 창: 맨 앞 "기본 (값)", 고르면 바로 보이고 취소하�
   press('cancel')
   assert.equal(saved.value, null)
   assert.equal(document.querySelector('dialog'), null)
+})
+
+test('설정 창: 큰 글자·행 최소 높이·손잡이 크기는 CSS 변수로 나가고 저장된다', () => {
+  const { grid, saved, host } = makeGrid()
+  const _wrap = host.querySelector('.cg-wrap')
+  grid.openSettings('text')
+  press('fontSize:huge')
+  press('rowHeight:40')
+  assert.equal(_wrap.style.getPropertyValue('--cg-font-size'), '20px')
+  assert.equal(_wrap.style.getPropertyValue('--cg-row-height'), '40px')
+  press('save')
+  grid.openSettings('action')
+  press('handleSize:large')
+  assert.equal(_wrap.style.getPropertyValue('--cg-handle-size'), '24px')
+  press('save')
+  assert.deepEqual([saved.value.appearance.fontSize, saved.value.appearance.rowHeight, saved.value.appearance.handleSize], ['huge', 40, 'large'])
+  // 개발자가 크기를 정한 표에서도 사이트 크기로 돌아갈 수 있다
+  const _b = makeGrid({ grid: { defaultAppearance: { fontSize: 'large' } } })
+  _b.grid.setAppearance({ fontSize: 'site' })
+  assert.equal(_b.host.querySelector('.cg-wrap').style.getPropertyValue('--cg-font-size'), '')
+})
+
+test('불러오는 중: 행이 없으면 회색 줄, 있으면 행은 두고 표시만, "없음" 문구는 끝난 뒤', () => {
+  const { grid, host } = makeGrid({ grid: { rows: [], loading: true } })
+  assert.equal(host.querySelectorAll('tr.cg-skeleton').length, 5)
+  assert.equal(host.querySelector('.cg-empty'), null)
+  assert.equal(host.querySelector('.cg-scroll').getAttribute('aria-busy'), 'true')
+  grid.setOptions({ rows: [{ id: 1, name: '가', memo: '' }], loading: false })
+  assert.equal(host.querySelectorAll('tr.cg-skeleton').length, 0)
+  assert.equal(host.querySelector('.cg-loading').hidden, true)
+  assert.equal(host.querySelector('.cg-scroll').hasAttribute('aria-busy'), false)
+  grid.setLoading(true)
+  assert.equal(grid.isLoading(), true)
+  assert.equal(host.querySelectorAll('tr.cg-row').length, 1)
+  assert.equal(host.querySelector('.cg-loading').textContent, '불러오는 중')
+  grid.setOptions({ rows: [], loading: false })
+  assert.ok(host.querySelector('.cg-empty'))
+})
+
+test('불러오는 중에 행을 비워도 페이지 줄 자리는 남고, 끝나면 다시 맞춰진다', () => {
+  const { grid, host } = makeGrid({ grid: { paging: { pageSize: 1 } } })
+  const _pager = host.querySelector('.cg-pager')
+  grid.setOptions({ rows: [], loading: true })
+  assert.equal(_pager.hidden, false)
+  assert.ok(_pager.classList.contains('cg-pager-wait'))
+  grid.setLoading(false)
+  assert.equal(_pager.classList.contains('cg-pager-wait'), false)
 })
 
 test('설정 창 내 세팅: 적용은 취소해도 남고, [되돌리기]는 적용 전으로', () => {

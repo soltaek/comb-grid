@@ -122,6 +122,20 @@ test('디버그: copy()는 상태와 기록을 글로 (값 없음)', () => {
   grid.destroy()
 })
 
+test('디버그: 불러오는 중 시작·끝과 보기 설정 바뀜을 적는다', () => {
+  let grid
+  const text = capture(() => {
+    grid = new CombGrid(host('busy'), { rowKey: 'id', rows: [], settings: false, columns, plugins: [debug()] })
+    grid.setLoading(true)
+    grid.setAppearance({ rowHeight: 40 })
+    grid.setOptions({ rows: [{ id: 1, name: '가' }], loading: false })
+  })
+  assert.equal(text.match(/시작 · 있던 행 0/g)?.length, 1)
+  assert.match(text, /끝 · \d+ms · 받은 행 1/)
+  assert.match(text, /rowHeight 기본 → 40/)
+  grid.destroy()
+})
+
 test('디버그 플러그인을 안 붙이면 본체는 그대로 (감싼 함수 없음)', () => {
   const grid = new CombGrid(host(), { rowKey: 'id', rows: [], settings: false, columns })
   assert.equal(Object.prototype.hasOwnProperty.call(grid, 'setOptions'), false)

@@ -235,6 +235,23 @@ test('쪽 번호: block은 10쪽 묶음, slide는 지금 쪽 가운데·끝에�
   assert.deepEqual(visiblePages(1, 0, 'block', 10), [])
 })
 
+test('쪽 번호 ellipsis: 첫·끝 쪽은 늘, …까지 합친 자리 수는 늘 7, 한 쪽만 빠지면 그 번호', () => {
+  assert.deepEqual(visiblePages(1, 7, 'ellipsis', 10), [1, 2, 3, 4, 5, 6, 7])
+  assert.deepEqual(visiblePages(1, 55, 'ellipsis', 10), [1, 2, 3, 4, 5, 55])
+  assert.deepEqual(visiblePages(6, 55, 'ellipsis', 10), [1, 5, 6, 7, 55])
+  assert.deepEqual(visiblePages(55, 55, 'ellipsis', 10), [1, 51, 52, 53, 54, 55])
+  assert.deepEqual(visiblePages(1, 0, 'ellipsis', 10), [])
+  for (const pages of [8, 9, 10, 55]) {
+    for (let page = 1; page <= pages; page++) {
+      const _numbers = visiblePages(page, pages, 'ellipsis', 10)
+      const _gaps = _numbers.filter((n, i) => i > 0 && n > _numbers[i - 1] + 1)
+      assert.equal(_numbers.length + _gaps.length, 7, `${page}/${pages}`)
+      assert.ok(_numbers.includes(page))
+      for (const n of _gaps) assert.ok(n - _numbers[_numbers.indexOf(n) - 1] > 2, `한 쪽만 빠짐: ${page}/${pages}`)
+    }
+  }
+})
+
 test('설정의 한 쪽 행 수·쪽 넘김 모양은 맞는 값만 남는다', () => {
   assert.deepEqual(normalizeSettings({ v: 1, pageSize: 50, pagingStyle: 'slide' }), { v: 1, pageSize: 50, pagingStyle: 'slide' })
   assert.deepEqual(normalizeSettings({ v: 1, pageSize: -1, pagingStyle: 'x' }), { v: 1 })
@@ -351,6 +368,10 @@ test('거르기 도우미: 범위 글 읽기·날짜 다듬기·형식 검사·�
   assert.equal(isFilterTextValid('date', '2025-01~2025-03'), true)
   assert.equal(isFilterTextValid('text', '아무 글'), true)
   assert.deepEqual(filterOptionsOf(F_COLUMNS[4], F_ROWS), ['물품', '용역'])
+  // 고치지 않는 칸도 filter: 'select' + options면 그 목록·이름으로 거른다
+  const _state = { key: 's', title: '상태', filter: 'select', options: [{ value: 'A', label: '접수' }, { value: 'B', label: '완료' }] }
+  assert.deepEqual(filterOptionsOf(_state, [{ s: 'A' }]), ['접수', '완료'])
+  assert.deepEqual(filterRows([{ s: 'A' }, { s: 'B' }], [_state], { s: { values: ['완료'] } }), [{ s: 'B' }])
   assert.deepEqual(filterOptionsOf({ key: 'name', title: '' }, [{ name: 'b' }, { name: '' }, { name: 'a10' }, { name: 'a9' }]), ['a9', 'a10', 'b', ''])
 })
 
@@ -359,7 +380,7 @@ import { normalizeAppearance, appearanceVars, isDark, THEMES, COLOR_CHOICES, sav
 
 test('보기 설정: 저장 값 다듬기', () => {
   assert.deepEqual(normalizeAppearance(null), { v: 1 })
-  assert.deepEqual(normalizeAppearance({ theme: 'warm', colors: { head: '#ffffff', even: 'red', bad: '#000000' }, fontSize: 'huge', density: 'compact', striped: false, sortIndicator: 'always', font: 'Comic' }),
+  assert.deepEqual(normalizeAppearance({ theme: 'warm', colors: { head: '#ffffff', even: 'red', bad: '#000000' }, fontSize: 'giant', rowHeight: 7, handleSize: 'x', density: 'compact', striped: false, sortIndicator: 'always', font: 'Comic' }),
     { v: 1, theme: 'warm', colors: { head: '#ffffff' }, density: 'compact', striped: false, sortIndicator: 'always' })
 })
 

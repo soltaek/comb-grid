@@ -211,7 +211,7 @@ export interface CombGridColumn<R = AnyRow> {
   headerClassName?: string
   /**
    * 머리글 아래 거르기 칸 (기본 없음). true = 칸 형식대로(글자 = 포함, 숫자·금액 = 범위 "10~20", 날짜 = 범위 "2025-01~2025-03", 목록·참거짓 = 여러 개 고르기).
-   * 'select'로 주면 글자 칸도 값 목록에서 고른다(값은 행에서 모음)
+   * 'select'로 주면 글자 칸도 값 목록에서 고른다(options가 있으면 그 목록, 없으면 받은 행에서 모음. 서버 페이지는 options를 줄 것)
    */
   filter?: boolean | FilterKind
   /** 엑셀·CSV 저장에 넣을지 (기본 true, 선택·단추 칸은 늘 빠짐) */
@@ -353,8 +353,8 @@ export interface GridSettings {
   filters?: GridFilters
 }
 
-/** 쪽 넘김 모양: block = 10쪽씩 묶음(기본), slide = 지금 쪽 앞뒤 */
-export type PagingStyle = 'block' | 'slide'
+/** 쪽 넘김 모양: block = 10쪽씩 묶음(기본), slide = 지금 쪽 앞뒤, ellipsis = 첫·끝 쪽을 늘 보이고 사이는 … */
+export type PagingStyle = 'block' | 'slide' | 'ellipsis'
 
 /**
  * 쪽 넘김 (paging). 표 아래에 [총 건수] [쪽 단추] [한 쪽에 N행].
@@ -578,6 +578,7 @@ export interface CombGridColors {
 /** 화면 문구. 기본은 한국어, texts 옵션으로 바꾼다 */
 export interface CombGridTexts {
   empty: string
+  loading: string
   pageSortHint: string
   chooserTitle: string
   chooserHelp: string
@@ -615,12 +616,18 @@ export interface CombGridTexts {
   fontNormal: string
   fontLarge: string
   fontXlarge: string
+  fontXxlarge: string
+  fontHuge: string
+  fontSizeSite: string
   viewFont: string
   fontSite: string
   viewDensity: string
   densityCompact: string
   densityNormal: string
   densityComfortable: string
+  viewRowHeight: string
+  rowHeightNone: string
+  viewHandleSize: string
   viewStriped: string
   viewSortAlways: string
   viewFloatingHeader: string
@@ -633,6 +640,7 @@ export interface CombGridTexts {
   pagingStyle: string
   pagingBlock: string
   pagingSlide: string
+  pagingEllipsis: string
   tabReset: string
   settingsDone: string
   /** 거르기 */
@@ -1121,6 +1129,11 @@ export interface CombGridOptions<R = AnyRow> {
   rowClassName?: (row: R) => string | undefined
   emptyText?: string
   emptyClassName?: string
+  /**
+   * 목록을 불러오는 중 (기본 false). 행이 없으면 회색 줄, 있으면 행을 흐리게 두고 도는 표시. 금방 끝나면 아무것도 안 보인다.
+   * 켠 동안에는 "데이터 없음" 문구가 나오지 않는다. 메서드로는 setLoading()
+   */
+  loading?: boolean
 
   /**
    * 카드 보기 (휴대폰): 그리드 폭이 이 값(px)보다 좁으면 표 대신 카드로 그린다. true = 600, 기본 꺼짐.

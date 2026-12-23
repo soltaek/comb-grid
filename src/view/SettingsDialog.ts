@@ -7,7 +7,7 @@
  * - 바꾼 것이 있는 묶음은 목록에 점, 맨 위 "설정 찾기"로 모든 묶음에서 찾기
  * <dialog>라 바깥은 막힌다. 휴대폰에서는 화면 가득.
  */
-import { COLOR_CHOICES, COLOR_ITEMS, FIT_MAX_CHOICES, SORT_COLORS, sortColorValue, themeOf, type Appearance, type AppearanceKey, type AppearancePreset, type ColorItem, type GridTheme, type SharedAppearance, type SortColor, type TableAppearance } from '../core/appearance.js'
+import { COLOR_CHOICES, COLOR_ITEMS, FIT_MAX_CHOICES, FONT_SIZES, ROW_HEIGHT_CHOICES, SORT_COLORS, sortColorValue, themeOf, type Appearance, type AppearanceKey, type AppearancePreset, type ColorItem, type GridTheme, type SharedAppearance, type SortColor, type TableAppearance } from '../core/appearance.js'
 import { ownValue } from '../core/layers.js'
 import type { AnyRow, CombGridTexts, PagingStyle } from '../core/types.js'
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
@@ -62,6 +62,8 @@ export interface SettingsTarget<R = AnyRow> {
     cardView?: boolean
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
     fallback: { striped: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
+    /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
+    siteFontSize: number
     change(patch: Partial<Appearance>): void
     /** 쪽 넘김이 있는 표. blockSize = 번호 묶음 크기 */
     paging?: { blockSize: number }
@@ -220,9 +222,9 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
     look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'currentRow', 'sortIndicator'],
-    text: ['fontSize', 'font', 'density', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
+    text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
     page: ['pagingStyle', 'pagerPosition', 'summaryPosition', 'viewSwitch', 'cardSize'],
-    action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'enterMove', 'askConfirm'],
+    action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'handleSize', 'enterMove', 'askConfirm'],
   }
   const _tableKeysOf: Partial<Record<SettingsSection, (keyof TableItems)[]>> = { look: ['tree', 'merge'], page: ['pageSize', 'summary'] }
   const _isChanged = (section: SettingsSection) => {
@@ -443,13 +445,17 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   }
 
   const _textPanel = (): HTMLElement[] => [
+    // 아무것도 안 고르면 사이트 글자 크기를 따르므로, "기본"에 "보통"이 아니라 그 크기를 보인다
     _choice('fontSize', _texts.viewFontSize, [
-      { value: 'small', text: _texts.fontSmall }, { value: 'normal', text: _texts.fontNormal }, { value: 'large', text: _texts.fontLarge }, { value: 'xlarge', text: _texts.fontXlarge },
-    ], 'normal'),
+      { value: 'site', text: [_texts.fontSizeSite, _a!.siteFontSize].filter(Boolean).join(' ') },
+      ...([['small', _texts.fontSmall], ['normal', _texts.fontNormal], ['large', _texts.fontLarge], ['xlarge', _texts.fontXlarge], ['xxlarge', _texts.fontXxlarge], ['huge', _texts.fontHuge]] as const)
+        .map(([value, text]) => ({ value, text: `${text} ${FONT_SIZES[value]}` })),
+    ], 'site'),
     _fontRow(),
     _choice('density', _texts.viewDensity, [
       { value: 'compact', text: _texts.densityCompact }, { value: 'normal', text: _texts.densityNormal }, { value: 'comfortable', text: _texts.densityComfortable },
     ], 'normal'),
+    _choice('rowHeight', _texts.viewRowHeight, ROW_HEIGHT_CHOICES.map((n) => ({ value: n, text: n ? String(n) : _texts.rowHeightNone })), 0),
     _onOff('oneLine', _texts.viewOneLine, false),
     buildElement('p', { className: 'cg-set-scope', text: _texts.viewOneLineHelp }),
     _choice('fitMax', _texts.viewFitMax, FIT_MAX_CHOICES.map((n) => ({ value: n, text: String(n) })), _a!.fallback.fitMax),
@@ -471,7 +477,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     return [
       ...(_size ? [_choiceRow('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: String(n) })), _size, (value) => _setTable({ pageSize: value }))] : []),
       ...(_a?.paging ? [
-        _choice('pagingStyle', _texts.pagingStyle, [{ value: 'block', text: _texts.pagingBlock.replace('{n}', String(_a.paging.blockSize)) }, { value: 'slide', text: _texts.pagingSlide }], _a.fallback.pagingStyle),
+        _choice('pagingStyle', _texts.pagingStyle, [{ value: 'block', text: _texts.pagingBlock.replace('{n}', String(_a.paging.blockSize)) }, { value: 'slide', text: _texts.pagingSlide }, { value: 'ellipsis', text: _texts.pagingEllipsis }], _a.fallback.pagingStyle),
         _choice('pagerPosition', _texts.viewPagerPosition, [{ value: 'bottom', text: _texts.pagerBottom }, { value: 'top', text: _texts.pagerTop }], 'bottom'),
       ] : []),
       ..._tableOnOff('summary', _texts.viewSummary),
@@ -496,6 +502,8 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
         _onOff('freezable', _texts.viewFreezable, true),
         _choiceRow('rowFreeze', _texts.viewRowFreeze, _onOffChoices, _settingOf('rowFreeze', _rowFreezeDefault), _setRowFreeze),
         ...((_now().rowFreeze ?? _rowFreezeDefault) && _isPageScroll() ? [buildElement('p', { className: 'cg-set-scope', text: _texts.rowFreezeNeedsInner })] : []),
+        // 손잡이가 하나도 안 나오는 표에는 크기도 안 보인다
+        ...((_now().freezable ?? true) || (_now().rowFreeze ?? _rowFreezeDefault) ? [_choice('handleSize', _texts.viewHandleSize, [{ value: 'small', text: _texts.fontSmall }, { value: 'normal', text: _texts.fontNormal }, { value: 'large', text: _texts.fontLarge }], 'normal')] : []),
       ] : []),
       ...(_a!.editable ? [_choice('enterMove', _texts.viewEnterMove, [{ value: 'down', text: _texts.enterDown }, { value: 'right', text: _texts.enterRight }, { value: 'stay', text: _texts.enterStay }], 'down')] : []),
       ...(_a!.hasConfirm ? [_onOff('askConfirm', _texts.viewAskConfirm, true)] : []),

@@ -418,6 +418,15 @@ export class CombGrid<R = AnyRow> {
     this.setOptions({ rows })
   }
 
+  /** 목록을 불러오는 중 표시 켜고 끄기 (행은 건드리지 않는다) */
+  setLoading(on: boolean): void {
+    if (on !== !!this.options.loading) this.setOptions({ loading: on })
+  }
+
+  isLoading(): boolean {
+    return !!this.options.loading
+  }
+
   setColumns(columns: CombGridColumn<R>[]): void {
     this.setOptions({ columns })
   }
@@ -1020,6 +1029,7 @@ export class CombGrid<R = AnyRow> {
               pagingStyle: _paging?.style ?? 'block',
               fitMax: this.options.maxFitWidth ?? 600,
             },
+            siteFontSize: this.view.siteFontSize(),
             change: (patch) => this.setAppearance(patch),
             paging: _paging ? { blockSize: _paging.blockSize ?? 10 } : undefined,
             editable: this.options.columns.some((c) => !!c.editable),
@@ -2434,6 +2444,8 @@ export class CombGrid<R = AnyRow> {
       rowClassName: this.options.rowClassName,
       emptyText: this.options.emptyText ?? this.texts.empty,
       emptyClassName: this.options.emptyClassName,
+      loading: !!this.options.loading,
+      loadingText: this.texts.loading,
       resizable: this.options.resizable !== false,
       columnMove: this.options.columnMove !== false && this.options.saveColumns !== 'width',
       maxFitWidth: this.appearance.fitMax ?? this.options.maxFitWidth ?? 600,
@@ -2488,7 +2500,7 @@ export class CombGrid<R = AnyRow> {
    */
   private fontScale(): number {
     const _size = this.appearance.fontSize
-    return _size ? FONT_SIZES[_size] / FONT_SIZES.normal : 1
+    return _size && _size !== 'site' ? FONT_SIZES[_size] / FONT_SIZES.normal : 1
   }
 
   /** 화면에 넘길 칸: px 폭을 글자 크기 비율로 */

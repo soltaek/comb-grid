@@ -56,6 +56,15 @@ export function fillCell<R>(node: HTMLElement, row: R, rowKey: string, rowIndex:
 }
 
 export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
+  if (!state.rows.length && state.loading) {
+    return Array.from({ length: 4 }, () => {
+      const _card = Object.assign(document.createElement('div'), { className: 'cg-card cg-skeleton', ariaHidden: 'true' })
+      const _body = Object.assign(document.createElement('div'), { className: 'cg-card-body' })
+      for (let i = 0; i < 2; i++) _body.appendChild(Object.assign(document.createElement('span'), { className: 'cg-skeleton-bar' }))
+      _card.appendChild(_body)
+      return _card
+    })
+  }
   if (!state.rows.length) {
     const _empty = document.createElement('div')
     _empty.className = ['cg-empty', 'cg-card-empty', state.emptyClassName].filter(Boolean).join(' ')

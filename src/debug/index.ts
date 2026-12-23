@@ -288,12 +288,28 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
     original.call(this, name, payload)
   }))
   let _shown = -1
+  let _loadingFrom: number | null = null
+  let _lastLook = JSON.stringify(entry.grid.getAppearance())
   _undo.push(wrap(inner, 'render', (original) => function (this: Inner<AnyRow>) {
     const _start = performance.now()
     original.call(this)
     if (!isOn(entry)) return
     const _elapsed = Math.round(performance.now() - _start)
     const _rows = inner.displayedRows.length
+    // 불러오는 중: 켜고 끈 때와 걸린 시간 (끄는 것을 잊으면 "끝"이 안 찍힌다)
+    if (!!inner.options.loading !== (_loadingFrom !== null)) {
+      record(entry, '불러오는 중', inner.options.loading ? `시작 · 있던 행 ${inner.options.rows?.length ?? 0}` : `끝 · ${Math.round(_start - _loadingFrom!)}ms · 받은 행 ${inner.options.rows?.length ?? 0}`)
+      _loadingFrom = inner.options.loading ? _start : null
+    }
+    // 모양 설정이 바뀜 (어느 단계에서 정한 값이든 지금 쓰는 값으로)
+    const _look = JSON.stringify(entry.grid.getAppearance())
+    if (_look !== _lastLook) {
+      const _before = JSON.parse(_lastLook) as Record<string, unknown>
+      const _now = JSON.parse(_look) as Record<string, unknown>
+      const _changed = [...new Set([...Object.keys(_before), ...Object.keys(_now)])].filter((k) => JSON.stringify(_before[k]) !== JSON.stringify(_now[k]))
+      record(entry, '보기 설정', _changed.map((k) => `${k} ${JSON.stringify(_before[k]) ?? '기본'} → ${JSON.stringify(_now[k]) ?? '기본'}`).join(' · '))
+      _lastLook = _look
+    }
     if (_elapsed > SLOW_RENDER) record(entry, '느린 그리기', `${_elapsed}ms · 보이는 행 ${_rows}`, 'warn')
     if (_rows !== _shown) record(entry, '보이는 행', `${_rows}행 (받은 행 ${inner.options.rows?.length ?? 0})`)
     _shown = _rows
@@ -315,6 +331,8 @@ function snapshot(entry: Entry): Record<string, unknown> {
     행: _grid.getRows().length,
     보이는행: _inner.displayedRows.length,
     고칠칸: _inner.options.readOnly ? '없음 (readOnly)' : _grid.getColumns().filter((c) => c.column.editable).map((c) => `${c.column.key}(${c.column.editor ?? 'text'})`).join(', ') || '없음',
+    불러오는중: _grid.isLoading() ? '예' : '아니요',
+    보기설정: JSON.stringify(_grid.getAppearance()),
     올리는중: _grid.isUploading() ? '있음' : '없음',
     읽은설정: Object.keys(_grid.getSettings() ?? {}).filter((k) => k !== 'v').join(', ') || '없음',
     바뀐것: `추가 ${_changes.added.length} · 수정 ${_changes.modified.length} · 삭제 ${_changes.removed.length}`,

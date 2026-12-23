@@ -107,6 +107,9 @@ export interface ViewState<R = AnyRow> {
   rowClassName?: (row: R) => string | undefined
   emptyText: string
   emptyClassName?: string
+  /** 목록을 불러오는 중 */
+  loading: boolean
+  loadingText: string
   resizable: boolean
   /** 머리글 끌어 컬럼 순서 바꾸기 */
   columnMove: boolean
@@ -278,6 +281,8 @@ export interface View<R = AnyRow> {
   showToast(message: string): void
   /** 칸 키 → 지금 그려진 머리글 폭 px (좁은 화면 카드 보기 등 표가 없으면 빈 값) */
   columnWidths(): Record<string, number>
+  /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
+  siteFontSize(): number
   /** 내용에 딱 맞는 컬럼 폭 px (표로 그려져 있지 않으면 null) */
   fitWidth(key: string): number | null
   /** 머리글 배경·글자색 (화면 테마) */
@@ -371,6 +376,9 @@ export class TableView<R = AnyRow> implements View<R> {
   private buttonIndex = 0
   private wrap: HTMLDivElement
   private freezeBar: HTMLDivElement
+  private loadingBox: HTMLDivElement
+  /** 마지막으로 그린 행 수: 불러오는 동안 행을 비워도 회색 줄로 비슷한 높이를 지킨다 */
+  private lastRowCount = 0
   private freezeHandle: HTMLButtonElement
   /** 머리글 맨 윗선의 파란 굵은 줄: 고정된 칸 폭만큼 */
   private freezeTrack: HTMLDivElement
@@ -575,13 +583,68 @@ export class TableView<R = AnyRow> implements View<R> {
     }, { passive: true })
     document.addEventListener('scroll', this.onPageScroll, { capture: true, passive: true })
     window.addEventListener('resize', this.onPageScroll, { passive: true })
+    this.loadingBox = document.createElement('div')
+    this.loadingBox.className = 'cg-loading'
+    this.loadingBox.setAttribute('role', 'status')
+    this.loadingBox.hidden = true
     this.wrap.append(this.floatBar)
-    this.wrap.append(this.viewBar, this.freezeBar, this.scroll, this.status, this.pagerBox, this.freezeGuide, this.rowBar, this.rowGuide, this.live, this.toast)
+    this.wrap.append(this.viewBar, this.freezeBar, this.scroll, this.status, this.pagerBox, this.freezeGuide, this.rowBar, this.rowGuide, this.loadingBox, this.live, this.toast)
     host.appendChild(this.wrap)
     this.bindFreezeHandle()
     this.bindRowHandle()
     this.bindTip()
     if (typeof ResizeObserver !== 'undefined') this.resizeObserver = new ResizeObserver(() => this.queueLayout())
+  }
+
+  /** 표를 넣은 자리의 글자 크기 px: 사용자가 크기를 고르지 않았을 때 보이는 크기 (잴 수 없으면 0) */
+  siteFontSize(): number {
+    const _host = this.wrap.parentElement
+    if (!_host) return 0
+    const _style = getComputedStyle(_host)
+    const _own = _style.getPropertyValue('--cg-font-size').trim()
+    return Math.round(parseFloat(_own.endsWith('px') ? _own : _style.fontSize)) || 0
+  }
+
+  /**
+   * 불러오는 중 표시. 행이 있으면 흐리게 두고 가운데에 도는 표시, 없으면 회색 줄(buildSkeleton·renderCards)만 보인다.
+   * 금방 끝날 때 깜빡이지 않게 늦게 나타나는 것은 CSS가 한다. 누르는 것은 막지 않는다
+   */
+  private drawLoading(state: ViewState<R>): void {
+    const _isEmpty = !state.rows.length
+    this.wrap.classList.toggle('cg-is-loading', state.loading)
+    this.loadingBox.classList.toggle('cg-loading-empty', _isEmpty)
+    if (state.loading) this.scroll.setAttribute('aria-busy', 'true')
+    else this.scroll.removeAttribute('aria-busy')
+    const _wasOn = !this.loadingBox.hidden
+    this.loadingBox.hidden = !state.loading
+    if (!state.loading) {
+      this.loadingBox.replaceChildren()
+      return
+    }
+    // 머리글은 가리지 않는다. 불러오는 중에 다시 그려도 자리만 맞추고 도는 표시는 그대로 (처음부터 다시 나타나지 않게)
+    const _headHeight = this.isCardMode ? 0 : (this.table.tHead?.offsetHeight ?? 0)
+    this.loadingBox.style.top = `${this.scroll.offsetTop + _headHeight}px`
+    this.loadingBox.style.height = `${Math.max(0, this.scroll.offsetHeight - _headHeight)}px`
+    if (_wasOn) return
+    const _mark = document.createElement('div')
+    _mark.className = 'cg-loading-mark'
+    _mark.append(Object.assign(document.createElement('span'), { className: 'cg-loading-spin', ariaHidden: 'true' }), state.loadingText)
+    this.loadingBox.appendChild(_mark)
+  }
+
+  /** 불러오는 중인데 행이 없을 때의 회색 줄. 바로 앞에 보이던 행 수만큼(5~20줄) 그려 표 높이가 덜 출렁이게 한다 */
+  private buildSkeleton(body: HTMLTableSectionElement, columnCount: number): void {
+    const _count = Math.min(20, Math.max(5, this.lastRowCount))
+    for (let i = 0; i < _count; i++) {
+      const _tr = body.insertRow()
+      _tr.className = 'cg-skeleton'
+      _tr.setAttribute('aria-hidden', 'true')
+      for (let c = 0; c < Math.max(1, columnCount); c++) {
+        const _td = _tr.insertCell()
+        _td.className = 'cg-td'
+        _td.appendChild(Object.assign(document.createElement('span'), { className: 'cg-skeleton-bar' }))
+      }
+    }
   }
 
   columnWidths(): Record<string, number> {
@@ -737,6 +800,10 @@ export class TableView<R = AnyRow> implements View<R> {
 
   /** 표 아래 쪽 넘김 줄 */
   private drawPager(state: ViewState<R>): void {
+    // 불러오는 동안 행을 비워 쪽 수가 없어지면 자리만 남긴다 (표 아래가 올라왔다 내려가지 않게)
+    const _isWaiting = !state.pager && state.loading && !this.pagerBox.hidden && this.pagerBox.childElementCount > 0
+    this.pagerBox.classList.toggle('cg-pager-wait', _isWaiting)
+    if (_isWaiting) return
     this.pagerBox.hidden = !state.pager
     if (!state.pager) { this.pagerBox.replaceChildren(); return }
     renderPager(this.pagerBox, state.pager, {
@@ -849,6 +916,8 @@ export class TableView<R = AnyRow> implements View<R> {
       this.cards.replaceChildren()
       this.drawTable(state, _visible)
     }
+    if (state.rows.length) this.lastRowCount = state.rows.length
+    this.drawLoading(state)
     this.syncSide(state, _cardMode && !_narrow)
     if (_cardFocus) this.cards.querySelector<HTMLElement>(`.cg-card[data-key="${CSS.escape(_cardFocus)}"]`)?.focus({ preventScroll: true })
     const _dropped = this.editing && !this.editing.done && !_keep ? this.editing : null
@@ -3520,6 +3589,10 @@ export class TableView<R = AnyRow> implements View<R> {
 
   private buildBody(state: ViewState<R>, visible: CombGridColumn<R>[]): HTMLTableSectionElement {
     const _tbody = document.createElement('tbody')
+    if (!state.rows.length && state.loading) {
+      this.buildSkeleton(_tbody, visible.length)
+      return _tbody
+    }
     if (!state.rows.length) {
       const _td = _tbody.insertRow().insertCell()
       _td.colSpan = Math.max(1, visible.length)

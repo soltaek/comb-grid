@@ -10,6 +10,7 @@ export const APPEARANCE_KEYS: AppearanceKey[] = [
   'theme', 'colors', 'fontSize', 'font', 'density', 'striped', 'sortIndicator', 'floatingHeader', 'freezable', 'rowFreeze',
   'scrollMode', 'summaryPosition', 'currentRow', 'gridLines', 'lineTone', 'cellText', 'oneLine', 'fitMax', 'headWeight', 'headWrap',
   'negativeRed', 'emptyMark', 'dateFormat', 'enterMove', 'askConfirm', 'pagerPosition', 'pagingStyle', 'cardSize', 'sortColor', 'viewSwitch',
+  'rowHeight', 'handleSize',
 ]
 
 type Values = Record<string, unknown>

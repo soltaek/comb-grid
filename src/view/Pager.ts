@@ -1,9 +1,11 @@
 import { formatNumber } from '../i18n/index.js'
 import { icon } from '../icons.js'
+import type { PagingStyle } from '../core/types.js'
 /**
  * 쪽 넘김 줄 (paging): 표 아래 [총 건수] [쪽 단추] [한 쪽에 N행].
  * - block(기본): 10쪽씩 묶음. « 처음 · ‹ 이전 묶음 · 1…10 · › 다음 묶음 · » 끝 (한국 업무 화면에 익숙한 방식)
  * - slide: 지금 쪽 앞뒤. « 처음 · ‹ 이전 쪽 · 4 5 [6] 7 8 · › 다음 쪽 · » 끝
+ * - ellipsis: 첫 쪽과 끝 쪽을 늘 보임. ‹ 이전 쪽 · 1 … 5 [6] 7 … 55 · › 다음 쪽 (« »는 좁을 때만)
  * 단추는 숨기지 않고 끈다(쪽 번호 자리가 흔들리지 않게). 좁으면(compact) ‹ 6 / 758 › 로 줄인다.
  */
 export interface PagerModel {
@@ -12,7 +14,7 @@ export interface PagerModel {
   pages: number
   pageSize: number
   pageSizes: number[]
-  style: 'block' | 'slide'
+  style: PagingStyle
   blockSize: number
   /** 총 건수 글자 ("총 75,701건" / "1,000건 이상") */
   totalText: string
@@ -58,9 +60,22 @@ const button = (text: string | Node, label: string, disabled: boolean, onClick: 
   return _button
 }
 
-/** 보일 쪽 번호들 */
-export function visiblePages(page: number, pages: number, style: 'block' | 'slide', blockSize: number): number[] {
+/** 줄임표 모양의 자리 수: 첫 쪽 · … · 앞 · 지금 · 뒤 · … · 끝 쪽 */
+const ELLIPSIS_SLOTS = 7
+
+/**
+ * 보일 쪽 번호들. ellipsis는 번호가 건너뛴 곳이 … 자리다.
+ * 쪽을 옮겨도 단추가 움직이지 않게 …까지 합친 자리 수가 늘 같고, 한 쪽만 건너뛸 때는 … 대신 그 번호가 나온다
+ */
+export function visiblePages(page: number, pages: number, style: PagingStyle, blockSize: number): number[] {
   if (pages < 1) return []
+  if (style === 'ellipsis') {
+    if (pages <= ELLIPSIS_SLOTS) return Array.from({ length: pages }, (_, i) => i + 1)
+    const _run = ELLIPSIS_SLOTS - 2
+    if (page < _run) return [...Array.from({ length: _run }, (_, i) => i + 1), pages]
+    if (page > pages - _run + 1) return [1, ...Array.from({ length: _run }, (_, i) => pages - _run + 1 + i)]
+    return [1, page - 1, page, page + 1, pages]
+  }
   const _size = Math.max(1, blockSize)
   let _first: number
   let _last: number
@@ -103,7 +118,16 @@ export function renderPager(box: HTMLElement, model: PagerModel, handlers: Pager
   _first.dataset.focusKey = 'first'; _prev.dataset.focusKey = 'prev'; _next.dataset.focusKey = 'next'; _last.dataset.focusKey = 'last'
   const _list = document.createElement('span')
   _list.className = 'cg-pager-numbers'
+  box.classList.toggle('cg-pager-ellipsis', model.style === 'ellipsis')
+  let _before = 0
   for (const n of _numbers) {
+    if (model.style === 'ellipsis' && n > _before + 1) {
+      const _gap = document.createElement('span')
+      _gap.className = 'cg-page-gap'
+      _gap.textContent = '…'
+      _list.appendChild(_gap)
+    }
+    _before = n
     const _isCurrent = n === _page
     const _number = button(formatNumber(n), _t.pagerPage.replace('{n}', formatNumber(n)), _isCurrent && !model.activeReload, () => handlers.page(n), 'cg-page')
     _number.dataset.focusKey = `p${n}`
