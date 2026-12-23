@@ -89,6 +89,49 @@ export function moveItem<T extends OrderItem>(list: T[], from: number, to: numbe
 }
 
 /**
+ * 묶음을 path로 바꾼 컬럼(들)을 list에 넣을 자리. to = 놓은 자리(0..length).
+ * path 묶음이 이미 있으면 그 안으로, 안쪽 묶음이 아직 없으면 바깥 묶음 안에서 다른 묶음을 쪼개지 않는 자리로 고친다
+ */
+export function joinPosition(list: OrderItem[], path: string[], to: number): number {
+  let _level = path.length
+  while (_level > 0 && !list.some((x) => samePrefix(groupPath(x.group), path, _level))) _level--
+  return place(list, to, path.slice(0, _level), _level, true)
+}
+
+/** item과 가장 안쪽까지 같은 묶음의 끝 다음 자리 (같은 묶음이 없으면 -1) */
+function groupEnd(list: OrderItem[], item: OrderItem): number {
+  const _path = groupPath(item.group)
+  for (let level = _path.length; level > 0; level--) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (samePrefix(groupPath(list[i].group), _path, level)) return i + 1
+    }
+  }
+  return -1
+}
+
+/** 숨긴 컬럼을 다시 보일 때 들어갈 자리: 자기 묶음의 끝, 묶음이 없거나 같은 묶음이 안 보이면 맨 뒤 */
+export function shownPosition(shown: OrderItem[], item: OrderItem): number {
+  const _end = groupEnd(shown, item)
+  return _end < 0 ? shown.length : _end
+}
+
+/**
+ * 보이는 컬럼만의 새 순서(shown)를 숨긴 것까지 든 전체 목록(all)에 옮긴다.
+ * 숨긴 컬럼은 자기 묶음 끝에, 묶음이 없으면 원래 앞에 있던 컬럼 뒤에 (묶음 가운데는 피함)
+ */
+export function arrangeShown<T extends OrderItem>(all: T[], shown: T[]): T[] {
+  const _shownKeys = new Set(shown.map((x) => x.key))
+  const _result = [...shown]
+  all.forEach((item, i) => {
+    if (_shownKeys.has(item.key)) return
+    let _to = groupEnd(_result, item)
+    if (_to < 0) _to = place(_result, i ? _result.findIndex((x) => x.key === all[i - 1].key) + 1 : 0, [], 0, i > 0)
+    _result.splice(_to, 0, item)
+  })
+  return _result
+}
+
+/**
  * 묶음 덩어리(start..end, level 단계)를 통째로 to 자리로. to는 덩어리를 뺀 목록에서 넣을 자리.
  * 바깥 묶음 안에서만, 같은 단계 다른 묶음 가운데면 그 묶음 끝으로
  */
