@@ -100,7 +100,7 @@ export const ko: CombGridLocale = {
     viewCardSize: '카드 폭',
     cardNarrow: '좁게',
     cardWide: '넓게',
-    mineHelp: '아래 글을 복사해 다른 PC나 동료의 설정 창에 붙여 넣고 [적용]을 누르면 같은 모양이 됩니다.',
+    mineHelp: '아래 글을 복사해 다른 설정 창에 붙여 넣고 [적용]을 누르면 동일하게 적용됩니다.',
     mineOpen: '설정 글 보기',
     mineCopy: '복사',
     mineApply: '적용',
