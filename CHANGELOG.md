@@ -2,6 +2,21 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## 0.4.0 (in development on `feature/pivot`)
+
+### Added
+
+- **Pivot** (`comb-grid/pivot`): `pivot()` turns rows into a grouped table with subtotals, totals, percentages and "top N + others"; `pivotCell()` finds the source rows behind a number; `swapPivot()` swaps rows and columns. Options may still change.
+- **Bars and sparklines in cells**: column option `bar`, column type `spark`.
+- `toolbar: ['expand']`: a button that opens or closes every tree row.
+- `isLast`: rows that stay at the bottom whatever the sort.
+
+### Fixed
+
+- Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
+- The summary row and pasting failed with a very large number of rows (over about 100,000).
+- Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
+
 ## 0.3.0 (2026-12-23)
 
 ### Check when upgrading

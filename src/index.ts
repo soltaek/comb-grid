@@ -16,6 +16,8 @@ export { renderButtons } from './view/buttons.js'
 export { imagesOf, imageText, safeImageUrl } from './core/images.js'
 export type { ImageItem, ImageOptions, ImageValue, UploadContext } from './core/images.js'
 export type { UploadEvent } from './core/types.js'
+// 칸 막대·작은 선
+export type { BarOptions, SparkOptions } from './core/cellCharts.js'
 export { openChoice, openConfirm } from './view/ConfirmDialog.js'
 export { resolveColumns, toColumnSettings, normalizeSettings, cellValue } from './core/columns.js'
 export { nextSort, sortRows, defaultCompare, sortKeyOf, isSortable, sortValueOf } from './core/sort.js'

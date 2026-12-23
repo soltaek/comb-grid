@@ -50,6 +50,10 @@
       "types": "./dist/list/index.d.ts",
       "default": "./dist/list/index.js"
     },
+    "./pivot": {
+      "types": "./dist/pivot/index.d.ts",
+      "default": "./dist/pivot/index.js"
+    },
     "./debug": {
       "types": "./dist/debug/index.d.ts",
       "default": "./dist/debug/index.js"

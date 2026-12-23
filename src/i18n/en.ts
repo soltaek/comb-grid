@@ -208,6 +208,8 @@ export const en: CombGridLocale = {
     linesAll: 'Show all',
     linesNext: 'Show {n} line(s)',
     toolbarOneLine: 'One line',
+    toolbarExpandAll: 'Expand all',
+    toolbarCollapseAll: 'Collapse all',
     viewOneLine: 'Fit to one line',
     viewOneLineHelp: 'Widens columns up to the maximum width so the text fits on one line. Text that is still too long follows "Long text".',
     viewFitMax: 'Maximum width',

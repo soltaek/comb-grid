@@ -242,6 +242,19 @@ Pressing a button runs `actions[name]` (or the built-in `remove`) after the opti
 - The grid never deletes uploaded files. If the user leaves without saving, the file stays on the server, so clean up unused files there. The server must also check type, size and permission itself.
 - Copy, Excel, filter and sort use file names. Pasting text never changes an image. On cards the first image column sits on the left (`card: 'image'`, width `--cg-card-image-width`). See `examples/images.html`.
 
+### Bars and sparklines in cells
+
+```js
+{ key: 'amount', title: 'Amount', editor: 'money', bar: true },                       // a pale bar behind the number
+{ key: 'trend', title: 'Trend', type: 'spark', spark: { labels: ['Jan', 'Feb', …] } }, // value: an array of numbers
+```
+
+- **`bar`**: the length shows the size, starting at 0; negative numbers go left in red. The longest bar is the largest value among all rows the grid holds, so filtering does not change the lengths. With server paging give `bar: { max }`, otherwise the scale changes from page to page. Table view only.
+- **`type: 'spark'`**: a small line (`shape: 'bar'` for columns). `null` breaks the line. Each row has its own scale, so compare shapes, not heights; set `max` to compare heights. The scale includes 0 — use `zero: false` for values such as temperature. `width` and `height` set the size (100 x 24). Hovering shows the values with `labels`.
+- Copy, Excel and filter use the numbers as text. Colors: `--cg-bar`, `--cg-bar-negative`, `--cg-spark`, `--cg-spark-last`, or `color` on the column.
+
+See `examples/cell-charts.html`.
+
 ## Alignment, header groups and merged cells
 
 ```js
@@ -268,7 +281,7 @@ See `examples/layout.html`.
 
 ## Personal settings (the settings window)
 
-CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'settings', 'excel', 'csv', 'columns']`).
+CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'expand', 'settings', 'excel', 'csv', 'columns']`). `'expand'` opens or closes every tree row.
 
 **Every table keeps its own settings.** For each item the grid uses the first value it finds:
 
@@ -351,9 +364,33 @@ new CombGrid(el, {
 - **▸ / ▾** in the tree column (or ← → on the keyboard, like a file explorer) collapses and expands. `expandRow(key)`, `expandAll()`, `collapseAll()`, `isExpanded(key)`, `treeToggle` event. Collapsed rows still count in the summary row and the Excel file.
 - **Sorting** happens among siblings only, so children stay under their parent. A **filter** that matches a child keeps its ancestors visible. **Local paging** pages by top-level rows; children stay on their parent's page.
 - **Tree or flat**: users switch with *Show as tree* in the settings window (saved per table). The flat view keeps each row in its own place (sort by number and options sit at their own numbers) and shows `↳ parent` before child rows (`parentLabel`). To drive it from your own buttons pass `tree.view` and listen to `onTreeViewChange`; `tree.defaultView` only sets the start.
-- **Totals**: `treeSum: 'all'` (own value + all descendants) or `'children'` (descendants only) on a column. That cell is read-only on rows that have children, because it shows a total.
+- **Totals**: `treeSum: 'all'` (own value + all descendants) or `'children'` (descendants only) on a column. That cell is read-only on rows that have children, because it shows a total. Sorting, copying and Excel use the total you see.
 - **Editing**: `addChildRow(parentKey, row?)` inserts after the parent's last descendant and expands it. `removeRows(keys)` removes descendants too unless `{ keepChildren: true }`; `getDescendantKeys(key)` lets you ask first. The built-in **remove** button asks *This row only / Remove all / Cancel* when the row has children. Rows added by pasting past the end are top-level rows.
 - **Cards** indent child cards and show a *▾ n* button on parents. **Excel** groups child rows with the sheet outline (the [–] / [+] at the left) and indents the tree column.
+
+## Pivot (`comb-grid/pivot`)
+
+*Early version: options may still change.* `pivot()` groups rows into a summary table and returns ordinary grid options, so sorting, freezing, Excel and personal settings work as usual.
+
+```js
+import { pivot, pivotCell, swapPivot } from 'comb-grid/pivot'
+
+const shape = {
+  rows: ['region', { key: 'store', title: 'Store', top: 10 }],   // outer → inner; the 10 largest stores, the rest as "Others"
+  columns: ['year'],
+  values: [{ key: 'amount', title: 'Amount' }],                   // sum by default; also count, avg, min, max
+}
+const result = pivot(sales, shape)
+new CombGrid(el, { ...result, sortMode: 'client' })
+```
+
+- **Totals** are calculated from the source rows, so averages and counts are right in subtotals too. Turn them off with `rowTotal: false` and `grandTotal: false`.
+- **`percent`** on a value (`'total'`, `'column'` or `'row'`) shows shares instead of numbers. **`swapPivot(shape)`** swaps rows and columns.
+- **From a number to its rows**: set `pressable: true`, and in `onCellClick` call `pivotCell(result.rows, row, column.key)`. It returns the conditions to send to a server and `match(row)` to filter rows you already have.
+- The server may group the rows first. Sums, minimums and maximums stay correct; averages and counts need the source rows.
+- At most 60 column groups are drawn (`maxColumns`); `pivotInfo(result.rows)` tells how many were left out.
+
+See `examples/pivot.html`.
 
 ## Languages
 
@@ -382,7 +419,7 @@ Built-in icons (toolbar, tree arrow, pager, freeze handle, column grip, view swi
 CombGrid.setIcons({ filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>', close: '<svg viewBox="0 0 16 16">…</svg>' })
 ```
 
-Names: `columns`, `settings`, `filter`, `download`, `chevronRight`, `chevronLeft`, `chevronsLeft`, `chevronsRight`, `close`, `grip`, `moreVertical`, `snowflake`, `cards`, `table`. Buttons keep their text or accessible names; icons are `aria-hidden`.
+Names: `columns`, `settings`, `filter`, `download`, `chevronRight`, `chevronLeft`, `chevronsLeft`, `chevronsRight`, `expandAll`, `collapseAll`, `close`, `grip`, `moreVertical`, `snowflake`, `cards`, `table`. Buttons keep their text or accessible names; icons are `aria-hidden`.
 
 ## Plugins
 
