@@ -32,9 +32,15 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
   get rows(): R[] { return this.core ? this.core.getRows() : this.#rows }
   set rows(value: R[]) { this.#rows = value ?? []; this.update({ rows: this.#rows }) }
 
-  /** 속성으로 못 넘기는 옵션 (함수 등). 넘긴 것만 바뀐다 */
+  /** 속성으로 못 넘기는 옵션 (함수 등). 넘긴 것만 바뀐다. columns·rows가 들어 있으면 그 프로퍼티에 넣은 것과 같다 */
   get options() { return this.#options }
-  set options(value: Partial<CombGridOptions<R>>) { this.#options = { ...value }; this.update(this.#options) }
+  set options(value: Partial<CombGridOptions<R>>) {
+    const { columns: _columns, rows: _rows, ..._rest } = value ?? {}
+    this.#options = _rest as Partial<CombGridOptions<R>>
+    if (_columns) this.#columns = _columns
+    if (_rows) this.#rows = _rows
+    this.update({ ...this.#options, ...(_columns ? { columns: _columns } : {}), ...(_rows ? { rows: _rows } : {}) })
+  }
 
   connectedCallback(): void {
     if (this.core) return

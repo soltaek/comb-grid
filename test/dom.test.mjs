@@ -88,6 +88,50 @@ test('CG-B02: <comb-grid> 속성을 바꿔도 .options로 준 toolbar·readOnly 
   el.remove()
 })
 
+test('<comb-grid>: options 안에 넣은 columns·rows는 붙기 전에 줘도 남고, 속성을 바꿔도 처음 행으로 돌아가지 않는다', async () => {
+  const { defineCombGridElement } = await import('../dist/element.js')
+  defineCombGridElement()
+  const options = () => ({ rowKey: 'id', settings: false, columns, rows: [{ id: 1, name: '가' }, { id: 2, name: '나' }] })
+  const before = document.createElement('comb-grid')
+  before.options = options()
+  document.body.appendChild(before)
+  const after = document.createElement('comb-grid')
+  document.body.appendChild(after)
+  after.options = options()
+  for (const el of [before, after]) {
+    assert.equal(el.rows.length, 2)
+    el.rows = [{ id: 3, name: '다' }]
+    el.setAttribute('max-height', '300')
+    assert.deepEqual(el.rows.map((r) => r.id), [3])
+    el.remove()
+  }
+})
+
+test('같은 행 배열을 옵션으로 다시 넘기면(React 부모가 다시 그릴 때) 보던 페이지와 되돌리기 기록이 남는다', () => {
+  const make = () => Array.from({ length: 50 }, (_, i) => ({ id: i + 1, title: `행 ${i + 1}` }))
+  let rows = make()
+  const box = document.body.appendChild(document.createElement('div'))
+  const grid = new CombGrid(box, { rowKey: 'id', rows, settings: false, columns: [{ key: 'title', title: '제목', editable: true }], paging: { mode: 'local', pageSizes: [20] }, onRowsChange: (next) => { rows = next } })
+  grid.setPage(2)
+  grid.setOptions({ rows })
+  assert.equal(grid.getPage(), 2)
+  grid.setCellText({ rowKey: '21', colKey: 'title' }, '고침')
+  assert.equal(grid.undoStack.length, 1)
+  grid.setOptions({ rows })
+  grid.setOptions({ rows })
+  assert.equal(grid.undoStack.length, 1)
+  assert.equal(grid.getPage(), 2)
+  rows = make()
+  grid.setOptions({ rows })
+  assert.equal(grid.getPage(), 1, '새 배열은 새 검색 결과')
+  assert.equal(grid.undoStack.length, 0)
+  grid.setPage(2)
+  grid.setRows(rows)
+  assert.equal(grid.getPage(), 1, 'setRows는 같은 배열이어도 새로 넘긴 것')
+  grid.destroy()
+  box.remove()
+})
+
 test('CG-F02: 서버 설정 저장은 창을 닫으면(pagehide) 기다리지 않고 keepalive로 바로 보낸다', async () => {
   const { httpSettingsStore } = await import('../dist/index.js')
   const calls = []

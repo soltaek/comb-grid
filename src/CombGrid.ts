@@ -381,6 +381,9 @@ export class CombGrid<R = AnyRow> {
     const _expanded = this.options.columns
     const _load = this.pendingReset || ('rowsVersion' in patch && !Object.is(patch.rowsVersion, this.options.rowsVersion))
     this.pendingReset = false
+    // 부모가 다시 그리며 같은 배열을 또 넘긴 것 (React): 새 검색 결과가 아니므로 보던 페이지와 되돌리기 기록을 둔다
+    const _again = 'rows' in patch && patch.rows === this.options.rows && !this.pendingRows
+    this.pendingRows = false
     this.options = { ...this.options, ...patch }
     this.options.columns = _columnsChanged ? this.expand(_source) : _expanded
     this.rowsDecision = null
@@ -389,7 +392,7 @@ export class CombGrid<R = AnyRow> {
       this.pruneSelection()
       const _same = 'rows' in patch && patch.rows === this.lastEmitted
       // 호스트가 다른 행을 넘기면 되돌리기 기록은 뜻이 없다
-      if (_load || !_same) {
+      if (_load || (!_same && !_again)) {
         this.undoStack = []
         this.redoStack = []
         // local 쪽 넘김: 새 검색 결과면 1쪽부터
@@ -415,8 +418,12 @@ export class CombGrid<R = AnyRow> {
   /** reset: 새로 불러옴 (바뀐 행 비교 기준·되돌리기를 새로 잡는다). 없으면 기준은 그대로 */
   setRows(rows: R[], options?: { reset?: boolean }): void {
     this.pendingReset = options?.reset === true
+    this.pendingRows = true
     this.setOptions({ rows })
   }
+
+  /** setRows로 넘긴 행인지: 같은 배열이어도(안을 고친 배열) 새로 넘긴 것으로 본다 */
+  private pendingRows = false
 
   /** 목록을 불러오는 중 표시 켜고 끄기 (행은 건드리지 않는다) */
   setLoading(on: boolean): void {

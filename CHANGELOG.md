@@ -23,6 +23,8 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Fixed
 
+- React: with `paging: { mode: 'local' }`, the grid went back to page 1 and cleared undo whenever the parent rendered again with the same `rows`.
+- `<comb-grid>`: `rows` or `columns` given inside `options` were lost when the element was attached later, or came back when an attribute changed.
 - New rows whose key is empty are told apart, so editing or removing one no longer affects the others. Duplicate keys are reported once in the console.
 - `httpSettingsStore` used as `appearanceStore` dropped the look read from the server.
 - `httpSettingsStore`: saving while settings were still loading could let the older value overwrite the browser copy.
