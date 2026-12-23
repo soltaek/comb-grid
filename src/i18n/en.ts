@@ -209,7 +209,6 @@ export const en: CombGridLocale = {
     chooserGroupHeader: 'Header',
     chooserHeaderOuter: 'Groups',
     chooserHeaderInner: 'Subgroups',
-    chooserHeaderColumn: 'Columns',
     chooserHeaderRows: '{n} rows',
     chooserGroupToggle: 'Fold / unfold',
     chooserSet: 'Options',
