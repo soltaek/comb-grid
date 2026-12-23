@@ -711,6 +711,26 @@ test('필터 칸: 치는 동안 행이 0이 되어 머리글을 다시 그려도
   assert.equal(_wasRemoved(), false)
 })
 
+const numbersOf = (host) => [...host.querySelectorAll('tbody > tr.cg-row > .cg-num')].map((x) => Number(x.textContent))
+
+test('행 번호: 처음엔 없고, 설정에서 켜고 끈다. 개발자가 켠 표에서도 끌 수 있다', () => {
+  const _a = makeGrid()
+  assert.equal(_a.host.querySelector('.cg-num'), null)
+  _a.grid.openSettings('look')
+  press('rowNumbers:true')
+  assert.ok(numbersOf(_a.host).length > 1)
+  assert.deepEqual(numbersOf(_a.host), numbersOf(_a.host).map((_, i) => i + 1))
+  press('save')
+  assert.equal(_a.saved.value.appearance.rowNumbers, true)
+  const _b = makeGrid({ grid: { rowNumbers: true } })
+  assert.ok(_b.host.querySelector('thead .cg-num'))
+  _b.grid.openSettings('look')
+  press('rowNumbers:false')
+  press('save')
+  assert.equal(_b.host.querySelector('.cg-num'), null)
+  assert.equal(_b.saved.value.appearance.rowNumbers, false)
+})
+
 test('설정 창 모두 처음으로: 컬럼·모양은 지우고 필터·취소선은 남긴다, 취소하면 되돌아간다', () => {
   const _before = { v: 1, columns: [{ key: 'memo', visible: true, width: 200 }, { key: 'id', visible: true }, { key: 'name', visible: false }], freeze: 1, appearance: { v: 1, fontSize: 'large', dev: [] }, marks: { strike: ['1'] } }
   const { grid, saved } = makeGrid({ saved: structuredClone(_before) })

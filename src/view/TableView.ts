@@ -80,6 +80,8 @@ export interface ViewState<R = AnyRow> {
   sortableOf: (column: CombGridColumn<R>) => boolean
   tableClassName?: string
   striped: boolean
+  /** 맨 왼쪽 행 번호 (null = 끔). offset = 첫 행 앞에 있는 행 수, digits = 칸 폭을 정하는 자릿수 */
+  rowNumbers: { offset: number; digits: number } | null
   /** 정렬 표시: active = 정렬한 칸에만 ▲/▼, always = 정렬 가능한 모든 칸에 ▲▼를 흐리게 두고 정렬 방향만 진하게 */
   sortIndicator: 'active' | 'always'
   /** 표 위 도구 줄 단추 */
@@ -214,7 +216,7 @@ export interface ViewState<R = AnyRow> {
   freezeRows: number
   /** 가상 스크롤: 행이 이 수 이상이고 표 안 세로 스크롤(height·maxHeight)이 있으면 보이는 행만 그린다 (0 = 끔) */
   virtual: number
-  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
+  texts: { rowNumber: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -706,6 +708,7 @@ export class TableView<R = AnyRow> implements View<R> {
       const _tr = body.insertRow()
       _tr.className = 'cg-skeleton'
       _tr.setAttribute('aria-hidden', 'true')
+      if (this.lead) _tr.appendChild(this.buildNumberCell('td', ''))
       for (let c = 0; c < Math.max(1, columnCount); c++) {
         const _td = _tr.insertCell()
         _td.className = 'cg-td'
@@ -1117,7 +1120,7 @@ export class TableView<R = AnyRow> implements View<R> {
       state.selection.mode, state.selection.all, state.rows.some((r) => state.selection.isSelectable(r)), !!state.edit,
       state.tableClassName ?? '', state.emptyText, state.resizable, state.columnMove, state.columnSelect, JSON.stringify(state.aligns),
       state.filter?.shown ? JSON.stringify(state.filter.kinds) : '', state.groupLevels,
-      state.groupBy.join('\n'), state.canGroup,
+      state.groupBy.join('\n'), state.canGroup, state.rowNumbers?.digits ?? '', state.texts.rowNumber,
       !!state.display.fit, state.display.clip, JSON.stringify(state.display.lines),
       // 언어가 바뀌면 머리글 안내 문구와 직접 그리는 칸도 다시
       state.locale, state.texts.pageSortHint, state.texts.resizeHint, state.texts.selectAll, state.texts.freezeHint, state.texts.freezeRowsHint, state.texts.headMenu, state.texts.treeExpand,
@@ -1141,7 +1144,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _display = `${state.display.empty}/${state.display.date ?? ''}`
     // 다른 행의 값이 바뀌어 칸 막대의 눈금이 달라지면 모든 막대를 다시 그림
     const _bars = visible.filter((c) => c.bar).map((c) => { const _scale = state.barScaleOf(c); return _scale ? `${_scale.min}~${_scale.max}` : '' }).join(',')
-    return `${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}|${_bars}`
+    return `${state.rowNumbers?.offset ?? ''}|${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}|${_bars}`
   }
 
   /** 이 컬럼에 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두 */
@@ -1255,6 +1258,32 @@ export class TableView<R = AnyRow> implements View<R> {
     return this.lines?.rowLines[index] ?? index
   }
 
+  /** 컬럼 칸 앞에 있는 칸 수: 행 번호를 켜면 1 */
+  private lead = 0
+  /** 행 번호 칸의 폭 px (0 = 아직 재지 않음) */
+  private leadWidth = 0
+
+  /** 행의 컬럼 칸 */
+  private cellAt(tr: HTMLTableRowElement | null | undefined, colIndex: number): HTMLTableCellElement | null {
+    return tr?.cells[colIndex + this.lead] ?? null
+  }
+
+  /**
+   * 행 번호 칸. 자료 칸(cg-td)이 아니라서 누름·범위 선택·편집·복사가 지나친다.
+   * 늘 왼쪽에 붙어 있게 고정 칸 모양(cg-frozen)을 쓴다
+   */
+  private buildNumberCell(tag: 'td' | 'th', className: string, text = ''): HTMLTableCellElement {
+    const _cell = document.createElement(tag)
+    _cell.className = `cg-num cg-frozen ${className}`.trim()
+    _cell.textContent = text
+    return _cell
+  }
+
+  private fillGroup(state: ViewState<R>, tr: HTMLTableRowElement, group: RowGroupView, columns: CombGridColumn<R>[]): void {
+    fillGroupRow(tr, group, columns, state.texts, this.groupSplit, (c) => this.cellAlign(state, c))
+    if (this.lead) tr.prepend(this.buildNumberCell('td', ''))
+  }
+
   /** 묶음 제목 줄 (바뀐 것이 없으면 그린 줄 그대로) */
   private buildGroupRow(state: ViewState<R>, columns: CombGridColumn<R>[], group: RowGroupView, line: number): HTMLTableRowElement {
     const _sig = JSON.stringify([group.level, group.expanded, group.name, group.label, group.count, group.sums(), line])
@@ -1264,7 +1293,7 @@ export class TableView<R = AnyRow> implements View<R> {
     _tr.className = 'cg-row-group'
     _tr.dataset.group = group.key
     _tr.setAttribute('aria-rowindex', String(line + 1 + this.headRowCount))
-    fillGroupRow(_tr, group, columns, state.texts, this.groupSplit, (c) => this.cellAlign(state, c))
+    this.fillGroup(state, _tr, group, columns)
     this.groupCache.set(group.key, { group, sig: _sig, tr: _tr })
     return _tr
   }
@@ -1278,6 +1307,7 @@ export class TableView<R = AnyRow> implements View<R> {
    */
   private drawTable(state: ViewState<R>, visible: ResolvedColumn<R>[]): void {
     const _table = this.table
+    this.lead = state.rowNumbers ? 1 : 0
     const _columns = visible.map((v) => v.column)
     const _head = this.signatureOfHead(state, visible)
     const _oldBody = _table.tBodies[0]
@@ -1329,9 +1359,9 @@ export class TableView<R = AnyRow> implements View<R> {
     this.groupCache = _nextGroups
     // 가상 스크롤: 위·아래 빈 줄로 안 그린 행 자리를 채운다 (스크롤 막대 길이가 맞게)
     const _want: HTMLTableRowElement[] = []
-    if (this.virtualWindow.isOn && _start > 0) _want.push(this.buildPad('top', _start, _columns.length))
+    if (this.virtualWindow.isOn && _start > 0) _want.push(this.buildPad('top', _start, _columns.length + this.lead))
     for (const tr of _trs) _want.push(tr)
-    if (this.virtualWindow.isOn && _end < _lineCount) _want.push(this.buildPad('bottom', _lineCount - _end, _columns.length))
+    if (this.virtualWindow.isOn && _end < _lineCount) _want.push(this.buildPad('bottom', _lineCount - _end, _columns.length + this.lead))
     this.reconcile(_body, _want)
     this.applyMerges(state, _columns, _rows, _trs)
     if (this.virtualWindow.isOn) this.measureRows(_lineCount)
@@ -1350,6 +1380,7 @@ export class TableView<R = AnyRow> implements View<R> {
     for (const _summary of state.summaryRows) {
       const _tr = _foot.insertRow()
       _tr.className = 'cg-summary-row'
+      if (this.lead) _tr.appendChild(this.buildNumberCell('td', 'cg-summary-cell'))
       columns.forEach((column, index) => {
         const _td = _tr.insertCell()
         _td.className = 'cg-summary-cell'
@@ -1425,7 +1456,7 @@ export class TableView<R = AnyRow> implements View<R> {
       trs.forEach((tr, i) => {
         const _row = rows[i]
         if (_row === null) { _head = null; _headKey = null; return } // 묶음 제목 줄을 넘어 합치지 않는다
-        const _td = tr.cells[colIndex]
+        const _td = this.cellAt(tr, colIndex)
         if (!_td) return
         _td.classList.remove('cg-merged', 'cg-merged-hidden')
         _td.rowSpan = 1
@@ -1442,7 +1473,7 @@ export class TableView<R = AnyRow> implements View<R> {
       // 합친 칸 글자 따라오기: 긴 묶음을 스크롤해도 묶음 이름이 칸 위쪽(머리글 아래)에 붙어 따라온다.
       // 글자만 든 칸만 감싼다(호스트가 그린 요소·React 노드는 건드리지 않음). CSS sticky라 스크롤 중 계산이 없다
       trs.forEach((tr, i) => {
-        const _td = rows[i] === null ? null : tr.cells[colIndex]
+        const _td = rows[i] === null ? null : this.cellAt(tr, colIndex)
         if (_td?.classList.contains('cg-merged')) wrapMergeText(_td)
       })
     })
@@ -1453,7 +1484,7 @@ export class TableView<R = AnyRow> implements View<R> {
     let _td = td
     while (_td?.classList.contains('cg-merged-hidden')) {
       const _prev = (_td.parentElement as HTMLTableRowElement).previousElementSibling as HTMLTableRowElement | null
-      _td = _prev?.classList.contains('cg-row') ? _prev.cells[Number(_td.dataset.col)] ?? null : null
+      _td = _prev?.classList.contains('cg-row') ? this.cellAt(_prev, Number(_td.dataset.col)) : null
     }
     return _td
   }
@@ -1562,7 +1593,7 @@ export class TableView<R = AnyRow> implements View<R> {
       this.redrawWindow()
       _tr = _body.querySelector<HTMLTableRowElement>(`tr.cg-row[data-row="${index}"]`)
     }
-    return this.shownTd(_tr?.cells[colIndex] ?? null)
+    return this.shownTd(this.cellAt(_tr, colIndex))
   }
 
   /** 행이 보이게 세로 스크롤 (가상 스크롤: 행 높이 추정으로) */
@@ -1716,7 +1747,7 @@ export class TableView<R = AnyRow> implements View<R> {
       const _rowIndex = Number(_tr.dataset.row)
       if (_rowIndex < _rowMin || _rowIndex > _rowMax) continue
       for (let _colIndex = _colMin; _colIndex <= _colMax; _colIndex++) {
-        const _td = _tr.cells[_colIndex]
+        const _td = this.cellAt(_tr, _colIndex)
         if (_td) { _td.classList.add('cg-in-range'); this.rangeTds.push(_td) }
       }
     }
@@ -2740,6 +2771,11 @@ export class TableView<R = AnyRow> implements View<R> {
     }
   }
 
+  /** 행 번호 칸의 폭 (끄면 0) */
+  private measureLead(): number {
+    return this.lead ? this.table.tHead?.querySelector('.cg-num')?.getBoundingClientRect().width ?? 0 : 0
+  }
+
   /**
    * 고정 컬럼 배치: 앞 n개 칸에 position:sticky + left(앞 칸 너비 합)를 준다.
    * - 표가 카드 모양(머리글이 안 보임, 휴대폰)이면 고정하지 않고 아이콘도 숨긴다
@@ -2749,8 +2785,10 @@ export class TableView<R = AnyRow> implements View<R> {
     // 고정이 없고 전에도 없었으면 크기를 재지 않는다: 크기를 읽으면 큰 표 전체 배치를 다시 계산해 느리다(2,000줄에서 한 칸 고칠 때 0.1초).
     // 표↔카드 모양(cg-table-hidden) 판단은 크기가 바뀔 때(ResizeObserver → force) 한다
     if (!force && this.freezeWanted === 0 && !this.hadFrozen) {
+      if (!this.leadWidth) this.leadWidth = this.measureLead()
       this.freezeHandle.classList.remove('cg-on')
-      this.freezeHandle.style.left = '0px'
+      this.freezeHandle.style.left = `${this.leadWidth}px`
+      this.scroll.style.scrollPaddingLeft = `${this.leadWidth}px`
       this.freezeTrack.style.width = '0px'
       return
     }
@@ -2759,11 +2797,13 @@ export class TableView<R = AnyRow> implements View<R> {
     this.wrap.classList.toggle('cg-table-hidden', !_tableMode)
     const _widths = _heads.map((th) => th.getBoundingClientRect().width)
     let _freezeCount = _tableMode ? this.freezeWanted : 0
-    const _room = this.scroll.clientWidth - MIN_SCROLL_ROOM
+    // 행 번호 칸은 늘 붙어 있다: 고정 컬럼은 그 오른쪽부터
+    this.leadWidth = _tableMode ? this.measureLead() : 0
+    const _room = this.scroll.clientWidth - MIN_SCROLL_ROOM - this.leadWidth
     while (_freezeCount > 0 && _widths.slice(0, _freezeCount).reduce((a, b) => a + b, 0) > _room) _freezeCount--
     this.freezeShown = _freezeCount
     const _lefts: number[] = []
-    let _left = 0
+    let _left = this.leadWidth
     for (let i = 0; i < _freezeCount; i++) {
       _lefts.push(_left)
       _left += _widths[i]
@@ -2772,7 +2812,7 @@ export class TableView<R = AnyRow> implements View<R> {
     // 고정이 없고 전에도 없었으면 모든 칸을 돌 필요가 없다 (새로 그린 칸엔 고정 표시가 없음)
     const _needsLayout = _freezeCount > 0 || this.hadFrozen
     this.hadFrozen = _freezeCount > 0
-    this.groupSplit = _left >= MIN_GROUP_TITLE ? _freezeCount : 0
+    this.groupSplit = _left - this.leadWidth >= MIN_GROUP_TITLE ? _freezeCount : 0
     const _place = (cell: HTMLTableCellElement, first: number, last: number) => {
       const _isFrozen = last < _freezeCount
       cell.classList.toggle('cg-frozen', _isFrozen)
@@ -2788,13 +2828,13 @@ export class TableView<R = AnyRow> implements View<R> {
           const _cached = this.groupCache.get(_row.dataset.group!)
           const _state = this.lastRender?.state
           if (_cached && _state && _row.dataset.split !== String(this.groupSplit)) {
-            fillGroupRow(_row, _cached.group, this.lastRender!.visible, _state.texts, this.groupSplit, (c) => this.cellAlign(_state, c))
+            this.fillGroup(_state, _row, _cached.group, this.lastRender!.visible)
           }
-          for (const _cell of _row.cells) _place(_cell, Number(_cell.dataset.first), Number(_cell.dataset.last))
+          for (const _cell of [..._row.cells].slice(this.lead)) _place(_cell, Number(_cell.dataset.first), Number(_cell.dataset.last))
           continue
         }
-        if (_row.cells.length !== _heads.length) continue // 빈 목록 줄(colspan)
-        ;[..._row.cells].forEach((cell, i) => _place(cell, i, i))
+        if (_row.cells.length !== _heads.length + this.lead) continue // 빈 목록 줄(colspan)
+        ;[..._row.cells].slice(this.lead).forEach((cell, i) => _place(cell, i, i))
       }
     }
     // 방향키로 옮길 때 칸이 고정 칸·고정 머리글 밑에 숨지 않게
@@ -2804,7 +2844,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.scroll.style.scrollPaddingTop = this.scroll.classList.contains('cg-scroll-y') ? `${this.table.tHead?.offsetHeight ?? 0}px` : ''
     this.freezeHandle.classList.toggle('cg-on', _freezeCount > 0)
     this.freezeHandle.style.left = `${_left}px` // 손잡이 가운데가 경계선에 걸친다 (CSS translate -50%)
-    this.freezeTrack.style.width = `${_left}px`
+    this.freezeTrack.style.width = `${_freezeCount > 0 ? _left : 0}px`
     const _label = this.lastRender?.state.texts.freezeLabel ?? ''
     this.freezeHandle.setAttribute('aria-label', `${_label} (${_freezeCount})`)
   }
@@ -2959,8 +2999,8 @@ export class TableView<R = AnyRow> implements View<R> {
       const _startCount = this.freezeShown
       const _room = this.scroll.clientWidth - MIN_SCROLL_ROOM
       // 경계 k = 앞 k개 컬럼의 오른쪽 끝 (화면 좌표, 스크롤 영역 왼쪽 기준). 고정된 곳은 스크롤과 상관없이 그 자리
-      const _edges: (number | null)[] = [0]
-      let _left = 0
+      const _edges: (number | null)[] = [this.leadWidth]
+      let _left = this.leadWidth
       _heads.forEach((th, i) => {
         _left += th.getBoundingClientRect().width
         const _count = i + 1
@@ -3300,6 +3340,15 @@ export class TableView<R = AnyRow> implements View<R> {
       if (state.columnMove && column.movable !== false) this.bindColumnMove(_th, column)
     })
     _cells.sort((a, b) => a.index - b.index)
+    this.leadWidth = 0
+    if (state.rowNumbers) {
+      const _corner = this.buildNumberCell('th', 'cg-th')
+      _corner.rowSpan = _depth + 1
+      _corner.style.minWidth = `${state.rowNumbers.digits}ch`
+      _corner.title = state.texts.rowNumber
+      _corner.setAttribute('aria-label', state.texts.rowNumber)
+      _rows[0].appendChild(_corner)
+    }
     for (const cell of _cells) _rows[cell.row].appendChild(cell.el)
     if (keptFilterRow) {
       keptFilterRow.setAttribute('aria-rowindex', String(this.headRowCount + 1))
@@ -3324,7 +3373,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _t = state.texts
     return JSON.stringify([
       visible.map(({ column }) => [column.key, column.title, state.filter?.kinds[column.key]]),
-      _t.filterLabel, _t.filterNumber, _t.filterDate, _t.filterText, _t.filterInvalid,
+      !!state.rowNumbers, _t.filterLabel, _t.filterNumber, _t.filterDate, _t.filterText, _t.filterInvalid,
     ])
   }
 
@@ -3336,6 +3385,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _tr = document.createElement('tr')
     _tr.className = 'cg-filter-row'
     this.filterRowSignature = this.signatureOfFilterRow(state, visible)
+    if (state.rowNumbers) _tr.appendChild(this.buildNumberCell('th', 'cg-filter-cell'))
     _tr.setAttribute('aria-rowindex', String(this.headRowCount + 1))
     const _texts = state.texts
     visible.forEach(({ column }, index) => {
@@ -3906,7 +3956,7 @@ export class TableView<R = AnyRow> implements View<R> {
     }
     if (isBlankTable(state)) {
       const _td = _tbody.insertRow().insertCell()
-      _td.colSpan = Math.max(1, visible.length)
+      _td.colSpan = Math.max(1, visible.length + this.lead)
       _td.className = ['cg-empty', state.emptyClassName].filter(Boolean).join(' ')
       // 넓은 표(가로 스크롤)에서도 보이는 자리 가운데에: 보이는 폭만큼의 상자를 왼쪽에 붙인다
       const _box = document.createElement('div')
@@ -3935,6 +3985,7 @@ export class TableView<R = AnyRow> implements View<R> {
         _tr.dataset.level = String(state.tree.levelOf(_rowKey))
         if (state.tree.levelOf(_rowKey)) _tr.classList.add('cg-tree-child')
       }
+      if (state.rowNumbers) _tr.appendChild(this.buildNumberCell('td', '', String(state.rowNumbers.offset + rowIndex + 1)))
       visible.forEach((column, colIndex) => {
         const _td = _tr.insertCell()
         _td.className = ['cg-td', column.className, column.cellClassName].filter(Boolean).join(' ')

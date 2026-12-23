@@ -59,6 +59,8 @@ export const zh: CombGridLocale = {
     viewTools: '工具栏按钮',
     viewToolsHelp: '只有按下的按钮显示在表格上方。“设置”始终显示。手机上显示带文字的按钮。',
     viewStriped: '偶数行着色（斑马纹）',
+    viewRowNumbers: '显示行号',
+    rowNumber: '行号',
     viewSortAlways: '可排序的列始终显示 ▲▼',
     viewFloatingHeader: '滚动时表头保持可见',
     viewFreezable: `冻结列（左右拖动 ❄）`,
