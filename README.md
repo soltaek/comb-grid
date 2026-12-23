@@ -258,7 +258,7 @@ new CombGrid(el, {
 })
 ```
 
-- `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. Order: column → grid → type default (numbers and money right). A header follows its cell alignment unless `headerAlign` is given.
+- `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. When a user picks a minimum row height, a grid default of `valign: 'top'` becomes `middle` (a column's own `valign` stays). Order: column → grid → type default (numbers and money right). A header follows its cell alignment unless `headerAlign` is given.
 - `group`: header groups, one level (`'A'`) or two (`['A', 'B']`, outer first). Ungrouped headers span all header rows. Columns move only inside their own group unless `groupMove: 'free'`.
 - `mergeSame`: display only — editable columns are not merged; empty values are not merged; merges are recomputed after sorting. Keyboard ↑↓ treats a merged cell as one cell.
 - Free cell merging (colspan/rowspan from a function) is left for the spreadsheet add-on.

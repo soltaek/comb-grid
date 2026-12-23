@@ -169,7 +169,7 @@ export interface ViewState<R = AnyRow> {
   /** 지금 보는 행 옅게 칠하기 */
   currentRow: boolean
   /** 그리드 기본 정렬 (컬럼 값이 이긴다) */
-  aligns: { align?: Align; headerAlign?: Align; valign?: VerticalAlign; headerValign?: VerticalAlign }
+  aligns: { align?: Align; headerAlign?: Align; valign?: VerticalAlign; headerValign?: VerticalAlign; /** 여러 행을 합친 칸은 가운데 대신 첫 행의 글자 높이에 */ mergedTop?: boolean }
   selection: ViewSelection<R>
   /** 카드 보기: 그리드 폭이 이 값(px)보다 좁으면 카드로 (0 = 끔) */
   cardView: number
@@ -3869,7 +3869,10 @@ export class TableView<R = AnyRow> implements View<R> {
         _tr.dataset.level = String(state.tree.levelOf(_rowKey))
         if (state.tree.levelOf(_rowKey)) _tr.classList.add('cg-tree-child')
       }
-      if (state.rowNumbers) _tr.appendChild(this.buildNumberCell('td', '', String(state.rowNumbers.offset + rowIndex + 1)))
+      if (state.rowNumbers) {
+        const _number = _tr.appendChild(this.buildNumberCell('td', '', String(state.rowNumbers.offset + rowIndex + 1)))
+        if (state.aligns.valign) _number.style.verticalAlign = state.aligns.valign
+      }
       visible.forEach((column, colIndex) => {
         const _td = _tr.insertCell()
         _td.className = ['cg-td', column.className, column.cellClassName].filter(Boolean).join(' ')
@@ -3893,6 +3896,7 @@ export class TableView<R = AnyRow> implements View<R> {
         if (_align) _td.style.textAlign = _align
         const _valign = column.valign ?? state.aligns.valign
         if (_valign) _td.style.verticalAlign = _valign
+        if (state.aligns.mergedTop && !column.valign) _td.classList.add('cg-merged-top')
         const _editable = !!state.edit && state.edit.canEdit(row, column)
         if (_editable) _td.classList.add('cg-editable')
         const _error = state.edit?.errorOf(_rowKey, column.key)

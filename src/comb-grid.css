@@ -362,6 +362,8 @@ button.cg-image:hover { filter: brightness(0.95); }
 .cg-th.cg-group { text-align: center; border-bottom-color: var(--cg-head-line, rgba(30, 40, 60, 0.09)); }
 .cg-td.cg-merged-hidden { display: none; }
 .cg-td.cg-merged { background-color: var(--cg-bg, #fff); }
+/* 사용자가 행 높이를 고른 위 맞춤 표: 합친 칸은 첫 행의 가운데 온 글자와 같은 높이에서 시작한다 (칸에 직접 넣은 정렬을 이겨야 해서 important) */
+.cg-td.cg-merged.cg-merged-top { vertical-align: top !important; padding-top: max(7px, calc((var(--cg-row-height, 0px) - 1px - 1lh) / 2)); }
 
 /* 머리글 끌어 컬럼 옮기기 (columnMove) */
 .cg-th.cg-movable { cursor: grab; }

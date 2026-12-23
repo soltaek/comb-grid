@@ -2636,6 +2636,8 @@ export class CombGrid<R = AnyRow> {
       this.displayedRows = (_mode === 'page' || _mode === 'client') && _sort.length ? _sortRows(_rows) : _rows
     }
     const _selected = new Set(this.selectedKeys)
+    // 사용자가 고른 행 높이로 남는 자리는 위아래로 나눈다. 개발자가 높이와 위 맞춤을 같이 정했으면 그대로 둔다
+    const _centersRows = this.options.valign === 'top' && !!this.appearance.rowHeight && this.appearance.rowHeight !== this.options.defaultAppearance?.rowHeight
     const _track = !!this.options.trackChanges
     this.view.render({
       columns: this.scaledColumns(),
@@ -2712,7 +2714,7 @@ export class CombGrid<R = AnyRow> {
       columnMove: this.options.columnMove !== false && this.options.saveColumns !== 'width',
       maxFitWidth: this.appearance.fitMax ?? this.options.maxFitWidth ?? 600,
       floating: { header: this.getFloatingHeader(), scrollbar: this.options.floatingScrollbar !== false, top: this.options.stickyTop ?? 0 },
-      aligns: { align: this.options.align, headerAlign: this.options.headerAlign, valign: this.options.valign, headerValign: this.options.headerValign },
+      aligns: { align: this.options.align, headerAlign: this.options.headerAlign, valign: _centersRows ? 'middle' : this.options.valign, headerValign: this.options.headerValign, mergedTop: _centersRows },
       selection: {
         mode: this.selectionMode,
         isSelected: (k) => _selected.has(k),

@@ -25,7 +25,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - **Image columns**: `type: 'image'` with thumbnails, a viewer, and upload by picking, dropping or pasting files. `onUpload` / `upload` and `imageError` events, `isUploading()`.
 - **Loading state**: `loading`, `setLoading()`, `isLoading()`, `<comb-grid loading>`.
 - **Page numbers with an ellipsis**: `paging: { style: 'ellipsis' }` shows `1 … 5 6 7 … 55`.
-- **Font sizes** 18 and 20 px, and *Site size*. **Minimum row height** (`rowHeight`). **Freeze handle size** (`handleSize`).
+- **Font sizes** 18 and 20 px, and *Site size*. **Minimum row height** (`rowHeight`); text is centered in the taller row, also when the grid default is `valign: 'top'`. **Freeze handle size** (`handleSize`).
 - `filter: 'select'` columns use the column's `options` for the checklist, also when the column is not editable.
 - Editors show the description of each option, since the type files now keep their comments.
 - Releases are built and published by GitHub Actions with npm provenance.
