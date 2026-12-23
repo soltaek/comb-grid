@@ -59,7 +59,7 @@ export const ko: CombGridLocale = {
     viewTools: '툴바 버튼',
     viewToolsHelp: '눌린 버튼만 툴바에 보입니다. [설정]은 늘 보입니다. 휴대폰에서는 글자가 있는 버튼으로 보입니다.',
     viewStriped: '줄무늬',
-    viewRowNumbers: '행 번호 보이기',
+    viewRowNumbers: '행 번호',
     rowNumber: '행 번호',
     viewSortAlways: '정렬 아이콘 항상 표시',
     viewFloatingHeader: '머리글 고정',

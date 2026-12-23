@@ -222,6 +222,16 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     _choiceRow(key, label, choices, _settingOf(key, fallback) as Setting<NonNullable<Appearance[K]> & (string | number | boolean)>, (value) => _change({ [key]: value } as Partial<Appearance>))
   const _onOffChoices = [{ value: true, text: _texts.valueOn }, { value: false, text: _texts.valueOff }]
   const _onOff = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'askConfirm' | 'viewSwitch' | 'rowNumbers', label: string, fallback: boolean) => _choice(key, label, _onOffChoices, fallback)
+  const _rowNumbersRow = () => _onOff('rowNumbers', _texts.viewRowNumbers, _a!.fallback.rowNumbers)
+  /** 행 번호: 컬럼 화면이 있으면 그 화면의 체크 하나로, 없으면 스타일 화면의 줄로 */
+  const _numberCheck = _a && _columnPanel ? buildElement('input', { type: 'checkbox', 'data-key': 'rowNumbers' }) : null
+  if (_numberCheck) {
+    _numberCheck.addEventListener('change', () => {
+      const _base = _settingOf('rowNumbers', _a!.fallback.rowNumbers).base
+      _change({ rowNumbers: _numberCheck.checked === _base ? undefined : _numberCheck.checked })
+    })
+    _columnPanel!.addCheck(buildElement('label', { className: 'cg-set-check' }, [_numberCheck, ' ', _texts.viewRowNumbers]))
+  }
   const _tableOnOff = (key: 'tree' | 'merge' | 'summary', label: string): HTMLElement[] => {
     const _setting = _t?.get()[key]
     return _setting ? [_choiceRow(key, label, _onOffChoices, _setting, (value) => _setTable({ [key]: value }))] : []
@@ -230,7 +240,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
 
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
-    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'rowNumbers', 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
+    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', ...(_numberCheck ? [] : ['rowNumbers' as const]), 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
     text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
     page: ['pagingStyle', 'pagerPosition', 'summaryPosition', 'viewSwitch', 'cardSize'],
     action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'handleSize', 'enterMove', 'askConfirm'],
@@ -246,6 +256,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _resetSection = (section: SettingsSection) => {
     if (section === 'columns') {
       _columnPanel?.reset()
+      if (_numberCheck) _change({ rowNumbers: undefined })
       return
     }
     const _tableKeys = (_tableKeysOf[section] ?? []).filter((key) => _t?.get()[key]?.own !== undefined)
@@ -458,7 +469,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       ...(_now().gridLines !== 'none' ? [_choice('lineTone', _texts.viewLineTone, [{ value: 'light', text: _texts.toneLight }, { value: 'normal', text: _texts.toneNormal }, { value: 'strong', text: _texts.toneStrong }], 'normal')] : []),
       _sortColorRow(),
       _onOff('striped', _texts.viewStriped, _a.fallback.striped),
-      _onOff('rowNumbers', _texts.viewRowNumbers, _a.fallback.rowNumbers),
+      ...(_numberCheck ? [] : [_rowNumbersRow()]),
       _onOff('currentRow', _texts.viewCurrentRow, false),
       _choice('sortIndicator', _texts.viewSortAlways, [{ value: 'always', text: _texts.valueOn }, { value: 'active', text: _texts.valueOff }], _a.fallback.sortAlways ? 'always' : 'active'),
       ..._toolbarRows(),
@@ -624,13 +635,13 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     more: () => [..._languageRow(), ..._mineRow(), ..._resetAllRow()],
   }
 
-  /** 설정 찾기: 컬럼·내 세팅 밖의 모든 줄에서 글자가 맞는 것만 (묶음 이름을 붙여 보임) */
+  /** 설정 찾기: 내 세팅과 컬럼 목록 밖의 모든 줄에서 글자가 맞는 것만 (묶음 이름을 붙여 보임) */
   const _searchResults = (): HTMLElement[] => {
     const _needle = _query.trim().toLowerCase()
     const _found: HTMLElement[] = []
     for (const section of _sections) {
-      if (section === 'columns' || section === 'preset') continue
-      const _rows = _build[section]().filter((part) => !part.classList.contains('cg-set-scope') && (part.textContent ?? '').toLowerCase().includes(_needle))
+      if (section === 'preset') continue
+      const _rows = (section === 'columns' ? (_numberCheck ? [_rowNumbersRow()] : []) : _build[section]()).filter((part) => !part.classList.contains('cg-set-scope') && (part.textContent ?? '').toLowerCase().includes(_needle))
       if (!_rows.length) continue
       _found.push(_button(`${_sectionLabel[section]} ›`, () => _go(section), 'cg-set-result-head', `go:${section}`), ..._rows)
     }
@@ -683,6 +694,10 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       buildElement('h2', { className: 'cg-chooser-title', text: !_hasNav && _section === 'columns' ? _texts.chooserTitle : _texts.settingsTitle }),
     )
     if (_hasNav) _drawNav(_searching)
+    if (_numberCheck) {
+      const _setting = _settingOf('rowNumbers', _a!.fallback.rowNumbers)
+      _numberCheck.checked = _setting.own ?? _setting.base
+    }
     const _showResults = _searching && !_isPhone()
     _contentTitle.textContent = _showResults ? `${_texts.settingsSearch}: ${_query.trim()}` : _sectionLabel[_section]
     const _isListOnly = _atList && _isPhone()

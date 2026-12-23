@@ -134,7 +134,7 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 
 - **Freeze columns**: users drag the small ice icon above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`.
 - **Striped rows and colors**: rows alternate background by default (`striped: false` to turn off), `colors: { background, header, odd, even, hover, selected }` (or CSS variables).
-- **Row numbers**: `rowNumbers: true` adds a narrow numbered column at the left, like a code editor. Numbers follow the order on screen and continue across pages. They are not data: copying, Excel, sorting and column settings ignore them. Users can turn them on or off in Settings → Style. Color: `--cg-num-bg`.
+- **Row numbers**: `rowNumbers: true` adds a narrow numbered column at the left, like a code editor. Numbers follow the order on screen and continue across pages. They are not data: copying, Excel, sorting and column settings ignore them. Users can turn them on or off in Settings → Columns. Color: `--cg-num-bg`.
 - **Fixed header**: give `height` or `maxHeight`; the grid scrolls inside and the header stays.
 - **Keyboard**: arrow keys, Home/End, PageUp/PageDown, Enter (row click, or edit on editable cells), Space (select).
 - **Sorting**: `sortMode: 'server' | 'page' | 'client' | 'none'`, `multiSort` (Shift+click), `isPinned` rows stay on top.

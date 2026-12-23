@@ -19,7 +19,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - **New column settings**: visible columns are a numbered list with header groups as merged cells. Drag a column or a whole group, hide with the eye button, bring hidden columns back from the box below, and drag a line to set where freezing ends. Arrow keys and ▲ ▼ buttons work too.
 - **Move to other groups**: with this checked in Settings → Columns, users can drop a column or an inner group onto another header group. Saved per user and used in Excel as well. `columnRegroup: false` turns it off.
 - **Row groups with subtotals**: `groupBy: 'kind'` (up to 3 columns) gathers rows under title rows that fold and show the row count and the column totals. `groupable: true` on a column lets users group by it from the header ⋮ menu; their choice is saved. Works with paging, large tables, cards and Excel (outline). Off unless you set it.
-- **Row numbers**: `rowNumbers: true`, or users turn them on in Settings → Style. Off by default.
+- **Row numbers**: `rowNumbers: true`, or users turn them on in Settings → Columns. Off by default.
 - **Toolbar look and buttons**: users pick an attached toolbar or small icons (`toolbarStyle`) and which buttons show (`tools`). `toolbarStart` puts a title or your own buttons on the left (JSX in React, `#toolbar-start` slot in Vue).
 - **One-line view**: `toolbar` item `'oneLine'`, `setOneLine()`, `maxFitWidth`. Text that is cut off shows in full on hover or tap.
 - **Image columns**: `type: 'image'` with thumbnails, a viewer, and upload by picking, dropping or pasting files. `onUpload` / `upload` and `imageError` events, `isUploading()`.
