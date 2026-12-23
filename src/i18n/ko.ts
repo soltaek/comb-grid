@@ -208,6 +208,8 @@ export const ko: CombGridLocale = {
     linesAll: '모두 보기',
     linesNext: '{n}줄로 보기',
     toolbarOneLine: '한 줄로',
+    toolbarExpandAll: '모두 펼치기',
+    toolbarCollapseAll: '모두 접기',
     viewOneLine: '한 줄로 보기',
     viewOneLineHelp: '글자가 한 줄에 들어가게 컬럼 너비를 최대 너비까지 늘립니다. 그래도 길면 "긴 글자" 설정대로 보입니다.',
     viewFitMax: '최대 너비',

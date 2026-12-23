@@ -11,6 +11,7 @@
  *   --cg-head-color 머리글 글씨 · --cg-cell-padding 칸 안 여백 · --cg-button-border 그리드 단추 테두리 · --cg-resize-line 너비 손잡이 선
  *   --cg-text 본문 글씨 · --cg-text-strong 진한 글씨(카드 제목) · --cg-icon 흐린 아이콘(끌기 손잡이) · --cg-selected-border 선택 카드 테두리
  *   --cg-primary 주 단추(적용·확인·primary 단추, 없으면 --cg-accent) · --cg-freeze-idle 고정 손잡이 평소 색 (고정 표시줄·손잡이는 --cg-freeze)
+ *   --cg-bar/--cg-bar-negative 칸 막대(반투명) · --cg-spark 작은 선·기둥 · --cg-spark-last 그 마지막 값
  */
 /*
  * CombGrid 기본 모양. 클래스는 모두 cg- 접두어.
@@ -340,6 +341,19 @@ button.cg-image:hover { filter: brightness(0.95); }
 @media (prefers-reduced-motion: reduce) { .cg-image-busy .cg-image-mark { animation-duration: 6s; } }
 .cg-td.cg-image-cell { padding-top: 3px; padding-bottom: 3px; }
 .cg-image-drop, .cg-card-image > .cg-image-drop { outline: 2px dashed var(--cg-accent, #4a7cf7); outline-offset: -2px; background-color: var(--cg-range-bg, rgba(74, 124, 247, 0.12)); }
+/* 칸 막대(bar): 글자 뒤 배경 그림. 고정 칸은 그 위에 까는 판도 함께 그린다. 복사하려고 길게 누르는 동안은 그 채움 표시에 자리를 내준다 */
+td.cg-td.cg-bar:where(:not(.cg-hold-1, .cg-hold-2)) { background-image: linear-gradient(var(--cg-bar, rgba(90, 110, 145, 0.24)), var(--cg-bar, rgba(90, 110, 145, 0.24))), var(--cg-bar-under, none); background-repeat: no-repeat, repeat; background-size: var(--cg-bar-size) 100%, auto; background-position: var(--cg-bar-at) 0, 0 0; background-origin: content-box, padding-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+td.cg-td.cg-bar-negative { --cg-bar: var(--cg-bar-negative, rgba(214, 69, 69, 0.24)); }
+.cg-frozen.cg-bar, .cg-frozen-row > .cg-bar { --cg-bar-under: var(--cg-frozen-glass, linear-gradient(color-mix(in srgb, var(--cg-freeze, var(--cg-accent, #2f7fd8)) 5%, transparent), color-mix(in srgb, var(--cg-freeze, var(--cg-accent, #2f7fd8)) 5%, transparent))); }
+/* 작은 선(spark) */
+.cg-td.cg-spark-cell { padding-top: 3px; padding-bottom: 3px; }
+.cg-spark { display: inline-block; max-width: 100%; vertical-align: middle; }
+.cg-spark-hit { fill: transparent; }
+.cg-spark-line { fill: none; stroke: var(--cg-spark, #7c8aa0); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.cg-spark-dot { fill: var(--cg-spark-last, var(--cg-text-strong, #1f2530)); }
+.cg-spark-bar { fill: var(--cg-spark, #a3afc0); }
+.cg-spark-bar.cg-spark-last { fill: var(--cg-spark-last, color-mix(in srgb, var(--cg-spark, #a3afc0) 45%, var(--cg-text-strong, #1f2530))); }
+.cg-spark-bar.cg-spark-negative { fill: var(--cg-negative, #d64545); }
 /* 카드: 왼쪽 그림 자리 */
 .cg-card-image { flex: none; }
 .cg-card-image .cg-image { width: var(--cg-card-image-width, 72px); height: auto; aspect-ratio: var(--cg-image-ratio, 1); border-radius: 6px; }

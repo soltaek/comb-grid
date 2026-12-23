@@ -10,6 +10,9 @@ import { isFilterTextValid, type ColumnFilter, type FilterKind, type GridFilters
 import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, setupInput } from './CardView.js'
 import { fillImages, type ImageUploadView } from './images.js'
 import { isImageColumn } from '../core/images.js'
+import { barOptionsOf, barSpanOf, type BarScale } from '../core/cellCharts.js'
+import { numberOf } from '../core/summary.js'
+import { fillSpark, paintBar } from './cellCharts.js'
 import type { ActivateEvent, Align, AnyRow, CellAddress, CombGridColumn, CombGridColors, GridView, ResolvedColumn, SelectionMode, SortItem, SortMode, ToolbarItem, VerticalAlign } from '../core/types.js'
 import { formatNumber } from '../i18n/index.js'
 import { icon, type IconName } from '../icons.js'
@@ -74,6 +77,8 @@ export interface ViewState<R = AnyRow> {
   sortIndicator: 'active' | 'always'
   /** 표 위 도구 줄 단추 */
   toolbar: ToolbarItem[]
+  /** 트리가 모두 펼쳐졌는지. 접을 줄이 없으면 null (펼치기 단추를 숨김) */
+  treeOpen: boolean | null
   /** 설정한 뒤에 새로 생긴 칸이 있음 → 컬럼 단추에 점 */
   hasNewColumns: boolean
   /** 두 번 누르고 길게: [글자 전체 선택, 복사] 까지 누르고 있는 시간 ms */
@@ -151,6 +156,8 @@ export interface ViewState<R = AnyRow> {
   rowLinks: boolean
   /** 트리 (없으면 트리 아님) */
   tree: TreeViewState<R> | null
+  /** 칸 막대(bar)의 눈금. 그릴 것이 없으면 null */
+  barScaleOf(column: CombGridColumn<R>): BarScale | null
   /** 지금 보는 행 옅게 칠하기 */
   currentRow: boolean
   /** 그리드 기본 정렬 (컬럼 값이 이긴다) */
@@ -190,7 +197,7 @@ export interface ViewState<R = AnyRow> {
   freezeRows: number
   /** 가상 스크롤: 행이 이 수 이상이고 표 안 세로 스크롤(height·maxHeight)이 있으면 보이는 행만 그린다 (0 = 끔) */
   virtual: number
-  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string }
+  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -343,7 +350,7 @@ function todayText(): string {
 }
 
 /** 도구 줄 단추 아이콘 (icons.ts, Lucide 모양) */
-const TOOLBAR_ICONS: Record<ToolbarItem, IconName> = { columns: 'columns', settings: 'settings', filter: 'filter', oneLine: 'oneLine', excel: 'download', csv: 'download' }
+const TOOLBAR_ICONS: Record<ToolbarItem, IconName> = { columns: 'columns', settings: 'settings', filter: 'filter', oneLine: 'oneLine', expand: 'expandAll', excel: 'download', csv: 'download' }
 
 /** 한 줄로 보기에서 폭을 재는 행 수 상한, 컬럼마다 실제로 재는 긴 글자 수, 그려진 칸 중 재는 수 */
 const FIT_ROW_LIMIT = 5000
@@ -848,11 +855,11 @@ export class TableView<R = AnyRow> implements View<R> {
 
   /** 표 위 도구 줄 단추 (바뀔 때만 다시 그림) */
   private drawToolbar(state: ViewState<R>): void {
-    const _names: Record<ToolbarItem, string> = { columns: state.texts.toolbarColumns, settings: state.texts.toolbarSettings, excel: state.texts.toolbarExcel, csv: state.texts.toolbarCsv, filter: state.texts.toolbarFilter, oneLine: state.texts.toolbarOneLine }
+    const _names: Record<ToolbarItem, string> = { columns: state.texts.toolbarColumns, settings: state.texts.toolbarSettings, excel: state.texts.toolbarExcel, csv: state.texts.toolbarCsv, filter: state.texts.toolbarFilter, oneLine: state.texts.toolbarOneLine, expand: state.treeOpen ? state.texts.toolbarCollapseAll : state.texts.toolbarExpandAll }
     const _labels = state.toolbar.map((item) => _names[item] ?? item)
     const _filterCount = state.filter?.count ?? 0
     const _filterShown = !!state.filter?.shown
-    const _signature = state.toolbar.join(',') + '|' + _labels.join(',') + '|' + state.hasNewColumns + '|' + _filterCount + '|' + _filterShown + '|' + !!state.filter + '|' + (state.filter?.result ?? '') + '|' + !!state.display.fit
+    const _signature = state.toolbar.join(',') + '|' + _labels.join(',') + '|' + state.hasNewColumns + '|' + _filterCount + '|' + _filterShown + '|' + !!state.filter + '|' + (state.filter?.result ?? '') + '|' + !!state.display.fit + '|' + state.treeOpen
     if (_signature === this.toolbarDrawn) return
     this.toolbarDrawn = _signature
     this.toolbarBox.replaceChildren(
@@ -863,7 +870,8 @@ export class TableView<R = AnyRow> implements View<R> {
         _button.dataset.tool = item
         const _label = document.createElement('span')
         _label.textContent = _labels[index]
-        _button.append(icon(TOOLBAR_ICONS[item] ?? 'columns'), _label)
+        _button.append(icon(item === 'expand' && state.treeOpen ? 'collapseAll' : TOOLBAR_ICONS[item] ?? 'columns'), _label)
+        if (item === 'expand') _button.hidden = state.treeOpen === null
         if ((item === 'columns' || (item === 'settings' && !state.toolbar.includes('columns'))) && state.hasNewColumns) {
           // 새 칸 알림 점: 고르기 창을 한 번 열면 사라진다
           const _dot = document.createElement('span')
@@ -1096,7 +1104,9 @@ export class TableView<R = AnyRow> implements View<R> {
       : ''
     // 값 표시 설정(빈 값·날짜 모양)이 바뀌면 칸 글자가 달라지므로 다시 그림 (줄 수는 머리글 서명에 있어 표 전체를 다시 그림)
     const _display = `${state.display.empty}/${state.display.date ?? ''}`
-    return `${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}`
+    // 다른 행의 값이 바뀌어 칸 막대의 눈금이 달라지면 모든 막대를 다시 그림
+    const _bars = visible.filter((c) => c.bar).map((c) => { const _scale = state.barScaleOf(c); return _scale ? `${_scale.min}~${_scale.max}` : '' }).join(',')
+    return `${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}|${_bars}`
   }
 
   /** 이 컬럼에 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두 */
@@ -3643,7 +3653,8 @@ export class TableView<R = AnyRow> implements View<R> {
     let _content = 0
     if (_context) {
       _context.font = canvasFontOf(_cellStyle)
-      const _all = this.handlers.columnTexts(column, isQuick ? FIT_ROW_LIMIT : undefined)
+      // 작은 선은 글자가 없으니 그려진 그림만 잰다
+      const _all = column.spark ? [] : this.handlers.columnTexts(column, isQuick ? FIT_ROW_LIMIT : undefined)
       // 직접 그리는 칸이 값과 다른 글자(주소 대신 "열기" 링크 등)를 보이면 값의 길이는 상관없다: 그려진 칸만 잰다
       const _known = column.render ? new Set(_all) : null
       const _texts = !_known || measured.some((td) => !!td.textContent?.trim() && _known.has(td.textContent.trim())) ? _all : []
@@ -3782,6 +3793,9 @@ export class TableView<R = AnyRow> implements View<R> {
         } else if (isImageColumn(column)) {
           _td.classList.add('cg-image-cell')
           fillImages(state, _content, row, _rowKey, column, 'table')
+        } else if (column.spark) {
+          _td.classList.add('cg-spark-cell')
+          fillSpark(_content, cellValue(column, row), column.spark)
         } else {
           const _value = cellValue(column, row)
           if (column.editor === 'checkbox' && (typeof _value === 'boolean' || _value === null || _value === undefined)) {
@@ -3802,6 +3816,8 @@ export class TableView<R = AnyRow> implements View<R> {
             if (typeof _value === 'number' && _value < 0 && isNumeric(column as CombGridColumn<AnyRow>)) _td.classList.add('cg-negative')
           }
         }
+        const _bar = barOptionsOf(column)
+        if (_bar) paintBar(_td, barSpanOf(_treeSum ?? numberOf(column, row), state.barScaleOf(column)), _bar)
         if (state.tree && column.key === _treeKey) this.decorateTreeCell(state, _td, row, _rowKey, !column.render)
       })
       return _tr

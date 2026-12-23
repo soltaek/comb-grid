@@ -263,6 +263,15 @@ test('정렬 고르기: 처음 정렬이 항목에 있으면 [기본 순서]가 
   b.destroy()
 })
 
+test('정렬 고르기: 정렬을 쥔 호스트가 바꾸지 않으면 지금 정렬로 되돌아간다', () => {
+  const grid = make1({ view: 'card' }, { sort: [{ key: 'id', direction: 'DESC' }] })
+  const pick = grid.view.wrap.querySelector('.cg-sort-pick')
+  pick.value = 'ASC:title'
+  pick.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  assert.equal(pick.value, 'DESC:id')
+  grid.destroy()
+})
+
 test('정렬 고르기: sortPick: false, 정렬할 컬럼이 없는 server 목록, 목록이 아닌 카드 보기에는 없다', () => {
   const hidden = (grid) => { const is = grid.view.wrap.querySelector('.cg-sort-pick').hidden; grid.destroy(); return is }
   assert.equal(hidden(make1({ view: 'card', sortPick: false })), true)

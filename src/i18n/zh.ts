@@ -208,6 +208,8 @@ export const zh: CombGridLocale = {
     linesAll: '全部显示',
     linesNext: '显示{n}行',
     toolbarOneLine: '单行',
+    toolbarExpandAll: '全部展开',
+    toolbarCollapseAll: '全部折叠',
     viewOneLine: '单行显示',
     viewOneLineHelp: '把列宽加到最大宽度以内，使文字在一行内显示。仍放不下时按"长文本"的设置显示。',
     viewFitMax: '最大宽度',

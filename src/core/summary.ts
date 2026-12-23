@@ -12,10 +12,14 @@ import { formatNumber } from '../i18n/index.js'
 /** 계산에 쓸 숫자 (숫자가 아니면 null) */
 export function numberOf<R>(column: CombGridColumn<R>, row: R): number | null {
   const _raw = (row as Record<string, unknown> | null)?.[column.key]
-  const _value = _raw !== undefined ? _raw : cellValue(column, row)
-  if (typeof _value === 'number') return Number.isFinite(_value) ? _value : null
-  if (typeof _value === 'string') {
-    const _text = _value.replace(/,/g, '').trim()
+  return toNumber(_raw !== undefined ? _raw : cellValue(column, row))
+}
+
+/** 값 → 숫자. 글자는 쉼표를 빼고 읽고, 숫자가 아니면 null */
+export function toNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const _text = value.replace(/,/g, '').trim()
     if (_text === '' || !/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(_text)) return null
     return Number(_text)
   }
