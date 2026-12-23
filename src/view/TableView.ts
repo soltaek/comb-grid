@@ -1124,6 +1124,26 @@ export class TableView<R = AnyRow> implements View<R> {
     this.lines = { at: _at, rowLines: _rowLines }
   }
 
+  /**
+   * 머리글과 본문을 새로 넣는다. 거르기 칸에 글자를 치는 중이면 그 줄은 떼지 않고 나머지만 바꾼다
+   * (떼었다 붙이면 포커스를 되돌려도 한글 조합이 끊겨 "ㄴ나날"처럼 써진다)
+   */
+  private replaceHeadAndBody(state: ViewState<R>, visible: ResolvedColumn<R>[], body: HTMLTableSectionElement): void {
+    const _oldHead = this.table.tHead
+    const _active = document.activeElement
+    const _typing = _active instanceof HTMLInputElement && _active.classList.contains('cg-filter-input') && _oldHead?.contains(_active) ? _active.closest('tr') : null
+    const _kept = _typing && state.filter?.shown && this.filterRowSignature === this.signatureOfFilterRow(state, visible) ? _typing : null
+    const _head = this.buildHead(state, visible, _kept)
+    if (!_oldHead || !_kept) {
+      this.table.replaceChildren(_head, body)
+      return
+    }
+    for (const el of [...this.table.children]) if (el !== _oldHead) el.remove()
+    for (const row of [..._oldHead.rows]) if (row !== _kept) row.remove()
+    _kept.before(..._head.rows)
+    this.table.append(body)
+  }
+
   private lineCount(state: ViewState<R>): number {
     return this.lines?.at.length ?? state.rows.length
   }
@@ -1172,7 +1192,7 @@ export class TableView<R = AnyRow> implements View<R> {
       this.rowCache.clear()
       this.groupCache.clear()
       const _body = this.buildBody(state, _columns)
-      _table.replaceChildren(this.buildHead(state, visible), _body)
+      this.replaceHeadAndBody(state, visible, _body)
       if (isBlankTable(state)) return
     }
     const _body = _table.tBodies[0]
@@ -3051,7 +3071,8 @@ export class TableView<R = AnyRow> implements View<R> {
    * 머리글. 컬럼에 group이 있으면 묶음 단계 수 + 1줄: 이어진 같은 묶음은 그 단계 줄에 한 칸(colspan), 칸 제목은 자기 묶음 아래 줄부터
    * 맨 아래까지(rowspan). 묶음이 없는 칸은 모든 줄을 차지한다
    */
-  private buildHead(state: ViewState<R>, visible: ResolvedColumn<R>[]): HTMLTableSectionElement {
+  /** keptFilterRow = 떼지 않고 그대로 쓸 거르기 줄 (돌려주는 머리글에는 넣지 않는다) */
+  private buildHead(state: ViewState<R>, visible: ResolvedColumn<R>[], keptFilterRow: HTMLTableRowElement | null = null): HTMLTableSectionElement {
     this.groupLevels = state.groupLevels
     const _thead = document.createElement('thead')
     const _paths = visible.map((v) => this.pathOf(v))
@@ -3165,6 +3186,11 @@ export class TableView<R = AnyRow> implements View<R> {
     })
     _cells.sort((a, b) => a.index - b.index)
     for (const cell of _cells) _rows[cell.row].appendChild(cell.el)
+    if (keptFilterRow) {
+      keptFilterRow.setAttribute('aria-rowindex', String(this.headRowCount + 1))
+      this.headRowCount += 1
+      return _thead
+    }
     this.filterCells = []
     if (state.filter?.shown) {
       _thead.appendChild(this.buildFilterRow(state, visible))
@@ -3176,6 +3202,16 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 거르기 줄 칸 (보이는 칸마다 하나, 거르지 않는 칸은 빈 칸) */
   private filterCells: HTMLTableCellElement[] = []
   private filterTimers = new Map<string, number>()
+  /** 지금 거르기 줄을 만든 조건 (같으면 그 줄을 그대로 써도 된다) */
+  private filterRowSignature = ''
+
+  private signatureOfFilterRow(state: ViewState<R>, visible: ResolvedColumn<R>[]): string {
+    const _t = state.texts
+    return JSON.stringify([
+      visible.map(({ column }) => [column.key, column.title, state.filter?.kinds[column.key]]),
+      _t.filterLabel, _t.filterNumber, _t.filterDate, _t.filterText, _t.filterInvalid,
+    ])
+  }
 
   /**
    * 머리글 아래 거르기 줄. 표의 키·누름 처리(범위 선택·편집·정렬·끌기)가 닿지 않게 칸에서 이벤트를 멈춘다.
@@ -3184,6 +3220,7 @@ export class TableView<R = AnyRow> implements View<R> {
   private buildFilterRow(state: ViewState<R>, visible: ResolvedColumn<R>[]): HTMLTableRowElement {
     const _tr = document.createElement('tr')
     _tr.className = 'cg-filter-row'
+    this.filterRowSignature = this.signatureOfFilterRow(state, visible)
     _tr.setAttribute('aria-rowindex', String(this.headRowCount + 1))
     const _texts = state.texts
     visible.forEach(({ column }, index) => {

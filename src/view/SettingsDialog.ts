@@ -663,10 +663,10 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       buildElement('span', { className: 'cg-set-nav-arrow', 'aria-hidden': 'true', text: '›' }),
     ])
     // 휴대폰 목록 화면에서 찾으면 결과를 목록 자리에 (넓은 화면에서는 오른쪽 내용 자리에)
-    _nav.replaceChildren(
-      _search,
-      ...(searching && _isPhone() ? _searchResults() : _sections.map(_item)),
-    )
+    // 찾기 칸은 떼지 않고 그 아래만 바꾼다 (떼면 커서가 나가고 한글 조합이 끊긴다)
+    if (_search.parentNode !== _nav) _nav.replaceChildren(_search)
+    while (_search.nextSibling) _search.nextSibling.remove()
+    _nav.append(...(searching && _isPhone() ? _searchResults() : _sections.map(_item)))
   }
 
   const _draw = () => {

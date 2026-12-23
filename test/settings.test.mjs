@@ -669,6 +669,48 @@ test('설정 창: [초기화]는 화면 제목 옆에 있고 그 화면만 되�
   assert.equal(saved.value.appearance.striped, undefined)
 })
 
+/** 칸이 화면에서 한 번이라도 떼어지면 한글 조합이 끊긴다 */
+const watchRemoved = (el) => {
+  const _records = new window.MutationObserver(() => {})
+  _records.observe(document.body, { childList: true, subtree: true })
+  return () => _records.takeRecords().some((r) => [...r.removedNodes].some((n) => n === el || n.contains(el)))
+}
+
+test('설정 찾기: 글자를 치는 동안 찾기 칸을 떼지 않는다 (한글 조합·커서 유지)', () => {
+  const { grid } = makeGrid()
+  grid.openSettings('look')
+  const _search = document.querySelector('dialog .cg-set-search')
+  _search.focus()
+  const _wasRemoved = watchRemoved(_search)
+  for (const text of ['ㄴ', '나', '날', '날짜']) {
+    _search.value = text
+    _search.dispatchEvent(new window.Event('input', { bubbles: true }))
+    assert.equal(document.activeElement, _search)
+  }
+  assert.equal(_wasRemoved(), false)
+  assert.ok(document.querySelector('dialog .cg-set-results'))
+  press('cancel')
+})
+
+test('필터 칸: 치는 동안 행이 0이 되어 머리글을 다시 그려도 그 칸은 떼지 않는다', () => {
+  const { grid } = makeGrid({ grid: { filterRow: true } })
+  const _input = [...document.querySelectorAll('.cg-filter-input')].at(-1)
+  const _key = _input.dataset.filterKey
+  const _table = _input.closest('table')
+  _input.focus()
+  const _wasRemoved = watchRemoved(_input)
+  for (const text of ['없는값', '']) {
+    _input.value = text
+    grid.setFilters(text ? { [_key]: { text } } : {})
+    assert.equal(document.activeElement, _input)
+    assert.equal(_table.querySelectorAll('thead').length, 1)
+    assert.equal(_table.querySelectorAll('.cg-filter-row').length, 1)
+    assert.equal(_table.firstElementChild.tagName, 'THEAD')
+    assert.equal([..._table.tHead.rows].at(-1).className, 'cg-filter-row')
+  }
+  assert.equal(_wasRemoved(), false)
+})
+
 test('설정 창 모두 처음으로: 컬럼·모양은 지우고 필터·취소선은 남긴다, 취소하면 되돌아간다', () => {
   const _before = { v: 1, columns: [{ key: 'memo', visible: true, width: 200 }, { key: 'id', visible: true }, { key: 'name', visible: false }], freeze: 1, appearance: { v: 1, fontSize: 'large', dev: [] }, marks: { strike: ['1'] } }
   const { grid, saved } = makeGrid({ saved: structuredClone(_before) })

@@ -34,6 +34,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 ### Fixed
 
 - Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
+- Filter row: typing Korean slowly could break the text into pieces ("ㄴ나날"), because the header was drawn again while a letter was being composed.
 - The summary row and pasting failed with a very large number of rows (over about 100,000).
 - The freeze handle (❄) went off the screen once the page was scrolled, so columns could be frozen only from the top of the table. It now stays above the floating header.
 - Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
