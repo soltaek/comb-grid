@@ -8,6 +8,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 - **`setAppearance()` now changes only that table.** Each table keeps its own look. To set a look for all of a user's tables, save it with `savePreset()` and make it the default with `setDefaultPreset()`. `setOwnAppearance()` and `isOwnAppearance()` remain only as old names. Settings saved by 0.2.0 are carried over and look the same.
 - The freeze handle (❄) is 18 px instead of 12 px, and the strip above the header grew with it. `defaultAppearance: { handleSize: 'small' }` brings the old size back.
+- The npm package is minified and about a third smaller. Import only from the documented entry points (`comb-grid`, `comb-grid/react`, …), because the other files in `dist/` are gone, including `dist/comb-grid.iife.js` (use `dist/comb-grid.iife.min.js`). Readable files, source maps and the source are in `comb-grid@debug`.
 
 ### Added
 
@@ -18,6 +19,8 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - **Page numbers with an ellipsis**: `paging: { style: 'ellipsis' }` shows `1 … 5 6 7 … 55`.
 - **Font sizes** 18 and 20 px, and *Site size*. **Minimum row height** (`rowHeight`). **Freeze handle size** (`handleSize`).
 - `filter: 'select'` columns use the column's `options` for the checklist, also when the column is not editable.
+- Editors show the description of each option, since the type files now keep their comments.
+- Releases are built and published by GitHub Actions with npm provenance.
 - Debug mode records most events, slow drawing, uploads, loading times and changes to the look. Cell values and file names appear only with `values: true`.
 - `comb-grid/list`: an entry point reserved for upcoming list features. It has no features yet.
 

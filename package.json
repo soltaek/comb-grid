@@ -67,10 +67,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && npm run bundle",
     "watch": "tsc -p tsconfig.json --watch",
-    "test": "npm run build && node --test test/",
+    "test": "npm run build && node --test \"test/*.test.mjs\"",
     "bundle": "esbuild dist/iife.js --bundle --format=iife --target=es2020 --legal-comments=none --outfile=dist/comb-grid.iife.js && esbuild dist/iife.js --bundle --format=iife --target=es2020 --minify --legal-comments=none --outfile=dist/comb-grid.iife.min.js && esbuild dist/debug/iife.js --bundle --format=iife --target=es2020 --legal-comments=none --outfile=dist/comb-grid.debug.iife.js && node scripts/build-css.mjs src/comb-grid.css dist/comb-grid.css",
     "example:react": "esbuild examples/react/main.tsx --bundle --format=iife --target=es2020 --jsx=automatic --define:process.env.NODE_ENV=\\\"production\\\" --minify --outfile=examples/react/bundle.js",
-    "manual:docx": "node scripts/manual-docx.mjs docs/manual/ko.md docs/manual/ko.docx"
+    "package": "node scripts/build-package.mjs && node scripts/check-package.mjs",
+    "manual:docx":"node scripts/manual-docx.mjs docs/manual/ko.md docs/manual/ko.docx"
   },
   "peerDependencies": {
     "react": ">=18",

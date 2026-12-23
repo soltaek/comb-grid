@@ -107,6 +107,8 @@ new CombGrid(el, { ..., plugins: [debug()] })   // debug({ enabled, name, values
 
 Without a bundler, add `dist/comb-grid.debug.iife.js` after the main script and use `plugins: [CombGridDebug.debug()]`.
 
+To step through the grid's own code, install the readable build: `npm i comb-grid@debug`. It has the same features and the same imports, but its files are not minified and come with source maps and the TypeScript source. The normal package is minified. Go back with `npm i comb-grid@latest`.
+
 - Every action prints one console line (`[CombGrid list] rowsChange edit · 3행`; debug messages are in Korean for now), including decisions made inside the grid: change tracking reset because `rows` was a new array, edit commits (old/new value types), paste input shape, empty or duplicate row keys.
 - An error inside the grid (or anywhere on the page) is printed with the last actions (100 by default).
 - Image uploads (start, done with elapsed time, failure, rejection), images that fail to load, and renders slower than 50 ms are logged too. File names and URLs are hidden unless `values: true`.
