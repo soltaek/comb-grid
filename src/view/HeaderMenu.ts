@@ -6,6 +6,8 @@ export interface HeaderMenuItem {
   label: string
   /** 여럿 중 하나를 고르는 항목: 지금 고른 것인지 */
   checked?: boolean
+  /** 따로 켜고 끄는 항목 (checked와 함께. 여럿 중 하나가 아님) */
+  multiple?: boolean
   /** 위에 나누는 선 */
   separated?: boolean
   run(): void
@@ -23,7 +25,7 @@ export function openHeaderMenu(button: HTMLElement, items: HeaderMenuItem[], lab
     const _item = document.createElement('button')
     _item.type = 'button'
     _item.className = 'cg-head-menu-item'
-    _item.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio')
+    _item.setAttribute('role', item.checked === undefined ? 'menuitem' : item.multiple ? 'menuitemcheckbox' : 'menuitemradio')
     if (item.checked !== undefined) _item.setAttribute('aria-checked', String(item.checked))
     if (item.separated) _item.dataset.separated = ''
     _item.tabIndex = -1
