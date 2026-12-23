@@ -195,9 +195,10 @@ function rememberPlace<R>(grid: CombGrid<R>, host: HTMLElement, name: string, mi
   }
 }
 
-/** 그리드 옵션 + 목록 옵션. C = 컬럼 타입 (React 부품의 컬럼처럼 넓힌 것도 그대로 돌려준다) */
-export interface ListGridOptions<R = AnyRow, C extends CombGridColumn<R> = CombGridColumn<R>> extends Omit<CombGridOptions<R>, 'columns'> {
+/** 그리드 옵션 + 목록 옵션. C = 컬럼 타입, S = 툴바 왼쪽 자리 타입 (React 부품에서 넓힌 것도 그대로 돌려준다) */
+export interface ListGridOptions<R = AnyRow, C extends CombGridColumn<R> = CombGridColumn<R>, S = string> extends Omit<CombGridOptions<R>, 'columns' | 'toolbarStart'> {
   columns: C[]
+  toolbarStart?: S
   list?: ListOptions
 }
 
@@ -209,7 +210,7 @@ export interface ListGridOptions<R = AnyRow, C extends CombGridColumn<R> = CombG
  * - 행 주소(rowHref)를 안 적으면 titleColumn의 href를 쓴다
  * - isPinned인 행에 cg-list-pinned 클래스를 붙여 옅은 바탕으로 보인다
  */
-export function listOptions<R = AnyRow, C extends CombGridColumn<R> = CombGridColumn<R>>(options: ListGridOptions<R, C>): Omit<CombGridOptions<R>, 'columns'> & { columns: C[] } {
+export function listOptions<R = AnyRow, C extends CombGridColumn<R> = CombGridColumn<R>, S = string>(options: ListGridOptions<R, C, S>): Omit<CombGridOptions<R>, 'columns' | 'toolbarStart'> & { columns: C[]; toolbarStart?: S } {
   const { list: _list, plugins: _plugins, rowClassName: _rowClassName, ..._rest } = options
   const _isPinned = options.isPinned
   const _href = options.rowHref ?? hrefOf(options.columns)
