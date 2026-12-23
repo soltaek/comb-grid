@@ -158,6 +158,9 @@ th.cg-frozen { z-index: 2; }
 .cg-frozen-row > td.cg-frozen { z-index: 3; }
 .cg-frozen-row-last > td { box-shadow: inset 0 -2px 0 var(--cg-freeze-soft, #b8c0cc), 0 6px 6px -6px rgba(20, 30, 50, 0.18); }
 .cg-frozen-row-last > td.cg-frozen-last { box-shadow: inset -2px 0 0 var(--cg-freeze-soft, #b8c0cc), inset 0 -2px 0 var(--cg-freeze-soft, #b8c0cc); }
+/* 행 번호: 자료가 아니라 자리 표시라 옅은 회색 글자, 폭은 자릿수만큼 */
+.cg-table .cg-num { left: 0; width: 1px; box-sizing: content-box; padding: var(--cg-cell-padding, 7px 10px); padding-left: 7px; padding-right: 7px; border: 0; border-bottom: 1px solid var(--cg-line, #edf0f4); border-right: 1px solid var(--cg-border, #d9dee7); background-color: var(--cg-num-bg, color-mix(in srgb, var(--cg-head-bg, #edf1f6) 45%, var(--cg-bg, #fff))); background-image: none; color: var(--cg-muted, #6b7385); font-size: 0.92em; font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1.45; text-align: center; vertical-align: middle; white-space: nowrap; cursor: default; user-select: none; }
+.cg-table > thead .cg-num { background-color: var(--cg-head-bg, #edf1f6); }
 /* 고정 영역 유리: 고정된 칸·행 위에 강조색을 아주 조금 비친 판을 한 겹 덧댄다(행 배경·줄무늬·올림 색 위에 겹침). 끄려면 --cg-frozen-glass: none */
 .cg-frozen, .cg-frozen-row > td {
   background-image: var(--cg-frozen-glass, linear-gradient(color-mix(in srgb, var(--cg-freeze, var(--cg-accent, #2f7fd8)) 5%, transparent), color-mix(in srgb, var(--cg-freeze, var(--cg-accent, #2f7fd8)) 5%, transparent)));

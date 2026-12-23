@@ -68,7 +68,7 @@ export interface SettingsTarget<R = AnyRow> {
     /** 개발자가 툴바에 적은 단추 (안 골랐을 때 보이는 것) */
     listedTools?: ToolbarItem[]
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
-    fallback: { striped: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
+    fallback: { striped: boolean; rowNumbers: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
     /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
     siteFontSize: number
     change(patch: Partial<Appearance>): void
@@ -221,7 +221,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _choice = <K extends AppearanceKey>(key: K, label: string, choices: { value: NonNullable<Appearance[K]> & (string | number | boolean); text: string }[], fallback: NonNullable<Appearance[K]>) =>
     _choiceRow(key, label, choices, _settingOf(key, fallback) as Setting<NonNullable<Appearance[K]> & (string | number | boolean)>, (value) => _change({ [key]: value } as Partial<Appearance>))
   const _onOffChoices = [{ value: true, text: _texts.valueOn }, { value: false, text: _texts.valueOff }]
-  const _onOff = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'askConfirm' | 'viewSwitch', label: string, fallback: boolean) => _choice(key, label, _onOffChoices, fallback)
+  const _onOff = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'askConfirm' | 'viewSwitch' | 'rowNumbers', label: string, fallback: boolean) => _choice(key, label, _onOffChoices, fallback)
   const _tableOnOff = (key: 'tree' | 'merge' | 'summary', label: string): HTMLElement[] => {
     const _setting = _t?.get()[key]
     return _setting ? [_choiceRow(key, label, _onOffChoices, _setting, (value) => _setTable({ [key]: value }))] : []
@@ -230,7 +230,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
 
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
-    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
+    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'rowNumbers', 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
     text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
     page: ['pagingStyle', 'pagerPosition', 'summaryPosition', 'viewSwitch', 'cardSize'],
     action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'handleSize', 'enterMove', 'askConfirm'],
@@ -458,6 +458,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       ...(_now().gridLines !== 'none' ? [_choice('lineTone', _texts.viewLineTone, [{ value: 'light', text: _texts.toneLight }, { value: 'normal', text: _texts.toneNormal }, { value: 'strong', text: _texts.toneStrong }], 'normal')] : []),
       _sortColorRow(),
       _onOff('striped', _texts.viewStriped, _a.fallback.striped),
+      _onOff('rowNumbers', _texts.viewRowNumbers, _a.fallback.rowNumbers),
       _onOff('currentRow', _texts.viewCurrentRow, false),
       _choice('sortIndicator', _texts.viewSortAlways, [{ value: 'always', text: _texts.valueOn }, { value: 'active', text: _texts.valueOff }], _a.fallback.sortAlways ? 'always' : 'active'),
       ..._toolbarRows(),

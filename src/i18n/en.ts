@@ -59,6 +59,8 @@ export const en: CombGridLocale = {
     viewTools: 'Toolbar buttons',
     viewToolsHelp: 'Only the pressed ones show above the table. Settings always shows. Phones show buttons with text.',
     viewStriped: 'Shade every second row (stripes)',
+    viewRowNumbers: 'Row numbers',
+    rowNumber: 'Row number',
     viewSortAlways: 'Always show ▲▼ on sortable columns',
     viewFloatingHeader: 'Keep the header visible when scrolling',
     viewFreezable: `Freeze columns (drag ❄ sideways)`,

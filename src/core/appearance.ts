@@ -87,6 +87,8 @@ export interface Appearance {
   sortColor?: SortColor
   /** 넓은 화면(PC)에서도 [카드로 보기] 단추 보이기 (기본 끔, cardView를 켠 표에서만) */
   viewSwitch?: boolean
+  /** 맨 왼쪽에 행 번호 (없으면 개발자 rowNumbers) */
+  rowNumbers?: boolean
   /** 사용자가 설정 창에서 고른 언어 (모든 표 공통 보기 설정에만 저장) */
   locale?: string
 }
@@ -356,7 +358,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
   if (Number.isInteger(_object.rowHeight) && (_object.rowHeight === 0 || ((_object.rowHeight as number) >= 20 && (_object.rowHeight as number) <= 200))) _result.rowHeight = _object.rowHeight as number
   if (typeof _object.font === 'string' && (_object.font === '' || isKnownFont(_object.font))) _result.font = _object.font
   if (_object.density === 'compact' || _object.density === 'normal' || _object.density === 'comfortable') _result.density = _object.density
-  for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
+  for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch', 'rowNumbers'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
   if (_object.sortIndicator === 'active' || _object.sortIndicator === 'always') _result.sortIndicator = _object.sortIndicator
   if (typeof _object.sortColor === 'string' && (/^#[0-9a-f]{6}$/i.test(_object.sortColor) || SORT_COLORS.some((c) => c.name === _object.sortColor))) _result.sortColor = _object.sortColor as SortColor
   const _pick = <K extends keyof Appearance>(key: K, allowed: readonly unknown[]) => { if (allowed.includes(_object[key])) (_result as unknown as Record<string, unknown>)[key] = _object[key] }

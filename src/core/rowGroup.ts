@@ -76,6 +76,8 @@ export interface GroupedPage<R> {
   pageRows: R[]
   /** 페이지를 나누는 단위 수: 보이는 행 + 접은 묶음(하나로 셈) */
   units: number
+  /** 앞 페이지들에 보이는 행 수 (접은 묶음의 행은 빼고) */
+  rowsBefore: number
   /** 실제로 보이는 페이지 (1부터) */
   page: number
 }
@@ -96,6 +98,7 @@ export function arrangeGroups<R>(pinned: R[], groups: RowGroup<R>[], isCollapsed
   const _marks: RowGroupMark<R>[] = []
   const _drawn = new Set<string>()
   let _unit = 0
+  let _before = 0
   const _isInPage = () => _unit >= _from && _unit < _to
   const _add = (row: R) => { _rows.push(row); _pageRows.push(row) }
   const _open = (path: RowGroup<R>[]) => {
@@ -121,14 +124,16 @@ export function arrangeGroups<R>(pinned: R[], groups: RowGroup<R>[], isCollapsed
       if (_group.children.length) { _walk(_group.children, _path); continue }
       for (const _row of _group.rows) {
         if (_isInPage()) { _open(_path); _add(_row) }
+        else if (_unit < _from) _before++
         _unit++
       }
     }
   }
   for (const _row of pinned) {
     if (_isInPage()) _add(_row)
+    else if (_unit < _from) _before++
     _unit++
   }
   _walk(groups, [])
-  return { rows: _rows, marks: _marks, pageRows: _pageRows, units: _units, page: _page }
+  return { rows: _rows, marks: _marks, pageRows: _pageRows, units: _units, rowsBefore: _before, page: _page }
 }

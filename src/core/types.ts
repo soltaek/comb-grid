@@ -660,6 +660,9 @@ export interface CombGridTexts {
   viewTools: string
   viewToolsHelp: string
   viewStriped: string
+  viewRowNumbers: string
+  /** 행 번호 머리글 칸 이름 (화면 읽기) */
+  rowNumber: string
   viewSortAlways: string
   viewFloatingHeader: string
   viewFreezable: string
@@ -1054,6 +1057,11 @@ export interface CombGridOptions<R = AnyRow> {
   paging?: boolean | PagingOptions
   /** 홀짝 행 줄무늬 (기본 true — 게시판 목록·데이터그리드 모두). 끄려면 false. 색은 colors.odd·even */
   striped?: boolean
+  /**
+   * 맨 왼쪽에 행 번호 (기본 false). 지금 보이는 순서대로 1부터, 페이지를 넘기면 이어서 매긴다.
+   * 자료가 아니라서 복사·엑셀·정렬·컬럼 설정에는 들어가지 않는다. 사용자가 설정 창에서 켜고 끌 수 있다
+   */
+  rowNumbers?: boolean
   /** 모든 칸의 기본 가로 정렬 (컬럼 align이 이긴다) */
   align?: Align
   /** 모든 머리글의 기본 가로 정렬 (컬럼 headerAlign이 이긴다). 없으면 각 칸 정렬을 따른다 */
