@@ -10,7 +10,7 @@ export const en: CombGridLocale = {
     loading: 'Loading',
     pageSortHint: 'Sorts this page only',
     chooserTitle: 'Visible columns',
-    chooserHelp: 'Drag to reorder. The − button moves a column to the hidden columns below.',
+    chooserHelp: 'Drag to reorder. The eye button moves a column to the hidden columns below.',
     chooserLocked: 'Always shown',
     chooserNew: 'New',
     toolbarColumnsNew: 'There are new columns',
