@@ -271,7 +271,7 @@ See `examples/layout.html`.
 
 CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'settings', 'excel', 'csv', 'columns']`).
 
-**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, and choose which buttons show (*Look* → *Toolbar buttons*). They can always add the filter, one-line and columns buttons. Excel and CSV are offered only if you list them, and **View settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
+**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, and choose which buttons show (*Style* → *Toolbar buttons*). They can always add the filter, one-line and columns buttons. Excel and CSV are offered only if you list them, and **Settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
 
 - `defaultAppearance: { toolbarStyle: 'bar' | 'icons' | 'buttons' }` sets the starting look (`'bar'` by default). Users can pick `'buttons'` only where you set it.
 - `toolbarStart` fills the left side: a title (string) or your own element with buttons. React takes JSX, Vue the `#toolbar-start` slot.
