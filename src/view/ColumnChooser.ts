@@ -109,6 +109,8 @@ const pathKey = (path: string[]) => JSON.stringify(path)
 /** 칸 탭 내용: 설명 + 목록. 적용·기본으로는 창이 부른다 */
 export interface ColumnPanel {
   element: HTMLElement
+  /** 목록 위 체크 줄에 항목을 더 넣는다 (왼쪽 컬럼 고정 다음) */
+  addCheck(check: HTMLElement): void
   /** 바꾼 것이 있는지 */
   isDirty(): boolean
   apply(): void
@@ -638,9 +640,11 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     window.addEventListener('pointercancel', _onUp, true)
   }
 
+  const _checkEnd = document.createComment('')
   const _tools = [
     _headerChoice,
     ...(_freeze !== undefined ? [buildElement('label', { className: 'cg-set-check' }, [_pin, ' ', _texts.chooserFreeze])] : []),
+    _checkEnd,
     ...(target.regroup && _depth ? [buildElement('label', { className: 'cg-set-check' }, [_join, ' ', _texts.chooserRegroup])] : []),
     ...(target.fit ? [buildElement('button', { type: 'button', className: 'cg-chooser-width-reset', 'data-key': 'width-reset-all', text: _texts.chooserWidthResetAll, onclick: () => _setItems(_items.map((x) => ({ ...x, width: undefined }))) })] : []),
   ]
@@ -653,6 +657,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       ...(_search ? [_search] : []),
       _scroll,
     ]),
+    addCheck: (check) => _checkEnd.before(check),
     isDirty: () => _isDirty,
     apply: () => {
       target.apply(_settings(), _extra())
