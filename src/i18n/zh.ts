@@ -10,7 +10,7 @@ export const zh: CombGridLocale = {
     loading: '加载中',
     pageSortHint: '仅在本页内排序',
     chooserTitle: '显示的列',
-    chooserHelp: '拖动可调整顺序，点击“−”按钮会移到下方“隐藏的列”。',
+    chooserHelp: '拖动可调整顺序，点击眼睛按钮会移到下方“隐藏的列”。',
     chooserLocked: '始终显示',
     chooserNew: '新',
     toolbarColumnsNew: '有新的列',
