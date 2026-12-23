@@ -19,6 +19,8 @@ export type IconName =
   | 'snowflake'
   | 'cards'
   | 'table'
+  | 'imageAdd'
+  | 'imageOff'
 
 /** 아이콘 안쪽 그림 (svg 태그 안). 바깥 svg는 icon()이 붙인다 */
 const BUILT_IN: Record<IconName, string> = {
@@ -47,6 +49,10 @@ const BUILT_IN: Record<IconName, string> = {
   cards: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
   // table
   table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+  // image-plus
+  imageAdd: '<path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/>',
+  // image-off
+  imageOff: '<path d="m2 2 20 20"/><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"/><path d="M13.5 13.5 6 21"/><path d="m18 12 3 3"/><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"/><path d="M21 15V5a2 2 0 0 0-2-2H9"/>',
 }
 
 /** 개발자가 바꾼 아이콘: 안쪽 그림이나 svg 통째 */

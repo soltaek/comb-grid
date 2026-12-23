@@ -5,6 +5,8 @@ import { formatValue, displayText, isNumeric, type DisplayOptions } from '../cor
 import type { AnyRow, CombGridColumn } from '../core/types.js'
 import type { ViewState } from './TableView.js'
 import { iconHtml } from '../icons.js'
+import { isImageColumn } from '../core/images.js'
+import { fillImages } from './images.js'
 
 /**
  * 카드 보기 (휴대폰). 표 대신 행 하나 = 카드 한 장.
@@ -13,14 +15,23 @@ import { iconHtml } from '../icons.js'
  * 사용자가 숨긴 컬럼은 카드에서도 숨긴다.
  */
 
-export type CardPlace = 'title' | 'lead' | 'meta' | 'actions'
+export type CardPlace = 'title' | 'lead' | 'meta' | 'actions' | 'image'
+
+/** 고치기 창에서 글자로 고칠 수 있는 칸인지 (이미지는 카드의 그림을 눌러 고친다) */
+export const canEditText = <R>(edit: NonNullable<ViewState<R>['edit']>, row: R, column: CombGridColumn<R>): boolean => !isImageColumn(column) && edit.canEdit(row, column)
 
 /** 카드에 놓을 컬럼과 자리 */
 export function getCardLayout<R>(state: ViewState<R>): { column: CombGridColumn<R>; place: CardPlace }[] {
   const _hidden = new Set(state.columns.filter((c) => !c.visible).map((c) => c.column.key))
   const _columns = state.cardColumns.filter((c) => !_hidden.has(c.key) && c.card !== 'hidden')
   const _title = _columns.find((c) => c.card === 'title') ?? _columns.find((c) => c.hideable === false && !c.card) ?? _columns.find((c) => !c.card)
-  return _columns.map((c) => ({ column: c, place: c === _title ? 'title' : c.card === 'lead' ? 'lead' : c.card === 'actions' ? 'actions' : c.card === 'title' ? 'meta' : (c.card ?? 'meta') as CardPlace }))
+  const _image = _columns.find((c) => c.card === 'image')
+  const _placeOf = (c: CombGridColumn<R>): CardPlace => {
+    if (c === _title) return 'title'
+    // 제목·그림 자리는 한 컬럼만
+    return c.card === 'lead' || c.card === 'actions' || (c.card === 'image' && c === _image) ? c.card : 'meta'
+  }
+  return _columns.map((c) => ({ column: c, place: _placeOf(c) }))
 }
 
 /** 편집 입력칸 공통: 휴대폰 자판(숫자·금액), 글자 수 제한 */
@@ -81,7 +92,7 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
     }
     const _body = document.createElement('div')
     _body.className = 'cg-card-body'
-    const _lines: Record<CardPlace, HTMLElement | null> = { lead: null, title: null, meta: null, actions: null }
+    const _lines: Record<CardPlace, HTMLElement | null> = { lead: null, title: null, meta: null, actions: null, image: null }
     for (const { column: _column, place: _place } of _layout) {
       const _part = document.createElement('span')
       _part.className = ['cg-card-part', _column.cellClassName].filter(Boolean).join(' ')
@@ -105,7 +116,8 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
       if (_treeSum !== undefined) {
         _value.textContent = formatValue(_column as CombGridColumn<AnyRow>, _treeSum) // 트리 합계 (자식이 있는 행)
         _part.classList.add('cg-tree-sum')
-      } else fillCell(_value, row, _rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
+      } else if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, _rowKey, _column, 'card')
+      else fillCell(_value, row, _rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
       if (!_value.childNodes.length && !_column.render) continue // 빈 값은 카드에서 뺀다
       if (_column.label && _place === 'meta' && _column.type !== 'button') _part.appendChild(Object.assign(document.createElement('span'), { className: 'cg-card-label', textContent: `${_column.label} ` }))
       _part.appendChild(_value)
@@ -130,6 +142,7 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
       _toggle.setAttribute('aria-label', `${_open ? state.texts.treeCollapse : state.texts.treeExpand} (${_count})`)
       _body.appendChild(Object.assign(document.createElement('div'), { className: 'cg-card-tree' })).appendChild(_toggle)
     }
+    if (_lines.image) _card.appendChild(_lines.image)
     _card.appendChild(_body)
     return _card
   })
@@ -137,7 +150,7 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
 
 /** 카드에서 바로 고치는 칸인지 */
 function isInline<R>(state: ViewState<R>, row: R, column: CombGridColumn<R>): boolean {
-  if (!state.edit || column.render || column.cardInline === false) return false
+  if (!state.edit || column.render || column.cardInline === false || isImageColumn(column)) return false
   if (!(column.cardInline || column.editor === 'checkbox')) return false
   return state.edit.canEdit(row, column)
 }
@@ -169,7 +182,7 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
   const _edit = state.edit
   if (!_edit) return null
   const _hidden = new Set(state.columns.filter((c) => !c.visible).map((c) => c.column.key))
-  const _shown = state.cardColumns.filter((c) => !_hidden.has(c.key))
+  const _shown = state.cardColumns.filter((c) => !_hidden.has(c.key) && !isImageColumn(c))
   if (!_shown.some((c) => _edit.canEdit(row, c))) return null
   // 조건부로 고칠 수 있는 칸(editable이 함수)도 넣어 두고, 지금 못 고치면 막아 둔다.
   // 창 안에서 다른 칸을 적으면 그 값으로 다시 본다 (예: [묶음]을 적으면 [구분]이 풀림 — 창을 닫았다 열지 않게)
@@ -292,7 +305,8 @@ export function buildDetail<R>(state: ViewState<R>, row: R, rowKey: string, rowI
   for (const _column of _columns) {
     if (_column.type === 'check' || _column.type === 'radio' || _column.type === 'button' || _column.card === 'actions') continue
     const _value = document.createElement('dd')
-    fillCell(_value, row, rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
+    if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, rowKey, _column, 'detail')
+    else fillCell(_value, row, rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
     if (!_value.textContent?.trim() && !_value.querySelector('img,svg,input')) continue
     const _group = groupPath(_column.group)
     const _term = Object.assign(document.createElement('dt'), { textContent: _column.label ?? _column.title })

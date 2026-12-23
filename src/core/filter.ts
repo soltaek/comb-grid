@@ -7,6 +7,7 @@
  */
 import { cellValue } from './columns.js'
 import { convertText, optionLabel } from './edit.js'
+import { imageText } from './images.js'
 import type { AnyRow, CombGridColumn } from './types.js'
 import { compareText } from '../i18n/index.js'
 
@@ -55,6 +56,7 @@ export function filterTextOf<R>(column: CombGridColumn<R>, row: R): string {
   const _value = cellValue(column, row)
   if (_value === null || _value === undefined) return ''
   if (column.editor === 'select') return optionLabel(column as CombGridColumn<AnyRow>, _value)
+  if (column.editor === 'image') return imageText(_value)
   if (typeof _value === 'boolean') return _value ? 'Y' : 'N'
   // 참거짓 칸 값이 1/0·'Y'/'N' 같은 글이어도 목록(Y·N)과 맞게
   if (column.editor === 'checkbox') {

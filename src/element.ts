@@ -40,7 +40,7 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
     if (this.core) return
     // 컬럼이 아직 없어도 만든다 (나중에 columns를 넣으면 그린다)
     this.core = new CombGrid<R>(this, { ...this.readAttributes(), ...this.#options, columns: this.#columns, rows: this.#rows } as CombGridOptions<R>)
-    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
+    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'upload', 'imageError', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
     for (const _name of _names) {
       this.core.on(_name, (detail) => {
         if (_name === 'rowsChange') this.#rows = (detail as CombGridEvents<R>['rowsChange']).rows

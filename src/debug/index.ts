@@ -5,14 +5,14 @@
  *   new CombGrid(el, { ..., plugins: [debug()] })
  *
  * - 본체는 고치지 않는다. 붙이지 않으면 번들에 0바이트.
- * - 조작마다 콘솔에 한 줄, 최근 기록(기본 30개)을 보관, 오류가 나면 직전 기록과 함께 보여 준다.
+ * - 조작마다 콘솔에 한 줄, 최근 기록(기본 100개)을 보관, 오류가 나면 직전 기록과 함께 보여 준다.
  * - 본체 안의 판단(비교 기준을 새로 잡음·편집·붙여넣기 계획·키 문제)도 찍는다: 그리드 인스턴스의 내부 함수를 감싼다.
  * - 콘솔 명령: CombGridDebug.on() / off() / dump(이름?) / copy(이름?) / list()
  * - 배포된 화면에서 켜기: localStorage['cg-debug'] = '1' 후 새로 고침 ('0'이면 옵션과 상관없이 끔)
  * - 셀 값은 기본으로 찍지 않는다(values: true일 때만, 가짜 데이터 시험용). 행 키는 maskKeys로 가린다.
  */
 import type { CombGrid } from '../CombGrid.js'
-import type { AnyRow, CellAddress, CombGridEvents, CombGridOptions, CombGridPlugin, PasteResult } from '../core/types.js'
+import type { AnyRow, CellAddress, CellChange, CombGridOptions, CombGridPlugin, PasteResult, UploadEvent } from '../core/types.js'
 
 export interface DebugOptions {
   /** 처음 켬 (기본 true). 실행 중에는 CombGridDebug.on()/off(), localStorage 'cg-debug'가 이긴다 */
@@ -23,7 +23,7 @@ export interface DebugOptions {
   values?: boolean
   /** 행 키 가리기 (기본 false) */
   maskKeys?: boolean
-  /** 보관할 최근 기록 수 (기본 30) */
+  /** 보관할 최근 기록 수 (기본 100) */
   limit?: number
 }
 
@@ -48,18 +48,20 @@ export interface DebugConsole {
 
 export const DEBUG_PLUGIN = 'debug'
 const STORAGE_KEY = 'cg-debug'
-const SKIP_EVENTS = new Set<string>(['render'])
-const EVENTS: (keyof CombGridEvents<AnyRow>)[] = [
-  'rowsChange', 'paste', 'sortChange', 'filterChange', 'pageChange', 'selectionChange', 'activeCellChange',
-  'rowClick', 'cellClick', 'buttonClick', 'columnMove', 'freezeChange', 'freezeRowsChange', 'viewChange',
-  'settingsChange', 'markChange', 'treeToggle', 'treeViewChange',
-]
+/** 너무 잦아서 찍지 않는 이벤트 (느린 그리기는 따로 찍는다) */
+const SKIP_EVENTS = new Set<string>(['render', 'cellKeyDown'])
+/** 그리기가 이보다 오래 걸리면 찍는다 (ms) */
+const SLOW_RENDER = 50
 
 // 그리드 안쪽 (같은 패키지라 이름을 안다. 이름이 바뀌면 시험이 잡는다)
 interface Inner<R> {
   options: CombGridOptions<R>
   lastEmitted: R[] | null
   rowsDecision: 'load' | 'first' | 'keep' | 'same' | null
+  /** 지금 화면에 그린 행 (필터·페이지를 거친 뒤) */
+  displayedRows: R[]
+  events: { emit(name: string, payload: unknown): void }
+  render(): void
   rowKeyOf(row: R): string
   setOptions(patch: Partial<CombGridOptions<R>>): void
   acceptChanges(): void
@@ -103,7 +105,7 @@ const clock = () => {
 function record(entry: Entry, kind: string, text: string, level: 'log' | 'warn' | 'error' = 'log'): void {
   if (!isOn(entry)) return
   entry.trail.push({ time: clock(), kind, text })
-  if (entry.trail.length > (entry.options.limit ?? 30)) entry.trail.shift()
+  if (entry.trail.length > (entry.options.limit ?? 100)) entry.trail.shift()
   console[level](`%c[CombGrid ${entry.name}]%c ${kind}%c ${text}`, 'color:#888', 'font-weight:600', 'font-weight:normal')
 }
 
@@ -133,6 +135,25 @@ function filtersText(entry: Entry, filters: Record<string, { text?: string; valu
   return _parts.length ? _parts.join(', ') : '없음'
 }
 
+const UPLOAD_WORDS: Record<UploadEvent['state'], string> = {
+  start: '시작', done: '넣음', failed: '실패', stopped: '그만둠', rejected: '올리지 않음', dropped: '버림(그 행이 이제 없음)',
+}
+
+/** 올리기 한 줄. 파일 이름은 개인정보일 수 있어 종류와 크기만 */
+function uploadText(entry: Entry, upload: UploadEvent): string {
+  const { file: _file } = upload
+  const _name = entry.options.values ? `${_file.name} ` : ''
+  const _message = upload.message ? ` · ${entry.options.values ? upload.message : upload.message.split(_file.name).join('(파일 이름)')}` : ''
+  return `${UPLOAD_WORDS[upload.state]} · ${keyText(entry, upload.rowKey)}/${upload.colKey} · ${_name}${_file.type || '종류 모름'} ${Math.ceil(_file.size / 1024)}KB${upload.elapsed === undefined ? '' : ` · ${upload.elapsed}ms`}${_message}`
+}
+
+/** 못 불러온 그림 주소: 서버 이름까지만 (뒤쪽에 이름·토큰이 있을 수 있다) */
+function urlText(entry: Entry, url: string): string {
+  if (entry.options.values) return url
+  const _origin = /^(https?:)?\/\/[^/?#]+/i.exec(url)?.[0]
+  return `${_origin ? `${_origin}/…` : /^[a-z][a-z0-9+.-]*:/i.exec(url)?.[0] ?? '상대 주소'} (${url.length}자)`
+}
+
 function eventText(entry: Entry, name: string, payload: Record<string, unknown>): string {
   switch (name) {
     case 'rowsChange': return `${payload.reason} · ${(payload.rows as unknown[]).length}행`
@@ -148,9 +169,21 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
     case 'rowClick': return `행 ${keyText(entry, payload.rowKey as string)}`
     case 'cellClick': return `칸 ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key}`
     case 'buttonClick': return `${payload.name} · 행 ${keyText(entry, payload.rowKey as string)}`
-    case 'settingsChange': return payload.settings ? '저장' : '초기화'
+    case 'settingsChange': return payload.settings ? `저장 · ${Object.keys(payload.settings).filter((k) => k !== 'v').join(', ')}` : '초기화'
     case 'markChange': return `취소선 ${(payload.strike as string[]).length}행`
     case 'treeToggle': return `${keyText(entry, payload.rowKey as string)} ${payload.expanded ? '펼침' : '접음'}`
+    case 'upload': return uploadText(entry, payload as unknown as UploadEvent)
+    case 'imageError': return `그림을 못 불러옴 · ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${urlText(entry, payload.url as string)}`
+    case 'cellEditStart': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · 값 ${valueText(entry, payload.value)}`
+    case 'cellEditEnd': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${payload.cancelled ? '취소' : '확정'}`
+    case 'cellDblClick': return `칸 ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key}`
+    case 'rowDblClick': return `행 ${keyText(entry, payload.rowKey as string)}`
+    case 'cellChange': {
+      const _changes = payload.changes as CellChange[]
+      return `${payload.reason} · ${_changes.length}칸 · ${_changes.slice(0, 5).map((c) => `${keyText(entry, c.rowKey)}/${c.column.key} ${valueText(entry, c.oldValue)} → ${valueText(entry, c.value)}`).join(', ')}${_changes.length > 5 ? ' …' : ''}`
+    }
+    case 'cellCopy': return `${payload.cut ? '잘라내기' : '복사'} ${valueText(entry, payload.text)}`
+    case 'columnResize': return `${payload.key} → ${payload.width === null ? '기본 너비' : `${payload.width}px`}`
     default: return JSON.stringify(payload)
   }
 }
@@ -249,6 +282,22 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
   })
   // 행 바뀜 자체는 rowsChange 이벤트가 찍는다. 여기서는 키 점검만
   _guard('commitRows', undefined, () => warnKeys(entry, inner))
+  // 이벤트는 구독하지 않고 내보내는 함수를 감싼다: 구독하면 그리드가 호스트가 듣는 줄 알고 동작을 바꾼다(카드 자세히 창 등)
+  _undo.push(wrap(inner.events, 'emit', (original) => function (this: Inner<AnyRow>['events'], name: string, payload: unknown) {
+    if (!SKIP_EVENTS.has(name) && isOn(entry)) record(entry, name, eventText(entry, name, payload as Record<string, unknown>))
+    original.call(this, name, payload)
+  }))
+  let _shown = -1
+  _undo.push(wrap(inner, 'render', (original) => function (this: Inner<AnyRow>) {
+    const _start = performance.now()
+    original.call(this)
+    if (!isOn(entry)) return
+    const _elapsed = Math.round(performance.now() - _start)
+    const _rows = inner.displayedRows.length
+    if (_elapsed > SLOW_RENDER) record(entry, '느린 그리기', `${_elapsed}ms · 보이는 행 ${_rows}`, 'warn')
+    if (_rows !== _shown) record(entry, '보이는 행', `${_rows}행 (받은 행 ${inner.options.rows?.length ?? 0})`)
+    _shown = _rows
+  }))
   return () => { for (const undo of _undo.reverse()) undo() }
 }
 
@@ -264,6 +313,10 @@ function snapshot(entry: Entry): Record<string, unknown> {
     rowKey: typeof _inner.options.rowKey === 'function' ? '(함수)' : _inner.options.rowKey,
     칸: _grid.getColumns().filter((c) => c.visible).map((c) => c.column.key).join(', '),
     행: _grid.getRows().length,
+    보이는행: _inner.displayedRows.length,
+    고칠칸: _inner.options.readOnly ? '없음 (readOnly)' : _grid.getColumns().filter((c) => c.column.editable).map((c) => `${c.column.key}(${c.column.editor ?? 'text'})`).join(', ') || '없음',
+    올리는중: _grid.isUploading() ? '있음' : '없음',
+    읽은설정: Object.keys(_grid.getSettings() ?? {}).filter((k) => k !== 'v').join(', ') || '없음',
     바뀐것: `추가 ${_changes.added.length} · 수정 ${_changes.modified.length} · 삭제 ${_changes.removed.length}`,
     오류칸: _grid.getErrors().map((e) => cellText(entry, e)).join(', ') || '없음',
     정렬: JSON.stringify(_grid.getSort()),
@@ -332,12 +385,9 @@ export function debug<R = AnyRow>(options: DebugOptions = {}): CombGridPlugin<R>
       listenGlobalErrors()
       const _inner = grid as unknown as Inner<AnyRow>
       const _unwrap = instrument(entry, _inner)
-      const _offs = EVENTS.filter((n) => !SKIP_EVENTS.has(n)).map((name) =>
-        grid.on(name as keyof CombGridEvents<R>, (payload) => record(entry, name, eventText(entry, name, payload as unknown as Record<string, unknown>))))
       record(entry, '붙음', `행 ${grid.getRows().length} · 칸 ${grid.getColumns().length} · 끄기 CombGridDebug.off(), 기록 CombGridDebug.dump()`)
       warnKeys(entry, _inner)
       return () => {
-        for (const off of _offs) off()
         _unwrap()
         grids.delete(_name)
       }

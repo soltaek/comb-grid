@@ -1,4 +1,5 @@
 import { cellValue } from './columns.js'
+import { imageText } from './images.js'
 import type { AnyRow, CombGridColumn, SortItem, SortMode } from './types.js'
 import { compareText } from '../i18n/index.js'
 
@@ -46,7 +47,7 @@ export function sortValueOf<R = AnyRow>(column: CombGridColumn<R>, row: R): unkn
     const _raw = (row as Record<string, unknown> | null)?.[column.key]
     if (typeof _raw === 'number' || typeof _raw === 'boolean' || _raw instanceof Date) return _raw
   }
-  return cellValue(column, row)
+  return column.editor === 'image' ? imageText(cellValue(column, row)) : cellValue(column, row)
 }
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === ''

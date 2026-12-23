@@ -19,6 +19,9 @@ import type {
 import { openPastePreview } from './view/PastePreview.js'
 import { defineColumnType, expandColumns } from './core/columnTypes.js'
 import { BUTTON_TYPE } from './view/buttons.js'
+import { imageText, isImageColumn } from './core/images.js'
+import { ImageCells } from './view/ImageCells.js'
+import { IMAGE_TYPE } from './view/images.js'
 import { openChoice, openConfirm } from './view/ConfirmDialog.js'
 import { openSettingsDialog, type SettingsTab, type SettingsTarget } from './view/SettingsDialog.js'
 import { TableView, type TreeViewState, type View } from './view/TableView.js'
@@ -61,6 +64,7 @@ let gridSeq = 0
 
 // 기본 제공 컬럼 타입
 defineColumnType('button', BUTTON_TYPE)
+defineColumnType('image', IMAGE_TYPE)
 
 /**
  * CombGrid 본체: 옵션 → 모델(컬럼 합치기·정렬) → 그리기.
@@ -100,6 +104,22 @@ export class CombGrid<R = AnyRow> {
   private currentView: GridView | undefined
   private currentWideView: GridView | undefined
   private events = new Emitter<CombGridEvents<R>>()
+  /** 이미지 칸: 크게 보기·올리기 */
+  private readonly images = new ImageCells<R>({
+    texts: () => this.texts,
+    findRow: (rowKey) => (this.options.rows ?? []).find((r) => this.rowKeyOf(r) === rowKey),
+    canEdit: (row, column) => this.canEdit(row, column),
+    rowLabel: (row) => this.rowLabelOf(row),
+    write: (rowKey, column, value) => this.writeImage(rowKey, column, value),
+    render: () => this.render(),
+    toast: (message) => this.view.showToast(message),
+    focus: () => this.view.focusActive(),
+    notify: (event) => {
+      this.events.emit('upload', event)
+      this.options.onUpload?.(event)
+    },
+    imageError: (rowKey, column, url) => this.events.emit('imageError', { rowKey, column, url }),
+  })
   private isDestroyed = false
   /** 설정을 읽는 동안 바뀐 것이 있으면 늦게 온 설정으로 덮지 않는다 */
   private isSettingsTouched = false
@@ -187,6 +207,8 @@ export class CombGrid<R = AnyRow> {
         this.options.onRender?.()
       },
       activate: (cell, anchor) => this.handleActivate(cell, anchor),
+      imagePress: (row, rowKey, column, event) => this.handleImagePress(row, rowKey, column, event),
+      imageFiles: (rowKey, column, files) => this.images.addFiles(rowKey, column, files),
       edit: (cell, text) => this.editCell(cell, text),
       editRow: (rowKey, changes) => this.editRow(rowKey, changes),
       refresh: () => this.render(),
@@ -377,6 +399,7 @@ export class CombGrid<R = AnyRow> {
       // 아무 행도 없고 편집한 적도 없으면 처음 들어온 행이 기준 (빈 표로 만든 뒤 불러온 행이 "추가"로 잡히지 않게)
       const _first = !_load && this.baseline.size === 0 && this.lastEmitted === null
       if (_load || _first) this.resetBaseline()
+      if (_load) this.images.clear()
       this.rowsDecision = _load ? 'load' : _first ? 'first' : _same ? 'same' : 'keep'
       this.pruneErrors()
     }
@@ -1495,10 +1518,11 @@ export class CombGrid<R = AnyRow> {
 
   /**
    * 모든 행 검사 (빈 줄은 건너뜀). 틀린 칸을 표시하고, 첫 칸으로 옮긴다.
-   * 저장 전에 부르고, 결과가 비어 있지 않으면 저장하지 않는다 (서버도 다시 검사할 것)
+   * 저장 전에 부르고, 결과가 비어 있지 않으면 저장하지 않는다 (서버도 다시 검사할 것).
+   * 올리는 중이거나 올리지 못한 이미지가 있는 칸도 함께 돌려준다
    */
   validate(): CellError[] {
-    const _list = this.revalidateAll(true)
+    const _list = [...this.revalidateAll(true), ...this.images.pendingErrors()]
     this.render()
     if (_list.length) this.focusCell(_list[0])
     this.view.announce(_list.length ? `${this.texts.liveErrors.replace('{n}', String(_list.length))}: ${_list[0].message}` : this.texts.liveValid)
@@ -1573,6 +1597,11 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
+  /** 이미지 칸에서 올리는 중인 파일이 있는지 (저장 단추를 막을 때) */
+  isUploading(): boolean {
+    return this.images.isBusy()
+  }
+
   /** 칸으로 옮기고 포커스 (보이게 스크롤) */
   focusCell(cell: CellAddress): void {
     this.activeCell = { rowKey: cell.rowKey, colKey: cell.colKey }
@@ -1620,7 +1649,8 @@ export class CombGrid<R = AnyRow> {
       line.forEach((text, j) => {
         const _key = _plan.keys[j]
         const _column = _key ? this.findColumn(_key) : undefined
-        if (!_column || !this.canEdit(_row, _column)) return
+        // 이미지 칸의 복사 글은 파일 이름이라 주소가 아니다
+        if (!_column || isImageColumn(_column) || !this.canEdit(_row, _column)) return
         const _written = this.writeCell(_row, _column, text.trim())
         _row = _written.row
         this.setError(this.rowKeyOf(_row), _column.key, _written.error)
@@ -1679,6 +1709,7 @@ export class CombGrid<R = AnyRow> {
     this.plugins.clear()
     this.unsubscribeAppearance?.()
     this.unsubscribeLocale?.()
+    this.images.destroy()
     this.view.destroy()
     this.events.clear()
   }
@@ -1785,22 +1816,23 @@ export class CombGrid<R = AnyRow> {
     const _value = cellValue(column, row)
     if (column.editor === 'select') return optionLabel(column as CombGridColumn<AnyRow>, _value)
     if (column.editor === 'checkbox' && typeof _value === 'boolean') return _value ? 'Y' : 'N'
+    if (isImageColumn(column)) return imageText(_value)
     if (column.editText) return column.editText(row)
     return _value === null || _value === undefined ? '' : String(_value)
   }
 
   /** 글자 → 새 행 (형식 변환·검사). 컬럼 key가 곧 필드 이름이고, 아니면 setValue를 쓴다 */
   private writeCell(row: R, column: CombGridColumn<R>, text: string): { row: R; error?: string } {
+    if (column.setValue) return this.finishRow(row, column, column.setValue(row, text))
+    const _converted = convertText(column as CombGridColumn<AnyRow>, text, this.editTexts)
+    return this.finishRow(row, column, { [column.key]: _converted.value } as Partial<R>, _converted.error)
+  }
+
+  /** 바뀐 필드를 얹은 새 행 + 검사 */
+  private finishRow(row: R, column: CombGridColumn<R>, patch: Partial<R>, error?: string): { row: R; error?: string } {
     const _texts = this.editTexts
-    let _next: R
-    let _error: string | undefined
-    if (column.setValue) {
-      _next = { ...row, ...column.setValue(row, text) }
-    } else {
-      const _converted = convertText(column as CombGridColumn<AnyRow>, text, _texts)
-      _next = { ...row, [column.key]: _converted.value }
-      _error = _converted.error
-    }
+    const _next: R = { ...row, ...patch }
+    let _error = error
     _error ??= checkValue(column, cellValue(column, _next), _next, _texts)
     if (_error === _texts.required && this.isBlankRow(_next)) _error = undefined // 빈 줄은 필수 검사 안 함
     // 고친 행은 새 객체라 임시 키를 옮겨 준다
@@ -1982,6 +2014,31 @@ export class CombGrid<R = AnyRow> {
     this.commitRows(_rows, 'edit')
   }
 
+  /** 이미지 칸에 값 넣기 (올리기를 마침·빼기, 되돌리기 한 번) */
+  private writeImage(rowKey: string, column: CombGridColumn<R>, value: unknown): void {
+    const _rows = [...(this.options.rows ?? [])]
+    const _rowIndex = _rows.findIndex((r) => this.rowKeyOf(r) === rowKey)
+    if (_rowIndex < 0) return
+    const _written = this.finishRow(_rows[_rowIndex], column, { [column.key]: value } as Partial<R>)
+    _rows[_rowIndex] = _written.row
+    this.setError(rowKey, column.key, _written.error)
+    if (this.isBlankRow(_written.row)) this.clearRowErrors(rowKey)
+    this.commitRows(_rows, 'edit')
+  }
+
+  /** 이미지 칸 누름: cellClick을 먼저 알리고, 호스트가 막지(preventDefault) 않았으면 크게 보기·고르기 */
+  private handleImagePress(row: R, rowKey: string, column: CombGridColumn<R>, event: ActivateEvent): void {
+    if ('key' in event) {
+      // 키는 스크롤 등 기본 동작을 이미 막아 두었으므로 호스트가 막았는지 알 수 없다
+      this.images.press(row, rowKey, column)
+      return
+    }
+    const _payload = { row, rowKey, column, value: cellValue(column, row), event }
+    this.events.emit('cellClick', _payload)
+    this.options.onCellClick?.(_payload)
+    if (!event.defaultPrevented && !this.isDestroyed) this.images.press(row, rowKey, column)
+  }
+
   /** 카드 편집 창: 한 행의 여러 칸을 한 번에 (되돌리기 한 번) */
   private editRow(rowKey: string, changes: Record<string, string>): void {
     const _rows = [...(this.options.rows ?? [])]
@@ -2080,7 +2137,7 @@ export class CombGrid<R = AnyRow> {
       const _rowIndex = index.get(this.rowKeyOf(_target))
       if (_rowIndex === undefined) continue
       const _row = rows[_rowIndex]
-      if (!this.canEdit(_row, _column) || this.textOf(_row, _column) === _text) continue
+      if (isImageColumn(_column) || !this.canEdit(_row, _column) || this.textOf(_row, _column) === _text) continue
       const _written = this.writeCell(_row, _column, _text)
       rows[_rowIndex] = _written.row
       this.setError(this.rowKeyOf(_written.row), _column.key, _written.error)
@@ -2368,6 +2425,10 @@ export class CombGrid<R = AnyRow> {
             },
           }
         : null,
+      images: {
+        uploadOf: (rowKey, colKey) => this.images.uploadOf(rowKey, colKey),
+        failed: (rowKey, column, url) => this.events.emit('imageError', { rowKey, column, url }),
+      },
       ...this.effectiveHeight(),
       colors: this.options.colors,
       rowClassName: this.options.rowClassName,
@@ -2398,7 +2459,7 @@ export class CombGrid<R = AnyRow> {
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
+      texts: { toolbarOneLine: this.texts.toolbarOneLine, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()

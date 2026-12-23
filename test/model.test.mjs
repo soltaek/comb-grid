@@ -627,17 +627,25 @@ test('플러그인: 한 번만 붙고 destroy 때 거꾸로 떼며, 본체는 sh
   const path = await import('node:path')
   // 본체 소스 어디에서도 sheet 폴더를 import하지 않음 (스프레드시트는 따로 불러오는 진입점)
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
-  const offenders = walk('src').filter((f) => f.endsWith('.ts') && !f.split(path.sep).includes('sheet')).filter((f) => /^\s*(import|export)\b[^\n]*from\s+['"][^'"]*\/sheet(\/index)?(\.js)?['"]/m.test(fs.readFileSync(f, 'utf8')))
-  assert.deepEqual(offenders, [])
-  assert.ok(!fs.readFileSync('dist/comb-grid.iife.js', 'utf8').includes('cg-spreadsheet'), '본체 번들에 sheet 코드가 없어야 함')
-  // 진입점이 플러그인 모양
+  const { exports } = JSON.parse(fs.readFileSync('package.json', 'utf8'))
   const { sheet, SHEET_PLUGIN } = await import('../dist/sheet/index.js')
-  const plugin = sheet()
-  assert.equal(plugin.name, SHEET_PLUGIN)
-  const classes = new Set()
-  const host = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } }
-  const off = plugin.install({}, host)
-  assert.ok(classes.has('cg-spreadsheet'))
-  off()
-  assert.ok(!classes.has('cg-spreadsheet'))
+  const { list, LIST_PLUGIN } = await import('../dist/list/index.js')
+  for (const { folder, plugin, name, mark } of [
+    { folder: 'sheet', plugin: sheet(), name: SHEET_PLUGIN, mark: 'cg-spreadsheet' },
+    { folder: 'list', plugin: list(), name: LIST_PLUGIN, mark: 'cg-list' },
+  ]) {
+    const imports = new RegExp(`^\\s*(import|export)\\b[^\\n]*from\\s+['"][^'"]*/${folder}(/index)?(\\.js)?['"]`, 'm')
+    const offenders = walk('src').filter((f) => f.endsWith('.ts') && !f.split(path.sep).includes(folder)).filter((f) => imports.test(fs.readFileSync(f, 'utf8')))
+    assert.deepEqual(offenders, [])
+    assert.ok(!new RegExp(`['"]${mark}['"]`).test(fs.readFileSync('dist/comb-grid.iife.js', 'utf8')), `본체 번들에 ${folder} 코드가 없어야 함`)
+    assert.ok(fs.existsSync(exports[`./${folder}`].default) && fs.existsSync(exports[`./${folder}`].types))
+    // 진입점이 플러그인 모양
+    assert.equal(plugin.name, name)
+    const classes = new Set()
+    const host = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } }
+    const off = plugin.install({}, host)
+    assert.ok(classes.has(mark))
+    off()
+    assert.ok(!classes.has(mark))
+  }
 })

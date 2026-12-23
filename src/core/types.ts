@@ -1,6 +1,7 @@
 import type { ExportLayout } from './export.js'
 import type { FilterKind, GridFilters } from './filter.js'
 import type { Appearance, GridTheme, TableAppearance } from './appearance.js'
+import type { ImageOptions } from './images.js'
 import type { CombGrid } from '../CombGrid.js'
 
 /**
@@ -84,10 +85,11 @@ export type VerticalAlign = 'top' | 'middle' | 'bottom'
  * - check: 행 선택 체크박스 (여러 개 선택, 머리글에 전체 선택)
  * - radio: 행 선택 라디오 버튼 (하나만 선택)
  * - button: 행마다 단추 (buttons). 누르면 동작 이름으로 actions·buttonClick. 기본 제공 동작: remove(행 지우기)
+ * - image: 작은 그림 (image 옵션). 누르면 크게 보고, editable이면 고르자마자 올린다
  * - 그 밖의 이름: defineColumnType·columnTypes로 등록한 타입 (컬럼 기본값 묶음. 예: 'link', 'money')
  * 선택 컬럼은 사용자 컬럼 설정에서 빠지고 항상 맨 앞에 보인다.
  */
-export type ColumnType = 'data' | 'check' | 'radio' | 'button' | (string & {})
+export type ColumnType = 'data' | 'check' | 'radio' | 'button' | 'image' | (string & {})
 
 /**
  * 등록 타입 = 컬럼 기본값 묶음. 컬럼에 직접 적은 값이 이긴다(cellClassName은 이어 붙임).
@@ -238,6 +240,8 @@ export interface CombGridColumn<R = AnyRow> {
   action?: string
   /** type: 'button'의 단추들 (왼쪽부터) */
   buttons?: ColumnButton<R>[]
+  /** type: 'image'의 크기·개수·올리기. 값은 주소 글자, { url, thumb, name } 또는 그 배열 */
+  image?: ImageOptions<R>
   /** 페이지 정렬 비교 (기본: 숫자·날짜는 크기, 글자는 한글·숫자 자연 정렬, 빈 값은 뒤. value로 꾸민 칸도 row[key]가 숫자·날짜면 그 값으로) */
   compare?: (a: unknown, b: unknown) => number
 
@@ -274,9 +278,10 @@ export interface CombGridColumn<R = AnyRow> {
    * - lead: 제목 위 작은 줄
    * - meta(기본): 제목 아래 작은 글씨, ' · '로 이어 붙임 (label이 있으면 앞에 붙임)
    * - actions: 카드 맨 아래 오른쪽 단추 줄 (button 컬럼 기본)
+   * - image: 카드 왼쪽 그림 자리 (image 컬럼 기본, 첫 컬럼만. 나머지는 meta)
    * - hidden: 카드에서 뺌
    */
-  card?: 'title' | 'lead' | 'meta' | 'actions' | 'hidden'
+  card?: 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'hidden'
   /**
    * 카드 안에서 바로 고치기 (편집 창을 열지 않고). 수량·체크 같은 짧은 값에.
    * 체크(checkbox) 칸은 기본 켬, 나머지는 true로 켠다. false면 체크 칸도 끈다
@@ -292,8 +297,9 @@ export interface CombGridColumn<R = AnyRow> {
  * - date: 'YYYY-MM-DD' (2026.12.17·20261217 등도 받음)
  * - select: options 중 하나 (값이나 이름으로 붙여넣어도 됨)
  * - checkbox: 참/거짓 (칸에 체크박스, Y/N·1/0·예/아니오로 붙여넣어도 됨)
+ * - image: 이미지 (type: 'image'가 정함). 글자로는 고치지 않는다: 붙여넣기·채우기는 건너뛰고 Delete로 비우기만
  */
-export type EditorType = 'text' | 'number' | 'money' | 'date' | 'select' | 'checkbox'
+export type EditorType = 'text' | 'number' | 'money' | 'date' | 'select' | 'checkbox' | 'image'
 
 /** 선택 목록 항목: 문자열이면 값=이름 */
 export type EditorOption = string | number | { value: string | number; label: string }
@@ -455,6 +461,22 @@ export interface PasteResult {
   dropped: number
 }
 
+/** 올리기 이벤트 */
+export interface UploadEvent {
+  rowKey: string
+  colKey: string
+  /**
+   * start = 올리기 시작, done = 칸에 넣음, failed = 실패(칸에 다시 하기), stopped = 사용자가 그만둠,
+   * rejected = 종류·크기·개수가 맞지 않아 올리지 않음, dropped = 올렸지만 그 행이 이미 없음
+   */
+  state: 'start' | 'done' | 'failed' | 'stopped' | 'rejected' | 'dropped'
+  file: File
+  /** failed·rejected의 까닭 */
+  message?: string
+  /** 걸린 시간 ms (done·failed) */
+  elapsed?: number
+}
+
 /** 마우스로 누름 또는 키보드(Enter) */
 export type ActivateEvent = MouseEvent | KeyboardEvent
 
@@ -465,6 +487,10 @@ export interface CombGridEvents<R = AnyRow> {
   cellClick: { row: R; rowKey: string; column: CombGridColumn<R>; value: unknown; event: ActivateEvent }
   /** button 컬럼의 단추를 누름 (confirm이 있으면 확인한 뒤) */
   buttonClick: { name: string; row: R; rowKey: string; column: CombGridColumn<R>; event: ActivateEvent }
+  /** 이미지 칸에서 파일 올리기가 나아감 (파일마다) */
+  upload: UploadEvent
+  /** 이미지 칸의 그림을 불러오지 못함 (주소가 틀렸거나 권한이 끝남) */
+  imageError: { rowKey: string; column: CombGridColumn<R>; url: string }
   /** 활성 셀(키보드 위치)이 바뀜 */
   activeCellChange: { cell: CellAddress | null }
   settingsChange: { settings: GridSettings | null }
@@ -849,6 +875,24 @@ export interface CombGridTexts {
   /** 카드 자세히 창 제목·닫기 */
   detailTitle: string
   detailClose: string
+  /** 이미지 칸 */
+  imageOpen: string
+  imageAdd: string
+  imageReplace: string
+  imageRemove: string
+  imagePrevious: string
+  imageNext: string
+  imageBusy: string
+  imageStop: string
+  imageFailed: string
+  imageRetry: string
+  imageDiscard: string
+  /** {name} = 파일 이름 */
+  imageWrongType: string
+  /** {name} = 파일 이름, {size} = 최대 크기 */
+  imageTooBig: string
+  /** {n} = 최대 개수 */
+  imageTooMany: string
   /** 단추 확인 대화창 */
   confirmOk: string
   confirmCancel: string
@@ -1123,6 +1167,8 @@ export interface CombGridOptions<R = AnyRow> {
   /** 이 그리드에서만 쓸 컬럼 타입 (같은 이름이면 defineColumnType으로 등록한 것보다 먼저) */
   columnTypes?: Record<string, ColumnTypeDefinition<R>>
   onButtonClick?: (event: CombGridEvents<R>['buttonClick']) => void
+  /** 이미지 올리기가 나아감. 올리는 중에 저장을 막으려면 grid.isUploading() 또는 validate() */
+  onUpload?: (event: UploadEvent) => void
 
   onSortChange?: (sort: SortItem[]) => void
   onRowClick?: (row: R, rowKey: string, event: ActivateEvent) => void

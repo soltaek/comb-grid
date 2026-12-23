@@ -5,6 +5,7 @@
  */
 import { cellValue } from './columns.js'
 import { optionLabel } from './edit.js'
+import { imageText } from './images.js'
 import type { Align, AnyRow, CombGridColumn, SortItem, SummaryKind } from './types.js'
 
 import { groupPath } from './columnOrder.js'
@@ -101,6 +102,10 @@ export function exportCellOf<R>(column: CombGridColumn<R>, row: R): ExportCell {
   if (!_custom && column.editor === 'select') {
     const _label = optionLabel(column as CombGridColumn<AnyRow>, _value)
     return { value: _label, text: _label }
+  }
+  if (!_custom && column.editor === 'image') {
+    const _names = imageText(_value)
+    return { value: _names || null, text: _names }
   }
   if (typeof _value === 'boolean') {
     const _text = _value ? 'Y' : 'N'

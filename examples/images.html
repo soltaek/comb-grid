@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 이미지 컬럼 예제</title>
+  <link rel="stylesheet" href="../dist/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    @media (max-width: 560px) { body { margin: 12px; } }
+    .muted { color: #5f6368; font-size: 13px; }
+    pre { background: #f6f8fb; padding: 8px; font-size: 12px; max-height: 160px; overflow: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>이미지 컬럼</h1>
+  <p class="muted">
+    <code>type: 'image'</code>. 그림을 누르면 크게 보고, 빈 칸은 눌러서 고르거나 파일을 끌어다 놓거나 캡처한 그림을 붙여 넣습니다. 고르자마자 올립니다.
+    이 예제의 올리기 함수는 서버 없이 1초 뒤 화면 안의 주소를 돌려줍니다. 이름에 <code>fail</code>이 든 파일은 일부러 실패합니다.
+  </p>
+  <div id="grid"></div>
+  <p><button type="button" id="save">저장 검사</button></p>
+  <pre id="out"></pre>
+  <h2>읽기 전용 목록</h2>
+  <p class="muted"><code>zoom: false</code>면 그림을 눌러도 다른 칸처럼 행 누름으로 이어집니다.</p>
+  <div id="list"></div>
+</main>
+<script type="module">
+  import { CombGrid } from '../dist/index.js'
+  import { debug } from '../dist/debug/index.js'
+
+  const out = document.querySelector('#out')
+  const log = (text) => { out.textContent = `${text}\n${out.textContent}`.slice(0, 2000) }
+  // 시험용 그림
+  const picture = (name, color, width = 640, height = 480) => ({
+    name: `${name}.svg`,
+    url: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/><circle cx="${width / 2}" cy="${height / 2}" r="${height / 4}" fill="#fff" opacity=".6"/><text x="50%" y="54%" text-anchor="middle" font-size="${height / 9}" font-family="sans-serif">${name}</text></svg>`)}`,
+  })
+  const wait = (ms, signal) => new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('stopped')) })
+  })
+  const upload = async (file, { signal }) => {
+    await wait(1000, signal)
+    if (file.name.includes('fail')) throw new Error('서버가 받지 않았습니다')
+    return { name: file.name, url: URL.createObjectURL(file) }
+  }
+
+  const grid = new CombGrid(document.querySelector('#grid'), {
+    rowKey: 'id',
+    settings: false,
+    cardView: 560,
+    trackChanges: true,
+    plugins: [debug()],
+    rows: [
+      { id: 'r1', item: '키보드', photo: picture('키보드', '#9db7d5'), files: [picture('앞면', '#c9d8b6'), picture('옆면', '#e3c9a8', 360, 640), picture('상자', '#d8b6c9')], qty: 3 },
+      { id: 'r2', item: '마우스', photo: null, files: [], qty: 5 },
+      { id: 'r3', item: '모니터', photo: { name: '없는 그림.png', url: 'missing/no.png' }, files: null, qty: 2 },
+      { id: 'r4', item: '받침대', photo: 'javascript:alert(1)', files: [], qty: 1 },
+    ],
+    columns: [
+      { key: 'photo', title: '사진', type: 'image', editable: true, image: { upload, maxSize: 5 * 1024 * 1024 } },
+      { key: 'item', title: '품명', editable: true, width: 160, card: 'title' },
+      { key: 'files', title: '첨부 그림', type: 'image', editable: true, label: '첨부', image: { upload, max: 4, width: 56, height: 40, fit: 'contain' } },
+      { key: 'qty', title: '수량', editable: true, editor: 'number', width: 80 },
+    ],
+    onUpload: (event) => log(`upload ${event.state} · ${event.rowKey}/${event.colKey} · ${event.file.name}${event.message ? ` · ${event.message}` : ''}`),
+  })
+  document.querySelector('#save').addEventListener('click', () => {
+    const errors = grid.validate()
+    log(errors.length ? `저장 못 함: ${errors.map((e) => `${e.rowKey}/${e.colKey} ${e.message}`).join(', ')}` : `저장할 것: ${JSON.stringify(grid.getChanges().modified.map((r) => r.id))}`)
+  })
+
+  const list = new CombGrid(document.querySelector('#list'), {
+    rowKey: 'id',
+    settings: false,
+    cardView: 560,
+    rows: Array.from({ length: 5 }, (_, i) => ({ id: i + 1, title: `글 제목 ${i + 1}`, cover: i === 2 ? null : picture(`그림 ${i + 1}`, ['#9db7d5', '#c9d8b6', '', '#e3c9a8', '#d8b6c9'][i]), date: `2026-01-0${i + 1}` })),
+    columns: [
+      { key: 'cover', title: '', type: 'image', image: { width: 72, height: 54, zoom: false } },
+      { key: 'title', title: '제목', card: 'title' },
+      { key: 'date', title: '날짜', width: 110 },
+    ],
+    onRowClick: (row) => log(`rowClick ${row.id}`),
+  })
+  Object.assign(window, { grid, list })
+</script>
+</body>
+</html>

@@ -7,7 +7,9 @@ import { openHeaderMenu } from './HeaderMenu.js'
 import { renderPager, type PagerModel } from './Pager.js'
 import { closeFilterPopup, openFilterPopup } from './FilterPopup.js'
 import { isFilterTextValid, type ColumnFilter, type FilterKind, type GridFilters } from '../core/filter.js'
-import { buildDetail, getCardLayout, openDetailSheet, openRowSheet, renderCards, setupInput } from './CardView.js'
+import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, setupInput } from './CardView.js'
+import { fillImages, type ImageUploadView } from './images.js'
+import { isImageColumn } from '../core/images.js'
 import type { ActivateEvent, Align, AnyRow, CellAddress, CombGridColumn, CombGridColors, GridView, ResolvedColumn, SelectionMode, SortItem, SortMode, ToolbarItem, VerticalAlign } from '../core/types.js'
 import { formatNumber } from '../i18n/index.js'
 import { icon, type IconName } from '../icons.js'
@@ -95,6 +97,13 @@ export interface ViewState<R = AnyRow> {
   anchor: CellAddress | null
   /** 편집 (null = 읽기 전용) */
   edit: ViewEdit<R> | null
+  /** 이미지 칸 */
+  images: {
+    /** 올리는 중이거나 실패한 칸 */
+    uploadOf(rowKey: string, colKey: string): ImageUploadView | undefined
+    /** 그림을 불러오지 못함 */
+    failed(rowKey: string, column: CombGridColumn<R>, url: string): void
+  }
   rowClassName?: (row: R) => string | undefined
   emptyText: string
   emptyClassName?: string
@@ -170,7 +179,7 @@ export interface ViewState<R = AnyRow> {
   freezeRows: number
   /** 가상 스크롤: 행이 이 수 이상이고 표 안 세로 스크롤(height·maxHeight)이 있으면 보이는 행만 그린다 (0 = 끔) */
   virtual: number
-  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string }
+  texts: { pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -192,6 +201,10 @@ export interface ViewHandlers<R = AnyRow> {
   selectAll(event: MouseEvent): void
   /** 활성 셀이 바뀜 (누르거나 방향키). anchor = 범위 시작 칸 (범위가 없으면 cell과 같음) */
   activate(cell: CellAddress, anchor: CellAddress): void
+  /** 이미지 칸을 누름 (올리는 중·그림·추가 단추 어느 것이든) */
+  imagePress(row: R, rowKey: string, column: CombGridColumn<R>, event: ActivateEvent): void
+  /** 이미지 칸에 파일을 끌어다 놓거나 붙여넣음 */
+  imageFiles(rowKey: string, column: CombGridColumn<R>, files: File[]): void
   /** 칸 하나를 글자로 고침 (편집창 확정·체크박스) */
   edit(cell: CellAddress, text: string): void
   /** 카드 편집 창: 한 행 여러 칸 (컬럼 키 → 글자) */
@@ -526,6 +539,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.side.addEventListener('click', (e) => { if ((e.target as Element).closest('.cg-side-close')) this.closeSide(true) })
     this.side.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.closeSide(true) } })
     this.scroll.append(this.table, this.cards, this.side)
+    this.bindFileDrop()
     this.live = document.createElement('div')
     this.live.className = 'cg-sr'
     this.live.setAttribute('aria-live', 'polite')
@@ -910,13 +924,17 @@ export class TableView<R = AnyRow> implements View<R> {
     const _selectOffset = state.selection.mode !== 'none' && state.selection.isSelected(rowKey) ? 1 : 0
     const _status = state.edit?.statusOf(rowKey, row) ?? ''
     const _errs = state.edit ? visible.map((c) => state.edit!.errorOf(rowKey, c.key) ?? '').join('\u0001') : ''
+    const _uploads = visible.filter(isImageColumn).map((c) => {
+      const _upload = state.images.uploadOf(rowKey, c.key)
+      return _upload ? `${_upload.state}${_upload.preview}` : ''
+    }).join('\u0001')
     const _tree = state.tree
     const _treePart = _tree
       ? `${_tree.flat ? 'f' : 't'}${_tree.levelOf(rowKey)}/${_tree.childCount(rowKey)}/${_tree.expanded(rowKey) ? 1 : 0}/${_tree.parentLabel(row, rowKey)}/${visible.filter((c) => c.treeSum).map((c) => _tree.sumOf(row, c) ?? '').join(',')}`
       : ''
     // 값 표시 설정(빈 값·날짜 모양)이 바뀌면 칸 글자가 달라지므로 다시 그림 (줄 수는 머리글 서명에 있어 표 전체를 다시 그림)
     const _display = `${state.display.empty}/${state.display.date ?? ''}`
-    return `${_selectOffset}|${_status}|${_errs}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}`
+    return `${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}`
   }
 
   /** 이 컬럼에 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두 */
@@ -1469,6 +1487,13 @@ export class TableView<R = AnyRow> implements View<R> {
         return
       }
     }
+    // 이미지 칸: Enter = 누름 (보기·추가·다시 올리기)
+    if (event.key === 'Enter' && !_hasModifier && !event.altKey && !event.shiftKey && _td.querySelector('button[data-cg-image]')) {
+      const _rowCol = this.rowColOf(_td)
+      event.preventDefault()
+      if (_rowCol) this.handlers.imagePress(_rowCol.row, (_td.parentElement as HTMLElement).dataset.key!, _rowCol.col, event)
+      return
+    }
     const _editable = this.canEditTd(_td)
     if (_editable && !_hasModifier && !event.altKey) {
       if (event.key === 'F2' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); this.startEdit(_td); return }
@@ -1633,7 +1658,8 @@ export class TableView<R = AnyRow> implements View<R> {
     this.live.textContent = message
     this.toast.classList.add('cg-toast-on')
     clearTimeout(this.toastTimer)
-    this.toastTimer = window.setTimeout(() => this.toast.classList.remove('cg-toast-on'), 1600)
+    // 긴 문구는 읽을 시간을 더 준다
+    this.toastTimer = window.setTimeout(() => this.toast.classList.remove('cg-toast-on'), Math.min(6000, Math.max(1600, message.length * 80)))
   }
 
   /**
@@ -1823,9 +1849,50 @@ export class TableView<R = AnyRow> implements View<R> {
     return _row === undefined || !_column ? null : { row: _row, col: _column }
   }
 
+  /** 편집창으로 고칠 수 있는 칸인지 (이미지는 편집창 없이 누름·끌어다 놓기로 고친다) */
   private canEditTd(td: HTMLElement): boolean {
     const _rowCol = this.rowColOf(td)
-    return !!_rowCol && !!this.lastRender?.state.edit && td.classList.contains('cg-editable')
+    return !!_rowCol && !isImageColumn(_rowCol.col) && !!this.lastRender?.state.edit && td.classList.contains('cg-editable')
+  }
+
+  /** 파일이 놓일 이미지 칸 (표의 칸이나 카드의 그림 자리, 지금 고칠 수 있는 것만) */
+  private imageTargetOf(target: Element | null): { node: HTMLElement; row: R; rowKey: string; column: CombGridColumn<R> } | null {
+    const _state = this.lastRender?.state
+    const _node = target?.closest<HTMLElement>('td.cg-image-cell, .cg-card-part')
+    const _owner = _node?.closest<HTMLElement>('tr[data-key], .cg-card')
+    if (!_state?.edit || !_node || !_owner || !this.scroll.contains(_node)) return null
+    const _row = _state.rows[Number(_owner.dataset.row)]
+    const _column = _node.tagName === 'TD' ? this.lastRender!.visible[Number(_node.dataset.col)] : _state.cardColumns.find((c) => c.key === _node.dataset.colKey)
+    if (_row === undefined || !_column || !isImageColumn(_column) || !_column.image?.upload || !_state.edit.canEdit(_row, _column)) return null
+    return { node: _node, row: _row, rowKey: _owner.dataset.key!, column: _column }
+  }
+
+  /** 끌어온 파일을 이미지 칸에 놓기. 칸을 벗어난 곳에 놓아도 브라우저가 그 파일을 열어 화면을 떠나지 않게 한다 */
+  private bindFileDrop(): void {
+    let _over: HTMLElement | null = null
+    const _mark = (node: HTMLElement | null) => {
+      if (_over === node) return
+      _over?.classList.remove('cg-image-drop')
+      node?.classList.add('cg-image-drop')
+      _over = node
+    }
+    const _accepts = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files') && !!this.lastRender?.state.edit && this.lastRender.state.cardColumns.some((c) => isImageColumn(c) && !!c.editable)
+    this.scroll.addEventListener('dragover', (event) => {
+      if (!_accepts(event)) return
+      event.preventDefault()
+      const _hit = this.imageTargetOf(event.target as Element)
+      event.dataTransfer!.dropEffect = _hit ? 'copy' : 'none'
+      _mark(_hit?.node ?? null)
+    })
+    this.scroll.addEventListener('dragleave', (event) => { if (!this.scroll.contains(event.relatedTarget as Node | null)) _mark(null) })
+    this.scroll.addEventListener('drop', (event) => {
+      if (!_accepts(event)) return
+      event.preventDefault()
+      _mark(null)
+      const _hit = this.imageTargetOf(event.target as Element)
+      const _files = [...event.dataTransfer!.files]
+      if (_hit && _files.length) this.handlers.imageFiles(_hit.rowKey, _hit.column, _files)
+    })
   }
 
   private isBoolTd(td: HTMLElement): boolean {
@@ -1855,7 +1922,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _edit = this.lastRender?.state.edit
     const _rowCol = this.rowColOf(td)
     const _cell = this.addressOf(td)
-    if (!_edit || !_rowCol || !_cell || !_edit.canEdit(_rowCol.row, _rowCol.col) || this.editing?.td === td) return
+    if (!_edit || !_rowCol || !_cell || isImageColumn(_rowCol.col) || !_edit.canEdit(_rowCol.row, _rowCol.col) || this.editing?.td === td) return
     if (_rowCol.col.editor === 'checkbox') { this.toggleBool(td); return }
     if (this.getActiveTd() !== td) this.setActive(td, false)
     let _start = _edit.text(_rowCol.row, _rowCol.col)
@@ -2153,6 +2220,14 @@ export class TableView<R = AnyRow> implements View<R> {
     if (!this.lastRender?.state.edit || !event.clipboardData) return
     const _text = event.clipboardData.getData('text/plain')
     const _target = event.target as Element
+    // 화면 캡처·복사한 그림: 글이 같이 오면(엑셀 칸 복사) 글을 붙인다
+    const _files = [...(event.clipboardData.files ?? [])]
+    const _image = _files.length && !_text ? this.imageTargetOf(_target) : null
+    if (_image) {
+      event.preventDefault()
+      this.handlers.imageFiles(_image.rowKey, _image.column, _files)
+      return
+    }
     const _multi = /[\t\n]/.test(_text.replace(/\r?\n$/, ''))
     if (_target.classList?.contains('cg-editor')) {
       if (!_multi) return
@@ -2235,14 +2310,18 @@ export class TableView<R = AnyRow> implements View<R> {
       if (_column && !_button.disabled) this.handlers.buttonPress(_hit.row, _hit.rowKey, _column, _button.dataset.cgButton!, event)
       return
     }
-    if (_target !== _hit.card && _target.closest('a,button,input,select,textarea,label')) return // 칸 안 링크·버튼(호스트 JSX)
     const _partKey = (_target.closest('.cg-card-part') as HTMLElement | null)?.dataset.colKey
     const _part = _partKey ? _state.cardColumns.find((c) => c.key === _partKey) : undefined
+    if (_part && _target.closest('button[data-cg-image]')) {
+      this.handlers.imagePress(_hit.row, _hit.rowKey, _part, event)
+      return
+    }
+    if (_target !== _hit.card && _target.closest('a,button,input,select,textarea,label')) return // 칸 안 링크·버튼(호스트 JSX)
     if (_part?.action) {
       this.handlers.cellClick(_hit.row, _hit.rowKey, _part, event)
       return
     }
-    if (_state.edit && _state.cardColumns.some((c) => _state.edit!.canEdit(_hit.row, c))) {
+    if (_state.edit && _state.cardColumns.some((c) => canEditText(_state.edit!, _hit.row, c))) {
       this.sheet = openRowSheet(_state, _hit.row, _hit.rowKey, (changes) => this.handlers.editRow(_hit.rowKey, changes))
       return
     }
@@ -3522,6 +3601,9 @@ export class TableView<R = AnyRow> implements View<R> {
           // 트리 합계 칸: 자식이 있는 행은 합계 (보기용, 못 고침)
           _content.textContent = formatValue(column as CombGridColumn<AnyRow>, _treeSum)
           _td.classList.add('cg-tree-sum')
+        } else if (isImageColumn(column)) {
+          _td.classList.add('cg-image-cell')
+          fillImages(state, _content, row, _rowKey, column, 'table')
         } else {
           const _value = cellValue(column, row)
           if (column.editor === 'checkbox' && (typeof _value === 'boolean' || _value === null || _value === undefined)) {
@@ -3602,6 +3684,10 @@ export class TableView<R = AnyRow> implements View<R> {
       return
     }
     if (_column.type === 'button') return
+    if ((_target as Element).closest('button[data-cg-image]')) {
+      this.handlers.imagePress(_row, _tr.dataset.key!, _column, event)
+      return
+    }
     // 값 체크박스 (editor: checkbox)
     if ((_target as Element).classList?.contains('cg-bool')) {
       if (this.canEditTd(_td)) this.toggleBool(_td as HTMLTableCellElement)

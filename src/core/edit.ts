@@ -6,6 +6,7 @@
  */
 import type { AnyRow, CombGridColumn, EditorOption } from './types.js'
 import { booleanWords, formatNumber, ko } from '../i18n/index.js'
+import { imageCellValue, imageText } from './images.js'
 
 /**
  * 엑셀에서 복사한 글(탭 구분)을 행·칸으로 나눈다.
@@ -93,6 +94,7 @@ export const DEFAULT_EDIT_TEXTS: EditTexts = {
  * - date: 2026-12-17 · 2026.12.17 · 2026/12/17 · 20261217 → '2026-12-17', 빈 칸은 null
  * - select: 값이나 이름(공백·대소문자 무시)으로 찾아 값으로
  * - checkbox: Y/N·1/0·예/아니오·O/X → true/false
+ * - image: 글자를 주소로 (빈 칸은 null, 여러 개 칸은 빈 배열)
  * - text(기본): 글자 그대로
  */
 export function convertText(column: CombGridColumn<AnyRow>, text: string, texts: EditTexts = DEFAULT_EDIT_TEXTS): { value: unknown; error?: string } {
@@ -135,6 +137,8 @@ export function convertText(column: CombGridColumn<AnyRow>, text: string, texts:
       if (FALSE_WORDS.includes(_normalized) || _words.no.has(_normalized)) return { value: false }
       return { value: _source, error: texts.notBool }
     }
+    case 'image':
+      return { value: imageCellValue(column, _source.trim() ? [_source.trim()] : []) }
     default:
       return { value: _source }
   }
@@ -164,6 +168,7 @@ export function formatValue(column: CombGridColumn<AnyRow>, value: unknown): str
     return formatNumber(value, { maximumFractionDigits: column.decimals ?? 10 })
   }
   if (column.editor === 'select') return optionLabel(column, value)
+  if (column.editor === 'image') return imageText(value)
   return String(value)
 }
 
@@ -194,14 +199,14 @@ export function displayText(column: CombGridColumn<AnyRow>, value: unknown, disp
 /** 칸 정렬: 지정이 없으면 숫자·금액은 오른쪽 */
 export const alignOf = (c: CombGridColumn<any>) => c.align ?? (c.editor === 'number' || c.editor === 'money' ? 'right' : undefined)
 
-/** 값이 비었는지 (필수 검사·빈 줄 판단) */
-export const isBlank = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '')
+/** 값이 비었는지 (필수 검사·빈 줄 판단). 빈 배열도 빈 값 */
+export const isBlank = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && !v.length)
 
 /** 값 검사: 형식 → 필수 → 컬럼 validate 순서. 문제가 없으면 undefined */
 export function checkValue<R>(column: CombGridColumn<R>, value: unknown, row: R, texts: EditTexts = DEFAULT_EDIT_TEXTS): string | undefined {
   const _edit = column.editor ?? 'text'
   // 형식 검사: 이미 바뀐 값(숫자·참거짓)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
-  if (!isBlank(value) && !column.setValue && _edit !== 'text') {
+  if (!isBlank(value) && !column.setValue && _edit !== 'text' && _edit !== 'image') {
     const _numeric = _edit === 'number' || _edit === 'money'
     const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean')
     const _error = _typed

@@ -40,6 +40,10 @@
       "types": "./dist/sheet/index.d.ts",
       "default": "./dist/sheet/index.js"
     },
+    "./list": {
+      "types": "./dist/list/index.d.ts",
+      "default": "./dist/list/index.js"
+    },
     "./debug": {
       "types": "./dist/debug/index.d.ts",
       "default": "./dist/debug/index.js"

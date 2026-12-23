@@ -24,6 +24,13 @@ test('빌드한 CSS에 방어가 들어 있고 단추 초기화가 맨 앞에 �
   assert.ok(!built.includes('/*'))
 })
 
+test('단추를 꾸미는 규칙은 초기화 규칙보다 약하지 않다', () => {
+  // 초기화는 button:where(…)라 요소 하나만큼 세다. 대상이 :where(.cg-단추)뿐이면 져서 브라우저 기본 모양이 된다
+  const _weak = built.split('\n').filter((line) => /(^|[\s>+~]):where\([^)]*\)(:[\w-]+)*:not\(\.cg-x\.cg-x\.cg-x\)(,| \{)$/.test(line))
+  assert.deepEqual(_weak, [])
+  assert.ok(built.includes(`button:where(.cg-sheet-cancel, .cg-sheet-apply)${GUARD}`))
+})
+
 test('표 쪽 코드가 만드는 단추 클래스는 모두 CSS 단추 목록에 있다', () => {
   const _folder = new URL('../src/view/', import.meta.url)
   const _missing = []

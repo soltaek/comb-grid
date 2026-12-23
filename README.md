@@ -108,7 +108,8 @@ new CombGrid(el, { ..., plugins: [debug()] })   // debug({ enabled, name, values
 Without a bundler, add `dist/comb-grid.debug.iife.js` after the main script and use `plugins: [CombGridDebug.debug()]`.
 
 - Every action prints one console line (`[CombGrid list] rowsChange edit · 3행`; debug messages are in Korean for now), including decisions made inside the grid: change tracking reset because `rows` was a new array, edit commits (old/new value types), paste input shape, empty or duplicate row keys.
-- An error inside the grid (or anywhere on the page) is printed with the last actions (30 by default).
+- An error inside the grid (or anywhere on the page) is printed with the last actions (100 by default).
+- Image uploads (start, done with elapsed time, failure, rejection), images that fail to load, and renders slower than 50 ms are logged too. File names and URLs are hidden unless `values: true`.
 - Console commands: `CombGridDebug.on()` / `off()` / `dump(name?)` / `copy(name?)` (state and log as text for a bug report) / `list()`.
 - On a deployed page, `localStorage['cg-debug'] = '1'` and reload turns it on; `'0'` forces it off.
 - Cell values are never printed unless `values: true` (only with test data). `maskKeys: true` hides row keys.
@@ -213,6 +214,31 @@ The built-in `button` type draws buttons in each row:
 ```
 
 Pressing a button runs `actions[name]` (or the built-in `remove`) after the optional confirm dialog, and fires `buttonClick` / `onButtonClick` (`buttonclick` on the web component). Button columns are not sortable, hideable, resizable, copied or pasted. Keyboard: on a button cell, Enter/Space presses the button, ←→ picks among several. On cards they sit in a row at the bottom (`card: 'actions'`). See `examples/buttons.html`.
+
+### Image columns
+
+```js
+{ key: 'photo', title: 'Photo', type: 'image', editable: true, image: {
+  width: 56, height: 40,          // fixed box in the table (default 40 x 40), so rows never jump
+  fit: 'cover',                   // or 'contain'
+  max: 1,                         // 2 or more: the cell value is an array
+  maxSize: 5 * 1024 * 1024,
+  upload: async (file, { rowKey, signal }) => {
+    const body = new FormData()
+    body.append('file', file)
+    const response = await fetch('/api/files', { method: 'POST', body, signal })
+    if (!response.ok) throw new Error('Upload failed')   // the message is shown to the user
+    return response.json()        // { url, thumb?, name?, ... } or a URL string
+  },
+} }
+```
+
+- **Value**: a URL string, `{ url, thumb?, name? }` or an array of them. Extra fields such as an id are kept. Only `http(s)`, `blob:`, `data:image/` and relative URLs are loaded.
+- **View**: images load lazily; a broken image shows an icon (`imageOff` in `setIcons`) and fires `imageError`. Pressing an image opens it large; `zoom: false` makes it act like any other cell (row click). `cellClick` fires first, and `event.preventDefault()` keeps the viewer closed.
+- **Editing**: press an empty cell, drop files on it, or paste a screenshot. Files are uploaded **as soon as they are chosen**, and the returned value goes into the row, so `getChanges()` and undo work as usual. A failed upload stays in the cell with a retry. Without `upload`, images can only be removed.
+- **Saving**: `validate()` also returns cells that are still uploading or failed; `isUploading()` tells whether anything is in progress. Progress is reported by `onUpload` / the `upload` event.
+- The grid never deletes uploaded files. If the user leaves without saving, the file stays on the server, so clean up unused files there. The server must also check type, size and permission itself.
+- Copy, Excel, filter and sort use file names. Pasting text never changes an image. On cards the first image column sits on the left (`card: 'image'`, width `--cg-card-image-width`). See `examples/images.html`.
 
 ## Alignment, header groups and merged cells
 
