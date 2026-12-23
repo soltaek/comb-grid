@@ -1,5 +1,5 @@
 import { cellValue } from './columns.js'
-import { isBlank } from './edit.js'
+import { decimalPlaces, isBlank } from './edit.js'
 import type { AnyRow, CombGridColumn, SummaryKind } from './types.js'
 import { formatNumber } from '../i18n/index.js'
 
@@ -12,10 +12,14 @@ import { formatNumber } from '../i18n/index.js'
 /** 계산에 쓸 숫자 (숫자가 아니면 null) */
 export function numberOf<R>(column: CombGridColumn<R>, row: R): number | null {
   const _raw = (row as Record<string, unknown> | null)?.[column.key]
-  const _value = _raw !== undefined ? _raw : cellValue(column, row)
-  if (typeof _value === 'number') return Number.isFinite(_value) ? _value : null
-  if (typeof _value === 'string') {
-    const _text = _value.replace(/,/g, '').trim()
+  return toNumber(_raw !== undefined ? _raw : cellValue(column, row))
+}
+
+/** 값 → 숫자. 글자는 쉼표를 빼고 읽고, 숫자가 아니면 null */
+export function toNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const _text = value.replace(/,/g, '').trim()
     if (_text === '' || !/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(_text)) return null
     return Number(_text)
   }
@@ -30,7 +34,7 @@ export function summarize<R = AnyRow>(column: CombGridColumn<R>, rows: R[]): unk
   if (_kind === 'count') return rows.filter((r) => !isBlank(cellValue(column, r))).length
   const _numbers = rows.map((r) => numberOf(column, r)).filter((n): n is number => n !== null)
   if (_kind === 'min' || _kind === 'max') {
-    if (_numbers.length) return _kind === 'min' ? Math.min(..._numbers) : Math.max(..._numbers)
+    if (_numbers.length) return _numbers.reduce((a, b) => (_kind === 'min' ? Math.min(a, b) : Math.max(a, b)))
     // 날짜처럼 글자로 크기를 비교하는 칸 (YYYY-MM-DD)
     const _texts = rows.map((r) => cellValue(column, r)).filter((v) => !isBlank(v)).map(String).sort()
     return _texts.length ? (_kind === 'min' ? _texts[0] : _texts[_texts.length - 1]) : null
@@ -40,11 +44,22 @@ export function summarize<R = AnyRow>(column: CombGridColumn<R>, rows: R[]): unk
   return _kind === 'avg' ? _sum / _numbers.length : _sum
 }
 
-/** 소수 더하기 오차(0.1 + 0.2)를 줄인다: 가장 긴 소수 자릿수에서 반올림 */
-function sumOf(numbers: number[]): number {
-  const _places = Math.min(10, Math.max(0, ...numbers.map((n) => (String(n).split('.')[1] ?? '').length)))
-  const _scale = 10 ** _places
-  return Math.round(numbers.reduce((a, b) => a + b, 0) * _scale) / _scale
+/** 소수 더하기 오차(0.1 + 0.2)를 줄인다: 가장 긴 소수 자릿수에서 반올림. 행이 많을 수 있어 배열을 인자로 펼치지 않는다 */
+export function sumOf(numbers: number[]): number {
+  let _sum = 0
+  let _places = 0
+  for (const n of numbers) {
+    _sum += n
+    _places = Math.max(_places, decimalPlaces(n))
+  }
+  return roundTo(_sum, _places)
+}
+
+/** 소수 자릿수에서 반올림. 자릿수가 아주 길면(1e-12 등) 앞의 15자리만 남긴다 */
+export function roundTo(value: number, places: number): number {
+  if (places > 10) return Number(value.toPrecision(15))
+  const _scale = 10 ** places
+  return Math.round(value * _scale) / _scale
 }
 
 /** 합계 값 → 화면 글자. 칸의 summaryFormat이 이긴다. 숫자는 천 단위 쉼표, 평균은 소수 둘째 자리까지(금액은 정수) */

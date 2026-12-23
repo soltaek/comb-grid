@@ -4,6 +4,7 @@
  * - 묶음 머리글·같은 값 병합 → 셀 병합, 틀 고정(머리글 줄 + 고정 칸), 칸 폭, 머리글 색, 합계 행
  * - zip은 직접 쓴다: 브라우저·Node에 CompressionStream('deflate-raw')이 있으면 압축, 없으면 그냥 담음(store)
  */
+import { decimalPlaces } from './edit.js'
 import { exportPath, type ExportCell, type ExportColumn, type ExportTable } from './export.js'
 import { getLocale } from '../i18n/index.js'
 
@@ -124,11 +125,7 @@ class Styles {
 function numberFormat(column: ExportColumn, value: number): string {
   const _comma = column.kind === 'money' || column.comma !== false
   const _base = _comma ? '#,##0' : '0'
-  let _decimals = column.decimals
-  if (_decimals === undefined) {
-    const _fraction = String(value).split('.')[1]
-    _decimals = _fraction && !/e/i.test(String(value)) ? Math.min(_fraction.length, 10) : 0
-  }
+  const _decimals = column.decimals ?? Math.min(decimalPlaces(value), 10)
   return _decimals > 0 ? `${_base}.${'0'.repeat(_decimals)}` : _base
 }
 

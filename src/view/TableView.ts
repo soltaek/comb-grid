@@ -1112,7 +1112,7 @@ export class TableView<R = AnyRow> implements View<R> {
     // 가상 스크롤: 위·아래 빈 줄로 안 그린 행 자리를 채운다 (스크롤 막대 길이가 맞게)
     const _want: HTMLTableRowElement[] = []
     if (this.virtualWindow.isOn && _start > 0) _want.push(this.buildPad('top', _start, _columns.length))
-    _want.push(..._trs)
+    for (const tr of _trs) _want.push(tr)
     if (this.virtualWindow.isOn && _end < state.rows.length) _want.push(this.buildPad('bottom', state.rows.length - _end, _columns.length))
     this.reconcile(_body, _want)
     this.applyMerges(state, _columns, _start, _trs)

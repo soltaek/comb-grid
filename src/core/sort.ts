@@ -64,23 +64,36 @@ export function defaultCompare(a: unknown, b: unknown): number {
 /**
  * 브라우저 정렬(page·client): 지금 가진 행을 정렬한 새 배열 (원본은 그대로). 안정 정렬.
  * 빈 값은 방향과 상관없이 늘 뒤에 둔다.
- * isPinned가 참인 행(상단 고정 글 등)은 정렬과 상관없이 맨 위에, 원래 순서대로 둔다.
+ * isPinned가 참인 행(상단 고정 글 등)은 정렬과 상관없이 맨 위에, isLast가 참인 행("기타" 줄 등)은 맨 아래에 원래 순서대로 둔다.
  */
-export function sortRows<R = AnyRow>(rows: R[], sort: SortItem[], columns: CombGridColumn<R>[], isPinned?: (row: R) => boolean): R[] {
+export function sortRows<R = AnyRow>(
+  rows: R[],
+  sort: SortItem[],
+  columns: CombGridColumn<R>[],
+  isPinned?: (row: R) => boolean,
+  isLast?: (row: R) => boolean,
+  /** 비교할 값 (기본 sortValueOf). 화면에 원래 값과 다른 값을 보이는 칸(트리 합계)에 쓴다 */
+  valueOf: (column: CombGridColumn<R>, row: R) => unknown = sortValueOf,
+): R[] {
   if (isPinned) {
     const _pinned = rows.filter(isPinned)
-    if (_pinned.length) return [..._pinned, ...sortRows(rows.filter((r) => !isPinned(r)), sort, columns)]
+    if (_pinned.length) return [..._pinned, ...sortRows(rows.filter((r) => !isPinned(r)), sort, columns, undefined, isLast, valueOf)]
+  }
+  if (isLast) {
+    const _last = rows.filter(isLast)
+    if (_last.length) return [...sortRows(rows.filter((r) => !isLast(r)), sort, columns, undefined, undefined, valueOf), ..._last]
   }
   const _plan = sort
     .map((s) => ({ s, c: columns.find((c) => sortKeyOf(c as CombGridColumn<AnyRow>) === s.key) }))
     .filter((p): p is { s: SortItem; c: CombGridColumn<R> } => !!p.c)
   if (!_plan.length) return rows
   return rows
-    .map((row, i) => ({ row, i }))
+    .map((row, i) => ({ row, i, values: _plan.map((p) => valueOf(p.c, row)) }))
     .sort((x, y) => {
-      for (const { s: _sortItem, c: _column } of _plan) {
-        const _valueA = sortValueOf(_column, x.row)
-        const _valueB = sortValueOf(_column, y.row)
+      for (let p = 0; p < _plan.length; p++) {
+        const { s: _sortItem, c: _column } = _plan[p]
+        const _valueA = x.values[p]
+        const _valueB = y.values[p]
         if (isEmpty(_valueA) || isEmpty(_valueB)) {
           if (isEmpty(_valueA) !== isEmpty(_valueB)) return isEmpty(_valueA) ? 1 : -1
           continue

@@ -26,6 +26,9 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Fixed
 
+- Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
+- The summary row and pasting failed with a very large number of rows (over about 100,000).
+- Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
 - React: with `paging: { mode: 'local' }`, the grid went back to page 1 and cleared undo whenever the parent rendered again with the same `rows`.
 - `<comb-grid>`: `rows` or `columns` given inside `options` were lost when the element was attached later, or came back when an attribute changed.
 - New rows whose key is empty are told apart, so editing or removing one no longer affects the others. Duplicate keys are reported once in the console.

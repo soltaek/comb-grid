@@ -164,6 +164,8 @@ export function buildExportTable<R>(input: {
   /** 트리: rows와 같은 순서의 깊이 + 들여 쓸 칸 키 */
   rowLevels?: number[]
   treeColumnKey?: string
+  /** 트리 합계 칸이 보이는 값 (자식이 있는 행만, 아니면 undefined) */
+  treeSumOf?: (row: R, column: CombGridColumn<R>) => number | undefined
 }): ExportTable {
   const _defs = input.columns.filter(isExportable)
   const _columns: ExportColumn[] = _defs.map((c) => {
@@ -187,7 +189,10 @@ export function buildExportTable<R>(input: {
     if (typeof c.summary === 'string') _column.summary = c.summary
     return _column
   })
-  const _body = input.rows.map((row) => _defs.map((c) => exportCellOf(c, row)))
+  const _body = input.rows.map((row) => _defs.map((c) => {
+    const _sum = c.exportValue ? undefined : input.treeSumOf?.(row, c)
+    return exportCellOf(_sum === undefined ? c : { ...c, exportValue: () => _sum }, row)
+  }))
 
   // 같은 값 세로 병합: 화면과 같은 규칙(빈 값은 안 합침, mergeBy 칸 값도 같아야)
   const _merges: ExportMerge[] = []

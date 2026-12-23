@@ -3,8 +3,8 @@ import { checkValue, convertText, isBlank, optionLabel, parseTsv, planPaste, toT
 import { Emitter } from './core/emitter.js'
 import { loadSettings, pickStore } from './core/settings.js'
 import { allState, isSelectColumn, rangeSelect, selectionModeOf, toggleAll, toggleKey } from './core/selection.js'
-import { isSortable, nextSort, sortRows } from './core/sort.js'
-import { formatSummary, numberOf, summarize } from './core/summary.js'
+import { isSortable, nextSort, sortRows, sortValueOf } from './core/sort.js'
+import { formatSummary, numberOf, summarize, sumOf } from './core/summary.js'
 import type { PagerModel } from './view/Pager.js'
 import { buildExportTable, exportLayoutOf, toCsv, type ExportLayout, type ExportTable } from './core/export.js'
 import { toXlsx } from './core/xlsx.js'
@@ -225,7 +225,7 @@ export class CombGrid<R = AnyRow> {
       treeToggle: (rowKey, expanded) => this.expandRow(rowKey, expanded),
       fillText: (text) => this.fillRangeText(text),
       cellCopyText: (row, column) => this.copyTextOf(row, column),
-      cellNumber: (row, column) => numberOf(column, row),
+      cellNumber: (row, column) => this.treeSumOf(row, column) ?? numberOf(column, row),
       columnCopyText: (column, withTitle) => [...(withTitle ? [column.title] : []), ...this.displayedRows.map((r) => this.copyTextOf(r, column).replace(/\r?\n/g, ' '))].join('\n'),
       rowCopyText: (row) => this.getVisibleDataColumns().filter((c) => c.type !== 'button').map((c) => this.copyTextOf(row, c)).join('\t'),
       undo: () => this.undo(),
@@ -732,15 +732,24 @@ export class CombGrid<R = AnyRow> {
         const _parent = _p === undefined ? undefined : _index.byKey.get(_p)
         return _parent === undefined ? '' : _labelOf(_parent, row)
       },
-      sumOf: (row, column) => {
-        if (_flat || !column.treeSum) return undefined
-        const _key = this.rowKeyOf(row)
-        if (!_index.children.has(_key)) return undefined
-        let _sum = column.treeSum === 'all' ? numberOf(column, row) ?? 0 : 0
-        for (const k of descendantKeys(_index, this.rowKeyOf, _key)) _sum += numberOf(column, _index.byKey.get(k)!) ?? 0
-        return _sum
-      },
+      sumOf: this.treeSumOf,
     }
+  }
+
+  /** 트리 합계 칸이 보이는 값: 자식이 있는 행의 treeSum 칸만, 아니면 undefined. 화면·정렬·복사·저장이 같은 값을 쓴다 */
+  private treeSumOf = (row: R, column: CombGridColumn<R>): number | undefined => {
+    if (!column.treeSum || !this.options.tree || this.getTreeView() === 'flat') return undefined
+    const _index = this.treeIndex()
+    const _key = this.rowKeyOf(row)
+    if (!_index.children.has(_key)) return undefined
+    const _numbers = descendantKeys(_index, this.rowKeyOf, _key).map((k) => numberOf(column, _index.byKey.get(k)!) ?? 0)
+    if (column.treeSum === 'all') _numbers.push(numberOf(column, row) ?? 0)
+    return sumOf(_numbers)
+  }
+
+  /** 지금 정렬대로 (고정 행은 위). 트리 합계 칸은 보이는 합계로 비교한다 */
+  private sortedRows(list: R[], sort: SortItem[]): R[] {
+    return sortRows(list, sort, this.options.columns, this.options.isPinned, undefined, (column, row) => this.treeSumOf(row, column) ?? sortValueOf(column, row))
   }
 
   /** 행이 펼쳐져 있는지 (자식이 없으면 true) */
@@ -1228,13 +1237,13 @@ export class CombGrid<R = AnyRow> {
       const _index = this.filteredRows === this.options.rows ? this.treeIndex() : buildTreeIndex(this.filteredRows, this.rowKeyOf, this.treeParentOf)
       const _sort = this.getSort()
       const _mode = this.options.sortMode ?? 'server'
-      const _sortSiblings = (_mode === 'page' || _mode === 'client') && _sort.length ? (list: R[]) => sortRows(list, _sort, this.options.columns, this.options.isPinned) : undefined
+      const _sortSiblings = (_mode === 'page' || _mode === 'client') && _sort.length ? (list: R[]) => this.sortedRows(list, _sort) : undefined
       return flattenTree(_index, this.rowKeyOf, _sortSiblings ? { sortSiblings: _sortSiblings } : {})
     }
     if (_paging?.mode !== 'local') return this.displayedRows
     const _rows = this.filteredRows
     const _sort = this.getSort()
-    return this.options.sortMode === 'client' && _sort.length ? sortRows(_rows, _sort, this.options.columns, this.options.isPinned) : _rows
+    return this.options.sortMode === 'client' && _sort.length ? this.sortedRows(_rows, _sort) : _rows
   }
 
   /** 파일 이름 (확장자 없음) */
@@ -1297,6 +1306,7 @@ export class CombGrid<R = AnyRow> {
       // 화면 폭은 글자 크기 비율만큼 늘어 있으므로 파일에는 보통 크기 기준으로
       widths: { ...this.widthsFromSettings(), ...Object.fromEntries(Object.entries(this.view.columnWidths()).map(([k, w]) => [k, Math.round(w / this.fontScale())])) },
       rows: _rows,
+      treeSumOf: this.treeSumOf,
       summaryRows: _summaries,
     })
   }
@@ -1830,6 +1840,8 @@ export class CombGrid<R = AnyRow> {
   /** 복사 글 (화면에 보이는 모양: 선택 목록은 이름, 체크는 Y/N) */
   private copyTextOf(row: R, column: CombGridColumn<R>): string {
     if (column.type === 'button') return ''
+    const _treeSum = this.treeSumOf(row, column)
+    if (_treeSum !== undefined) return String(_treeSum)
     const _value = cellValue(column, row)
     if (column.editor === 'select') return optionLabel(column as CombGridColumn<AnyRow>, _value)
     if (column.editor === 'checkbox' && typeof _value === 'boolean') return _value ? 'Y' : 'N'
@@ -2359,7 +2371,7 @@ export class CombGrid<R = AnyRow> {
     if (_treeOn && _rows !== _all && _rows.length !== _all.length) _rows = withAncestors(_rows, _all, this.rowKeyOf, this.treeIndex())
     this.filteredRows = _rows
     const _paging = this.pagingOptions()
-    const _sortRows = (list: R[]) => sortRows(list, _sort, this.options.columns, this.options.isPinned)
+    const _sortRows = (list: R[]) => this.sortedRows(list, _sort)
     this.treePageRows = null
     if (_treeOn) {
       // 트리 순서: 정렬은 같은 부모 안에서만, 쪽 넘김은 맨 위 행 기준(자식은 부모와 같은 쪽), 접힌 자식은 화면에서만 뺀다
