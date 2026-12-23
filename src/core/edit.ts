@@ -35,9 +35,12 @@ export function parseTsv(text: string): string[][] {
   if (_cell !== '' || _row.length) { _row.push(_cell); _rows.push(_row) }
   // 끝의 빈 줄만 뺀다. 가운데 빈 줄은 엑셀처럼 빈 행으로 남긴다(빼면 아래 줄이 위로 밀린다)
   while (_rows.length && _rows[_rows.length - 1].every((c) => c.trim() === '')) _rows.pop()
-  const _width = Math.max(0, ..._rows.map((r) => r.length))
+  const _width = widthOf(_rows)
   return _rows.map((r) => (r.every((c) => c.trim() === '') ? Array<string>(_width).fill('') : r))
 }
+
+/** 가장 긴 행의 칸 수. 수십만 행도 붙여넣을 수 있어 배열을 인자로 펼치지 않는다 */
+const widthOf = (rows: string[][]) => rows.reduce((max, r) => Math.max(max, r.length), 0)
 
 /** 행·칸 → 엑셀에 붙일 수 있는 글 (탭·줄바꿈·"가 있는 칸은 "..."로 감쌈) */
 export function toTsv(cells: string[][]): string {
@@ -147,12 +150,18 @@ export function convertText(column: CombGridColumn<AnyRow>, text: string, texts:
 /** 숫자 형식(number·money)인지 */
 export const isNumeric = (c: CombGridColumn<AnyRow>) => c.editor === 'number' || c.editor === 'money'
 
+/** 소수 자릿수. 아주 작은 수는 글자가 "3e-7" 모양이라 지수도 함께 센다 */
+export function decimalPlaces(value: number): number {
+  if (Number.isInteger(value)) return 0
+  const [_digits, _exponent = '0'] = String(value).split('e')
+  return Math.max(0, (_digits.split('.')[1] ?? '').length - Number(_exponent))
+}
+
 /** 소수 자릿수 제한 (number는 decimals가 있을 때만, money는 기본 0) */
 function findDecimalsError(column: CombGridColumn<AnyRow>, value: number, texts: EditTexts): string | undefined {
   const _max = column.decimals ?? (column.editor === 'money' ? 0 : undefined)
   if (_max === undefined) return undefined
-  const _fraction = (String(value).split('.')[1] ?? '').replace(/e.*$/i, '')
-  if (_fraction.length <= _max) return undefined
+  if (decimalPlaces(value) <= _max) return undefined
   return _max === 0 ? texts.notInteger : texts.tooManyDecimals.replace('{n}', String(_max))
 }
 
@@ -266,7 +275,7 @@ export function planPaste(cells: string[][], columns: CombGridColumn<AnyRow>[], 
   const _head = findHeader(cells, columns)
   if (_head) return { header: true, rows: cells.slice(_head.index + 1), keys: _head.keys }
   const _start = Math.max(0, visibleKeys.indexOf(startKey))
-  const _width = Math.max(0, ...cells.map((r) => r.length))
+  const _width = widthOf(cells)
   const _keys = Array.from({ length: _width }, (_, i) => visibleKeys[_start + i] ?? null)
   return { header: false, rows: cells, keys: _keys }
 }

@@ -68,8 +68,6 @@ export function barSpanOf(value: number | null, scale: BarScale | null): BarSpan
 /** 칸 값 → 숫자들. 배열이 아니면 빈 배열, 숫자가 아닌 항목은 null(선이 끊김) */
 export const sparkValues = (value: unknown): (number | null)[] => (Array.isArray(value) ? value.map(toNumber) : [])
 
-export const isSparkColumn = (column: CombGridColumn<any>): boolean => !!column.spark
-
 /** 글자로 쓸 때 (복사·엑셀·거르기·화면 읽기): "1,200 / 1,500 / 900" */
 export const sparkText = (value: unknown): string => {
   const _values = sparkValues(value)

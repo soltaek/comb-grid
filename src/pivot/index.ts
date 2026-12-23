@@ -12,9 +12,9 @@
  * - 숫자를 누르면 원본 보기: `pressable: true` + onCellClick에서 `pivotCell(rows, row, column.key)`가 그 칸의 조건을 알려 준다. 목록은 쓰는 화면이 보인다.
  */
 import { currentLocale, formatNumber } from '../i18n/index.js'
-import { isBlank } from '../core/edit.js'
+import { decimalPlaces, isBlank } from '../core/edit.js'
 import { defaultCompare } from '../core/sort.js'
-import { decimalPlaces, roundTo, toNumber } from '../core/summary.js'
+import { roundTo, toNumber } from '../core/summary.js'
 import type { AnyRow, CombGridColumn, CombGridOptions, SummaryKind } from '../core/types.js'
 
 /** 행·열로 묶을 항목 */

@@ -1,5 +1,5 @@
 import { cellValue } from './columns.js'
-import { isBlank } from './edit.js'
+import { decimalPlaces, isBlank } from './edit.js'
 import type { AnyRow, CombGridColumn, SummaryKind } from './types.js'
 import { formatNumber } from '../i18n/index.js'
 
@@ -45,7 +45,7 @@ export function summarize<R = AnyRow>(column: CombGridColumn<R>, rows: R[]): unk
 }
 
 /** 소수 더하기 오차(0.1 + 0.2)를 줄인다: 가장 긴 소수 자릿수에서 반올림. 행이 많을 수 있어 배열을 인자로 펼치지 않는다 */
-function sumOf(numbers: number[]): number {
+export function sumOf(numbers: number[]): number {
   let _sum = 0
   let _places = 0
   for (const n of numbers) {
@@ -55,10 +55,9 @@ function sumOf(numbers: number[]): number {
   return roundTo(_sum, _places)
 }
 
-/** 소수 자릿수 (10자리까지) */
-export const decimalPlaces = (n: number) => (Number.isInteger(n) ? 0 : Math.min(10, (String(n).split('.')[1] ?? '').length))
-
+/** 소수 자릿수에서 반올림. 자릿수가 아주 길면(1e-12 등) 앞의 15자리만 남긴다 */
 export function roundTo(value: number, places: number): number {
+  if (places > 10) return Number(value.toPrecision(15))
   const _scale = 10 ** places
   return Math.round(value * _scale) / _scale
 }

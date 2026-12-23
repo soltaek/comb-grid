@@ -1,7 +1,7 @@
 import { sparkShapeOf, sparkText, sparkTitle, sparkValues, type BarOptions, type BarSpan, type SparkOptions } from '../core/cellCharts.js'
 import type { ColumnTypeDefinition } from '../core/types.js'
 
-/** 기본 제공 타입 spark: 값은 숫자 배열. 정렬은 끄고(켜려면 compare를 준다) 글자처럼 자르지 않는다 */
+/** 기본 제공 타입 spark: 값은 숫자 배열. 정렬은 끄고(켜려면 컬럼에 sortable: true와 compare를 준다) 글자처럼 자르지 않는다 */
 export const SPARK_TYPE: ColumnTypeDefinition<any> = {
   type: 'data',
   spark: {},
