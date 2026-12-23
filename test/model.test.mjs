@@ -211,6 +211,9 @@ test('합계: 원래 값으로 계산 (꾸민 칸·쉼표 글자도), 빈 값은
   assert.equal(summarize({ key: 'a', title: '금액', summary: (rs) => rs.length + '건' }, rows), '3건')
   // 소수 더하기 오차
   assert.equal(summarize({ key: 'v', title: 'v', summary: 'sum' }, [{ v: 0.1 }, { v: 0.2 }]), 0.3)
+  // 아주 작은 소수("3e-7" 모양)도 0이 되지 않는다
+  assert.equal(summarize({ key: 'v', title: 'v', summary: 'sum' }, [{ v: 3e-7 }, { v: 2e-7 }]), 5e-7)
+  assert.equal(summarize({ key: 'v', title: 'v', summary: 'sum' }, [{ v: 1e-12 }, { v: 2e-12 }]), 3e-12)
   assert.equal(numberOf({ key: 'x', title: 'x' }, { x: '12,000원' }), null)
 })
 

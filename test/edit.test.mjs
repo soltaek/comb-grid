@@ -1,7 +1,7 @@
 // 데이터그리드 편집 규칙 시험 (DOM 없음). 실행: npm test
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseTsv, toTsv, convertText, checkValue, planPaste, findHeader, formatValue } from '../dist/core/edit.js'
+import { parseTsv, toTsv, convertText, checkValue, planPaste, findHeader, formatValue, decimalPlaces } from '../dist/core/edit.js'
 
 test('엑셀 복사 글: 탭·줄바꿈, 따옴표 칸 안 줄바꿈과 "", 끝 빈 줄만 빼기 (CG-B05: 가운데 빈 줄은 빈 행)', () => {
   const text = '품명\t용도\r\n볼펜\t"연구용\n(일반)"\r\n\t\r\n"큰 ""A"" 상자"\t1\r\n\r\n'
@@ -13,6 +13,17 @@ test('엑셀 복사 글: 탭·줄바꿈, 따옴표 칸 안 줄바꿈과 "", 끝 
 test('그리드 → 엑셀 글은 다시 읽으면 같다', () => {
   const cells = [['a', 'b\tc'], ['줄\n바꿈', '"따옴"']]
   assert.deepEqual(parseTsv(toTsv(cells)), cells)
+})
+
+test('수십만 줄을 붙여넣어도 멈추지 않는다', () => {
+  const cells = parseTsv(Array.from({ length: 200000 }, (_, i) => `${i}\t가`).join('\n'))
+  assert.equal(cells.length, 200000)
+  assert.deepEqual(planPaste(cells, [{ key: 'a', title: '가격' }, { key: 'b', title: '이름' }], ['a', 'b'], 'a').keys, ['a', 'b'])
+})
+
+test('소수 자릿수: 아주 작은 수("5e-7" 모양)도 센다', () => {
+  assert.deepEqual([12, 0.25, 5e-7, 1.5e-7, 1.5e21].map(decimalPlaces), [0, 2, 7, 8, 0])
+  assert.ok(checkValue({ key: 'v', title: 'v', editor: 'money' }, 5e-7, {}))
 })
 
 test('숫자: 쉼표 빼기, 빈 칸은 null, 글자는 오류(글자는 남김)', () => {
