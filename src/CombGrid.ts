@@ -958,10 +958,9 @@ export class CombGrid<R = AnyRow> {
     const _parentKey = this.options.tree?.parentKey
     let _row = row ?? this.buildNewRow(_rows)
     if (typeof _parentKey === 'string') {
-      // 부모 키 칸에는 부모 행의 원래 값(숫자면 숫자)을 넣는다. rowKey가 함수면 원래 값을 알 수 없어 글자 키
+      // 부모 키 칸에는 부모 행의 원래 값(숫자면 숫자)을 넣는다
       const _parent = _rows.find((r) => this.rowKeyOf(r) === parentRowKey)
-      const _rowKey = this.options.rowKey
-      const _raw = _parent && typeof _rowKey === 'string' ? (_parent as Record<string, unknown>)[_rowKey] : parentRowKey
+      const _raw = _parent ? this.rawKeyOf(_parent) : parentRowKey
       // 부모도 아직 키가 없으면 임시 키로 잇는다
       _row = { ..._row, [_parentKey]: isEmptyKey(_raw) ? parentRowKey : _raw } as R
     }
@@ -1598,11 +1597,13 @@ export class CombGrid<R = AnyRow> {
     return this.currentPage
   }
 
-  /** 쪽 옮기기. server면 pageChange만 알리고(호스트가 불러 넣음), local이면 바로 다시 그린다 */
+  /** 쪽 옮기기. 없는 쪽이면 첫 쪽·마지막 쪽으로 맞춘다. server면 pageChange만 알리고(호스트가 불러 넣음), local이면 바로 다시 그린다 */
   setPage(page: number): void {
     const _paging = this.pagingOptions()
     if (!_paging) return
-    const _next = Math.max(1, Math.floor(page))
+    const _total = _paging.mode === 'local' ? this.localTotal : _paging.total ?? 0
+    // 건수를 모르면(아직 안 불러왔거나 total을 안 줌) 마지막 쪽을 알 수 없어 받은 값 그대로
+    const _next = Math.max(1, Math.min(Math.floor(page), _total > 0 ? this.countPages(_paging, _total).pages : Infinity))
     const _same = _next === this.getPage()
     if (_same && !_paging.activeReload) return
     this.currentPage = _next
@@ -1644,6 +1645,15 @@ export class CombGrid<R = AnyRow> {
     this.options.onPageChange?.(_payload.page, _payload.pageSize)
   }
 
+  /** 전체 쪽 수와, 제한(limit.pages)을 넣어 갈 수 있는 쪽 수 */
+  private countPages(paging: PagingOptions, total: number): { allPages: number; pages: number } {
+    // 행 묶음: 접은 묶음은 한 줄로 세어 나눈다 (건수 글자는 행 수 그대로)
+    const _units = paging.mode === 'local' && this.grouped ? this.grouped.page.units : total
+    const _allPages = Math.max(1, Math.ceil(_units / this.getPageSize()))
+    const _limit = paging.limit?.pages
+    return { allPages: _allPages, pages: _limit !== undefined ? Math.max(1, Math.min(_allPages, _limit)) : _allPages }
+  }
+
   /** 표 아래 쪽 넘김 줄에 줄 값 (paging이 없거나 0건이면 null = 숨김) */
   private buildPagerModel(): PagerModel | null {
     const _paging = this.pagingOptions()
@@ -1652,12 +1662,8 @@ export class CombGrid<R = AnyRow> {
     if (_total <= 0) return null
     const _size = this.getPageSize()
     const _limitCount = _paging.limit?.count
-    const _limitPages = _paging.limit?.pages
     const _overCount = _limitCount !== undefined && _total > _limitCount
-    // 행 묶음: 접은 묶음은 한 줄로 세어 나눈다 (건수 글자는 행 수 그대로)
-    const _units = _paging.mode === 'local' && this.grouped ? this.grouped.page.units : _total
-    const _allPages = Math.max(1, Math.ceil(_units / _size))
-    const _pages = _limitPages !== undefined ? Math.min(_allPages, _limitPages) : _allPages
+    const { allPages: _allPages, pages: _pages } = this.countPages(_paging, _total)
     const _t = this.texts
     return {
       page: Math.min(this.getPage(), _pages),
@@ -1744,7 +1750,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   /**
-   * 모든 행 검사 (빈 줄은 건너뜀). 틀린 칸을 표시하고, 첫 칸으로 옮긴다.
+   * 모든 행 검사 (아직 안 채운 빈 줄은 건너뜀). 틀린 칸을 표시하고, 첫 칸으로 옮긴다.
    * 저장 전에 부르고, 결과가 비어 있지 않으면 저장하지 않는다 (서버도 다시 검사할 것).
    * 올리는 중이거나 올리지 못한 이미지가 있는 칸도 함께 돌려준다
    */
@@ -1892,7 +1898,7 @@ export class CombGrid<R = AnyRow> {
     })
     for (const _key of _touched) {
       const _row = _rows[_indexOf.get(_key)!]
-      if (_row && this.isBlankRow(_row)) this.clearRowErrors(_key)
+      if (_row && this.isUnfilledRow(_row, _key)) this.clearRowErrors(_key)
     }
     // 붙인 자리를 범위로
     const _mapped = _plan.keys.map((k) => _visible.findIndex((c) => c.key === k)).filter((i) => i >= 0)
@@ -2067,7 +2073,7 @@ export class CombGrid<R = AnyRow> {
     const _next: R = { ...row, ...patch }
     let _error = error
     _error ??= checkValue(column, cellValue(column, _next), _next, _texts)
-    if (_error === _texts.required && this.isBlankRow(_next)) _error = undefined // 빈 줄은 필수 검사 안 함
+    if (_error === _texts.required && this.isUnfilledRow(_next, this.rowKeyOf(row))) _error = undefined // 아직 안 채운 줄은 필수 검사 안 함
     // 고친 행은 새 객체라 임시 키를 옮겨 준다
     if (isEmptyKey(this.rawKeyOf(row))) Object.assign(_next as object, { [TEMP_KEY]: this.rowKeyOf(row) })
     return { row: _next, error: _error }
@@ -2076,6 +2082,13 @@ export class CombGrid<R = AnyRow> {
   private isBlankRow(row: R): boolean {
     const _columns = this.options.columns.filter((c) => (c.type ?? 'data') === 'data' && c.editable)
     return _columns.length > 0 && _columns.every((c) => isBlank(cellValue(c, row)) || (c.editor === 'checkbox' && cellValue(c, row) === false))
+  }
+
+  /** 아직 안 채운 줄: 빈 새 줄이나 처음부터 비어 있던 줄. 값이 있던 행을 모두 비운 것은 고친 행이라 검사한다 */
+  private isUnfilledRow(row: R, rowKey: string): boolean {
+    if (!this.isBlankRow(row)) return false
+    const _old = this.baseline.get(rowKey)
+    return !_old || this.isBlankRow(_old)
   }
 
   private setError(rowKey: string, colKey: string, message: string | undefined): void {
@@ -2103,7 +2116,7 @@ export class CombGrid<R = AnyRow> {
     const _columns = this.options.columns.filter((c) => (c.type ?? 'data') === 'data' && (c.editable || c.required || c.validate))
     for (const _row of this.displayedRows.length === (this.options.rows ?? []).length ? this.displayedRows : this.options.rows ?? []) {
       const _rowKey = this.rowKeyOf(_row)
-      if (this.isBlankRow(_row)) { this.clearRowErrors(_rowKey); continue }
+      if (this.isUnfilledRow(_row, _rowKey)) { this.clearRowErrors(_rowKey); continue }
       for (const _column of _columns) {
         if (!all && !_before.has(cellId(_rowKey, _column.key))) continue
         const _message = checkValue(_column, cellValue(_column, _row), _row, _texts)
@@ -2243,7 +2256,7 @@ export class CombGrid<R = AnyRow> {
     const _written = this.writeCell(_rows[_rowIndex], _column, text)
     _rows[_rowIndex] = _written.row
     this.setError(cell.rowKey, _column.key, _written.error)
-    if (this.isBlankRow(_written.row)) this.clearRowErrors(cell.rowKey)
+    if (this.isUnfilledRow(_written.row, cell.rowKey)) this.clearRowErrors(cell.rowKey)
     this.commitRows(_rows, 'edit')
   }
 
@@ -2255,7 +2268,7 @@ export class CombGrid<R = AnyRow> {
     const _written = this.finishRow(_rows[_rowIndex], column, { [column.key]: value } as Partial<R>)
     _rows[_rowIndex] = _written.row
     this.setError(rowKey, column.key, _written.error)
-    if (this.isBlankRow(_written.row)) this.clearRowErrors(rowKey)
+    if (this.isUnfilledRow(_written.row, rowKey)) this.clearRowErrors(rowKey)
     this.commitRows(_rows, 'edit')
   }
 
@@ -2285,7 +2298,7 @@ export class CombGrid<R = AnyRow> {
       _row = _written.row
       this.setError(rowKey, _colKey, _written.error)
     }
-    if (this.isBlankRow(_row)) this.clearRowErrors(rowKey)
+    if (this.isUnfilledRow(_row, rowKey)) this.clearRowErrors(rowKey)
     _rows[_rowIndex] = _row
     this.commitRows(_rows, 'edit')
   }
@@ -2396,7 +2409,7 @@ export class CombGrid<R = AnyRow> {
         this.setError(this.rowKeyOf(_row), _column.key, _written.error)
         _changed = true
       }
-      if (this.isBlankRow(_row)) this.clearRowErrors(this.rowKeyOf(_row))
+      if (this.isUnfilledRow(_row, this.rowKeyOf(_row))) this.clearRowErrors(this.rowKeyOf(_row))
       _rows[_rowIndex] = _row
     }
     if (_changed) this.commitRows(_rows, 'clear')

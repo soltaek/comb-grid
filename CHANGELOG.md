@@ -2,6 +2,14 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## Unreleased
+
+### Fixed
+
+- `validate()` skipped the required check on an existing row once all its editable cells were emptied, so the row could be saved blank. Now only rows that have not been filled in yet are skipped.
+- `setPage()` with a page that does not exist reported the requested number in `pageChange`. It now reports the page the grid moves to. With server paging this needs `total`.
+- `addChildRow()` wrote the parent key as text when `rowKey` is a function that returns a number.
+
 ## 0.3.0 (2026-12-24)
 
 ### Check when upgrading
