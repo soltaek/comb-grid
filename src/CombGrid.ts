@@ -39,6 +39,12 @@ const isEmptyKey = (raw: unknown) => raw === null || raw === undefined || raw ==
 
 const cellId = (rowKey: string, colKey: string) => `${rowKey}\u0000${colKey}`
 
+/** 두 번 넘게 나온 키 */
+const repeated = (keys: string[]) => {
+  const _seen = new Set<string>()
+  return new Set(keys.filter((k) => _seen.has(k) || !_seen.add(k)))
+}
+
 /** 표 설정에 보기 설정만 바꿔 넣기 (남은 것이 없으면 null) */
 function withAppearance(settings: GridSettings | null, appearance: TableAppearance | undefined): GridSettings | null {
   const { appearance: _old, ...rest } = settings ?? { v: 1 as const }
@@ -1898,7 +1904,7 @@ export class CombGrid<R = AnyRow> {
     const _indexOf = new Map(_rows.map((r, i) => [this.rowKeyOf(r), i]))
     const _startIndex = _start ? Math.max(0, this.displayedRows.findIndex((r) => this.rowKeyOf(r) === _start.rowKey)) : 0
     const _result: PasteResult = { rows: 0, added: 0, cells: 0, errors: 0, header: _plan.header, dropped: 0 }
-    const _touched: string[] = []
+    const _touched: { before: string; after: string }[] = []
     _plan.rows.forEach((line, i) => {
       let _index: number
       const _shown = this.displayedRows[_startIndex + i]
@@ -1926,17 +1932,17 @@ export class CombGrid<R = AnyRow> {
         _result.cells++
       })
       _rows[_index] = _row
-      _touched.push(this.rowKeyOf(_row))
+      _touched.push({ before: _rowKey, after: this.rowKeyOf(_row) })
       if (this.isUnfilledRow(_row, _rowKey)) this.clearRowErrors(_rowKey)
     })
-    // 붙인 자리를 범위로
+    // 붙인 자리를 범위로 (고치기 전 키로 적으면 commitRows가 새 키로 옮긴다)
     const _mapped = _plan.keys.map((k) => _visible.findIndex((c) => c.key === k)).filter((i) => i >= 0)
     if (_touched.length && _mapped.length) {
-      this.cellAnchor = { rowKey: _touched[0], colKey: _visible[Math.min(..._mapped)].key }
-      this.activeCell = { rowKey: _touched[_touched.length - 1], colKey: _visible[Math.max(..._mapped)].key }
+      this.cellAnchor = { rowKey: _touched[0].before, colKey: _visible[Math.min(..._mapped)].key }
+      this.activeCell = { rowKey: _touched[_touched.length - 1].before, colKey: _visible[Math.max(..._mapped)].key }
     }
     this.commitRows(_rows, 'paste', _before)
-    _result.errors = _touched.reduce((n, k) => n + _visible.filter((c) => this.errors.has(cellId(k, c.key))).length, 0)
+    _result.errors = _touched.reduce((n, k) => n + _visible.filter((c) => this.errors.has(cellId(k.after, c.key))).length, 0)
     this.events.emit('paste', _result)
     this.options.onPaste?.(_result)
     this.view.announce(this.texts.livePaste.replace('{rows}', String(_result.rows)) + (_result.errors ? ', ' + this.texts.liveErrors.replace('{n}', String(_result.errors)) : ''))
@@ -2144,14 +2150,19 @@ export class CombGrid<R = AnyRow> {
     return this.checkRows(this.displayedRows.length === _rows.length ? this.displayedRows : _rows)
   }
 
-  /** 되돌리기·다시 하기 뒤: 값이 달라진 칸만 다시 검사한다 (손대지 않은 칸의 서버 오류는 그대로) */
+  /** 되돌리기·다시 하기 뒤: 값이 달라진 칸과, 그 값 때문에 났던 검사 오류를 다시 본다 (손대지 않은 칸의 서버 오류는 그대로) */
   private revalidateChanged(before: R[]): void {
     const _rows = this.options.rows ?? []
     const _byKey = new Map(before.map((r) => [this.rowKeyOf(r), r]))
-    const _old = new Map(_rows.map((row, i) => [row, _byKey.get(this.rowKeyOf(row)) ?? (before.length === _rows.length ? before[i] : this.baseline.get(this.rowKeyOf(row)))]))
+    // 키가 바뀐 되돌리기면 같은 키가 다른 행일 수 있으므로 자리로 짝짓는다
+    const _oldOf = (row: R, i: number) => (this.movedKeys.size ? before[i] : _byKey.get(this.rowKeyOf(row)) ?? (before.length === _rows.length ? before[i] : this.baseline.get(this.rowKeyOf(row))))
+    const _old = new Map(_rows.map((row, i) => [row, _oldOf(row, i)]))
     this.checkRows(_rows.filter((row) => _old.get(row) !== row), (row, column) => {
       const _was = _old.get(row)
-      return !_was || !Object.is(cellValue(column, _was), cellValue(column, row))
+      if (!_was || !Object.is(cellValue(column, _was), cellValue(column, row))) return true
+      // 값은 같아도 같은 행의 다른 칸을 보고 난 검사 오류면 다시 본다 (끝 날짜가 시작 날짜보다 앞)
+      const _shown = this.errors.get(cellId(this.rowKeyOf(row), column.key))
+      return _shown !== undefined && _shown === checkValue(column, cellValue(column, _was), _was, this.editTexts)
     })
   }
 
@@ -2175,7 +2186,8 @@ export class CombGrid<R = AnyRow> {
 
   /**
    * 키 칸을 고쳐 행 키가 바뀌었으면, 키로 기억하던 것(오류·활성 칸·선택·펼침·올리는 이미지)을 새 키로 옮긴다.
-   * before와 next는 같은 자리끼리 같은 행. 이미 있던 키로 바꾼 것은 오류만 옮긴다 (활성 칸이 다른 행으로 넘어가지 않게)
+   * before와 next는 같은 자리끼리 같은 행. 다른 행과 겹치는 키로 바꾼 것은 오류만 옮긴다 (활성 칸이 다른 행으로 넘어가지 않게).
+   * 키를 한 줄씩 밀어 붙이면(A,B,C → B,C,D) 옛 키가 다음 행의 새 키이므로, 하나씩 옮기지 않고 한꺼번에 바꾼다
    */
   private moveKeys(before: R[], next: R[]): void {
     const _moved = new Map<string, string>()
@@ -2184,15 +2196,18 @@ export class CombGrid<R = AnyRow> {
     })
     this.movedKeys = _moved
     if (!_moved.size) return
-    for (const _row of next) _moved.delete(this.rowKeyOf(_row))
-    for (const [_id, _message] of [...this.errors]) {
+    // 자리만 바뀐 행은 고친 것이 아니다. 고치기 전부터 겹친 키는 어느 행의 것인지 모르므로 그대로 둔다
+    const _kept = new Set(before)
+    next.forEach((row, i) => { if (_kept.has(row)) _moved.delete(this.rowKeyOf(before[i])) })
+    for (const _key of repeated(before.map(this.rowKeyOf))) _moved.delete(_key)
+    const _errors = [...this.errors]
+    this.errors.clear()
+    for (const [_id, _message] of _errors) {
       const [_rowKey, _colKey] = _id.split('\u0000')
-      if (!_moved.has(_rowKey)) continue
-      this.errors.delete(_id)
-      this.errors.set(cellId(_moved.get(_rowKey)!, _colKey), _message)
+      this.errors.set(cellId(_moved.get(_rowKey) ?? _rowKey, _colKey), _message)
     }
-    const _oldKeys = new Set(before.map(this.rowKeyOf))
-    for (const [_from, _to] of [..._moved]) if (_oldKeys.has(_to)) _moved.delete(_from)
+    const _repeated = repeated(next.map(this.rowKeyOf))
+    for (const [_from, _to] of [..._moved]) if (_repeated.has(_to)) _moved.delete(_from)
     const _keyOf = (key: string) => _moved.get(key) ?? key
     if (this.activeCell) this.activeCell = { ...this.activeCell, rowKey: _keyOf(this.activeCell.rowKey) }
     if (this.cellAnchor) this.cellAnchor = { ...this.cellAnchor, rowKey: _keyOf(this.cellAnchor.rowKey) }

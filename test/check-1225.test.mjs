@@ -161,6 +161,38 @@ test('키 칸까지 붙여넣어도 앞 칸의 오류가 남고 개수가 맞는
   grid.destroy()
 })
 
+test('키를 한 줄씩 밀어 붙여도 오류·선택·활성 칸이 제 행에 남는다', () => {
+  const _columns = [{ key: 'id', title: '코드', editable: true }, { key: 'name', title: '이름', editable: true }, { key: 'qty', title: '수량', editable: true, editor: 'number' }]
+  const _rows = () => ['A', 'B', 'C'].map((id, i) => ({ id, name: `이름${i}`, qty: i }))
+  const grid = make({ columns: _columns, rows: _rows() })
+  grid.setErrors([{ rowKey: 'C', colKey: 'qty', message: '서버 오류' }])
+  grid.setSelected(['B'])
+  grid.focusCell(cell('A', 'id'))
+  grid.pasteText('B\nC\nD')
+  assert.deepEqual(grid.getRows().map((r) => r.id), ['B', 'C', 'D'])
+  assert.deepEqual(errorsOf(grid), ['D/qty'])
+  assert.deepEqual(grid.getSelected(), ['C'])
+  assert.deepEqual(grid.getActiveCell(), cell('D', 'id'))
+  grid.undo()
+  assert.deepEqual(errorsOf(grid), ['C/qty'])
+  assert.deepEqual(grid.getSelected(), ['B'])
+
+  const other = make({ columns: _columns, rows: _rows() })
+  other.focusCell(cell('A', 'id'))
+  other.pasteText('B\t가\t1\nC\t나\t2\nD\t다\t글자')
+  assert.deepEqual(errorsOf(other), ['D/qty'])
+})
+
+test('되돌리면 다른 칸 때문에 났던 검사 오류도 없어진다', () => {
+  const _check = (value, row) => (value < row.from ? '끝이 시작보다 앞' : undefined)
+  const grid = make({ columns: [{ key: 'from', title: '시작', editable: true }, { key: 'to', title: '끝', editable: true, validate: _check }], rows: [{ id: 1, from: '2026-01-01', to: '2026-02-01' }] })
+  grid.setCellText(cell('1', 'from'), '2026-03-01')
+  grid.validate()
+  assert.deepEqual(errorsOf(grid), ['1/to'])
+  grid.undo()
+  assert.deepEqual(errorsOf(grid), [])
+})
+
 test('이미지를 올리는 동안 행 키가 바뀌어도 그 행에 들어간다', async () => {
   let finish
   const photo = { key: 'photo', title: '사진', editor: 'image', editable: true, image: { upload: () => new Promise((done) => { finish = done }) } }
