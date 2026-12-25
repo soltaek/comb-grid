@@ -54,6 +54,10 @@
       "types": "./dist/pivot/index.d.ts",
       "default": "./dist/pivot/index.js"
     },
+    "./pivot/levels": {
+      "types": "./dist/pivot/levels.d.ts",
+      "default": "./dist/pivot/levels.js"
+    },
     "./debug": {
       "types": "./dist/debug/index.d.ts",
       "default": "./dist/debug/index.js"

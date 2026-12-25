@@ -94,6 +94,7 @@ export interface ViewState<R = AnyRow> {
   longPressMs: [number, number]
   /** 머리글 ⋮ 메뉴 (칸 전체 선택·복사) */
   columnSelect: boolean
+  freezeMenu: boolean
   /** 합계 행 (화면 글자): 칸 키 → 글자, label은 첫 칸 */
   summaryRows: { label: string; cells: Record<string, string> }[]
   /** 범위를 고르면 표 아래 개수·합계·평균 */
@@ -208,7 +209,7 @@ export interface ViewState<R = AnyRow> {
   freezeRows: number
   /** 가상 스크롤: 행이 이 수 이상이고 표 안 세로 스크롤(height·maxHeight)이 있으면 보이는 행만 그린다 (0 = 끔) */
   virtual: number
-  texts: { rowNumber: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
+  texts: { rowNumber: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeToHere: string; freezeNone: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -1027,7 +1028,7 @@ export class TableView<R = AnyRow> implements View<R> {
     return [
       visible.map((c) => `${c.column.key}:${c.width ?? ''}${c.group ? `:${c.group.join('/')}` : ''}`).join(','), JSON.stringify(state.sort), state.sortMode,
       state.selection.mode, state.selection.all, state.rows.some((r) => state.selection.isSelectable(r)), !!state.edit,
-      state.tableClassName ?? '', state.emptyText, state.resizable, state.columnMove, state.columnSelect, JSON.stringify(state.aligns),
+      state.tableClassName ?? '', state.emptyText, state.resizable, state.columnMove, state.columnSelect, state.freezeMenu, JSON.stringify(state.aligns),
       state.filter?.shown ? JSON.stringify(state.filter.kinds) : '', state.groupLevels,
       state.groupBy.join('\n'), state.canGroup, state.rowNumbers?.digits ?? '', state.texts.rowNumber,
       !!state.display.fit, state.display.clip, JSON.stringify(state.display.lines),
@@ -1977,7 +1978,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.selectRect({ rowKey: _cell.rowKey, colKey: _data[0].key }, { rowKey: _cell.rowKey, colKey: _data[_data.length - 1].key })
   }
 
-  /** 머리글 ⋮ 단추: 칸 전체 선택·이 칸 복사·제목 포함 복사 (columnSelect), 행 묶기 (groupable 컬럼) */
+  /** 머리글 ⋮ 단추: 칸 전체 선택·이 칸 복사·제목 포함 복사 (columnSelect), 왼쪽 고정 (freezeMenu), 행 묶기 (groupable 컬럼) */
   private buildHeadMenuButton(colIndex: number, column: CombGridColumn<R>, state: ViewState<R>): HTMLButtonElement {
     const _button = document.createElement('button')
     _button.type = 'button'
@@ -2003,8 +2004,12 @@ export class TableView<R = AnyRow> implements View<R> {
           { label: _texts.copyColumn, run: () => _copy(false) },
           { label: _texts.copyColumnWithTitle, run: () => _copy(true) },
         ]),
+        ...(!state.freezeMenu ? [] : [
+          { label: _texts.freezeToHere, checked: this.freezeWanted === colIndex + 1, multiple: true, separated: state.columnSelect, run: () => this.handlers.freezeChange(colIndex + 1) },
+          ...(!this.freezeWanted ? [] : [{ label: _texts.freezeNone, run: () => this.handlers.freezeChange(0) }]),
+        ]),
         ...(!state.canGroup || !column.groupable ? [] : [
-          { label: _texts.groupThis, checked: _isGrouped, multiple: true, separated: state.columnSelect, run: () => this.handlers.groupColumn(column.key, !_isGrouped) },
+          { label: _texts.groupThis, checked: _isGrouped, multiple: true, separated: state.columnSelect || state.freezeMenu, run: () => this.handlers.groupColumn(column.key, !_isGrouped) },
           ...(!state.groupBy.length ? [] : [
             { label: _texts.groupExpandAll, run: () => this.handlers.groupAll(true) },
             { label: _texts.groupCollapseAll, run: () => this.handlers.groupAll(false) },
@@ -3238,7 +3243,7 @@ export class TableView<R = AnyRow> implements View<R> {
           _linesButton.hidden = !_isOwn && ![...this.table.querySelectorAll<HTMLElement>(`tbody > tr.cg-row > td[data-col="${index}"]`)].some((td) => this.clippedText(td))
         })
       }
-      if ((state.columnSelect || (state.canGroup && column.groupable)) && column.type !== 'button') _th.appendChild(this.buildHeadMenuButton(index, column, state))
+      if ((state.columnSelect || state.freezeMenu || (state.canGroup && column.groupable)) && column.type !== 'button') _th.appendChild(this.buildHeadMenuButton(index, column, state))
       if (column.required && column.editable && state.edit) _th.classList.add('cg-required')
       if (state.resizable && column.resizable !== false) _th.appendChild(this.buildResizeHandle(_th, column, state.texts.resizeHint))
       if (state.columnMove && column.movable !== false) this.bindColumnMove(_th, column)

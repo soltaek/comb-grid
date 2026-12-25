@@ -274,6 +274,8 @@ export const en: CombGridLocale = {
     selectRow: 'Select this row',
     freezeHint: 'Drag to choose the columns frozen on the left (double-click to unfreeze, or use ←→)',
     freezeLabel: 'Frozen columns',
+    freezeToHere: 'Freeze up to this column',
+    freezeNone: 'Unfreeze columns',
     freezeRowsHint: 'Drag to choose the rows frozen at the top (double-click to unfreeze, or use ↑↓)',
     freezeRowsLabel: 'Frozen rows',
     viewTable: 'Table view',

@@ -19,10 +19,11 @@
 <main>
   <!-- comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 -->
   <h1>피벗: 판매 내역 2,000건 (가짜 자료)</h1>
-  <p class="muted">행·열·값을 고르면 표가 바로 바뀝니다. 머리글을 누르면 같은 묶음 안에서 정렬합니다. 숫자를 누르면 그 숫자를 만든 판매 내역이 아래에 나옵니다.</p>
+  <p class="muted">행·열·값을 고르면 표가 바로 바뀝니다. 머리글을 누르면 같은 묶음 안에서 정렬합니다. 분류 이름을 누르면 그 안만 보이고, 숫자를 누르면 그 숫자를 만든 판매 내역이 아래에 나옵니다.</p>
   <div class="bar">
     <label>행 (바깥)<select id="row1"></select></label>
-    <label>행 (안쪽)<select id="row2"></select></label>
+    <label>행 (가운데)<select id="row2"></select></label>
+    <label>행 (안쪽)<select id="row3"></select></label>
     <label>열 (바깥)<select id="col1"></select></label>
     <label>열 (안쪽)<select id="col2"></select></label>
     <label>값<select id="value"></select></label>
@@ -31,14 +32,14 @@
     <label>바깥 행 개수<select id="top"></select></label>
     <button id="swap">행·열 맞바꾸기</button>
   </div>
-  <p class="muted" id="status"></p>
+  <div id="levels"></div>
   <div id="grid"></div>
   <h2 id="source-title" style="font-size:16px;margin:18px 0 6px" hidden></h2>
   <div id="source"></div>
 </main>
 <script type="module">
     import { CombGrid } from '../dist/index.js'
-    import { pivot, pivotCell, pivotInfo } from '../dist/pivot/index.js'
+    import { PivotLevels } from '../dist/pivot/levels.js'
     import { debug } from '../dist/debug/index.js'
 
     // 늘 같은 가짜 자료
@@ -76,33 +77,30 @@
     const $ = (id) => document.getElementById(id)
     const fill = (id, items, first, none) => $(id).append(...[...(none ? [['', '(없음)']] : []), ...items].map(([value, text]) => Object.assign(document.createElement('option'), { value, textContent: text, selected: value === first })))
     const fields = Object.values(FIELDS).map((f) => [f.key, f.title])
-    fill('row1', fields, 'region'); fill('row2', fields, 'store', true)
+    fill('row1', fields, 'region'); fill('row2', fields, 'store', true); fill('row3', fields, 'category', true)
     fill('col1', fields, 'year', true); fill('col2', fields, 'quarter', true)
     fill('value', Object.entries(VALUES), 'amount'); fill('kind', Object.entries(KINDS), 'sum')
     fill('percent', [['total', '전체의 %'], ['column', '열 합계의 %'], ['row', '줄 합계의 %']], '', true); $('percent').options[0].textContent = '숫자 그대로'
     fill('top', [['2', '상위 2개 + 기타'], ['3', '상위 3개 + 기타']], '', true); $('top').options[0].textContent = '모두'
 
-    let result
-    function build() {
+    /** 고른 것 → pivot 옵션 */
+    function shape() {
       const chosen = (...ids) => [...new Set(ids.map((id) => $(id).value).filter(Boolean))].map((key) => FIELDS[key])
       const keys = $('value').value === 'both' ? ['amount', 'qty'] : [$('value').value]
       // 비율은 합계·건수에서만 뜻이 있다
       const canPercent = ['sum', 'count'].includes($('kind').value)
       $('percent').disabled = !canPercent
-      const [first, ...others] = chosen('row1', 'row2')
-      result = pivot(sales, {
+      const [first, ...others] = chosen('row1', 'row2', 'row3')
+      return {
         rows: [$('top').value ? { ...first, top: Number($('top').value) } : first, ...others],
         columns: chosen('col1', 'col2'),
         values: keys.map((key) => ({ key, title: VALUES[key], summary: $('kind').value, width: 110, ...(canPercent && $('percent').value ? { percent: $('percent').value } : {}) })),
         pressable: true,
-      })
-      return result
+      }
     }
     let source
     /** 누른 숫자를 만든 원본 행을 아래 표에 */
-    function openSource({ row, column }) {
-      const cell = pivotCell(result.rows, row, column.key)
-      if (!cell) return
+    function openSource(cell) {
       const found = sales.filter(cell.match)
       $('source-title').hidden = false
       $('source-title').textContent = `${cell.conditions.map((c) => `${c.title}: ${c.text}`).join(' · ')} — ${found.length}건`
@@ -115,22 +113,18 @@
         })
       }
     }
-    const show = (result) => {
-      const info = pivotInfo(result.rows)
-      $('status').textContent = `원본 ${info.sourceRows.toLocaleString()}건 → ${info.rows}행 × ${info.columns}열`
-      return result
-    }
     const grid = new CombGrid($('grid'), {
-      ...show(build()), id: 'pivot', sortMode: 'client', settings: false, maxHeight: 560, toolbar: ['expand', 'excel'], plugins: [debug()], onCellClick: openSource,
+      rowKey: 'key', rows: [], columns: [], id: 'pivot', sortMode: 'client', settings: false, maxHeight: 560, freezeMenu: true, toolbar: ['expand', 'excel'], plugins: [debug()],
     })
-    for (const select of document.querySelectorAll('.bar select')) select.onchange = () => { grid.setSort([]); grid.setOptions(show(build())) }
+    const levels = new PivotLevels($('levels'), { grid, rows: sales, pivot: shape(), onNumber: openSource })
+    for (const select of document.querySelectorAll('.bar select')) select.onchange = () => { grid.setSort([]); levels.update({ pivot: shape() }) }
     // 고르는 칸이 따로 있으면 그 값을 맞바꾸고 다시 만든다 (옵션만 있으면 swapPivot(options))
     $('swap').onclick = () => {
       for (const [a, b] of [['row1', 'col1'], ['row2', 'col2']]) [$(a).value, $(b).value] = [$(b).value, $(a).value]
       $('percent').value = { row: 'column', column: 'row' }[$('percent').value] ?? $('percent').value
-      grid.setSort([]); grid.setOptions(show(build()))
+      grid.setSort([]); levels.update({ pivot: shape() })
     }
-    window.grid = grid
+    Object.assign(window, { grid, levels })
   </script>
 </body>
 </html>

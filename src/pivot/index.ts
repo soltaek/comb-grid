@@ -9,6 +9,7 @@
  * - 본체(src/의 나머지)는 이 폴더를 import하지 않는다. 쓰는 화면만 불러온다.
  * - 소계·합계는 아래 줄을 다시 더하지 않고 원본 행으로 계산한다 (평균·개수·최대가 맞게).
  * - 서버가 미리 집계한 행을 주어도 된다. 합·최소·최대는 그대로 맞고, 평균·개수는 원본 행이 있어야 맞는다.
+ * - 단계 단추(대 | 중 | 소)와 분류 이름을 눌러 들어가기는 `comb-grid/pivot/levels`.
  * - 숫자를 누르면 원본 보기: `pressable: true` + onCellClick에서 `pivotCell(rows, row, column.key)`가 그 칸의 조건을 알려 준다. 목록은 쓰는 화면이 보인다.
  *   목록 그리드의 필터로 보이려면 `pivotFilters(cell, rows, columns)`가 조건을 컬럼 필터로 바꿔 준다.
  */
@@ -124,14 +125,18 @@ export interface PivotCondition {
   unit?: PivotDateUnit
 }
 
-/** 숫자 칸 하나가 어느 원본에서 나왔는지 */
-export interface PivotCell<R = AnyRow> {
+/** 행 하나가 어느 원본을 묶은 것인지 */
+export interface PivotGroup<R = AnyRow> {
   /** 행 항목 → 열 항목 순서. 소계·합계 열이면 그만큼 적다 */
   conditions: PivotCondition[]
+  /** 여기에 들어간 원본 행인지. 원본을 브라우저가 가지고 있으면 data.filter(cell.match) */
+  match: (row: R) => boolean
+}
+
+/** 숫자 칸 하나가 어느 원본에서 나왔는지 */
+export interface PivotCell<R = AnyRow> extends PivotGroup<R> {
   /** 집계한 항목의 키 */
   valueKey: string
-  /** 이 칸에 들어간 원본 행인지. 원본을 브라우저가 가지고 있으면 data.filter(cell.match) */
-  match: (row: R) => boolean
 }
 
 /** 만든 결과 요약 (확인·디버그용) */
@@ -158,8 +163,13 @@ const LABEL = 'label'
 /** 합계 열의 경로. 값에 든 '*'는 바꿔 쓰므로 겹치지 않는다 */
 const TOTAL = '*'
 const INFO = Symbol.for('comb-grid.pivot')
-/** 행 목록에 붙이는, 칸 → 조건 찾기 (pivotCell) */
+/** 행 목록에 붙이는, 칸·행 → 조건 찾기 (pivotCell, pivotGroup) */
 const FIND = Symbol.for('comb-grid.pivot.cell')
+interface Finder<R> {
+  cell(row: PivotRow, columnKey: string): PivotCell<R> | undefined
+  group(row: PivotRow): PivotGroup<R>
+}
+const finderOf = <R>(rows: readonly unknown[] | undefined) => (rows as { [FIND]?: Finder<R> } | undefined)?.[FIND]
 
 /** 묶은 값 → 키 조각. 같은 글자면 같은 묶음, 빈 값은 '%', "기타"는 '%*' (값에 든 %와 *는 바꿔 쓰므로 겹치지 않는다) */
 const OTHERS = '%*'
@@ -410,24 +420,26 @@ export function pivot<R = AnyRow>(data: readonly R[], options: PivotOptions<R>):
     ...(f.column === undefined ? {} : { column: f.column }), ...(f.unit ? { unit: f.unit } : {}),
     ...(value instanceof PivotOthers ? { value: undefined, except: value.except } : { value }),
   })
-  const find = (row: PivotRow, columnKey: string): PivotCell<R> | undefined => {
-    const _output = _outputs.find((o) => o.key === columnKey)
-    if (!_output || isBlank(row[columnKey])) return undefined
-    const _pairs = [
-      ...row.path.map((value, i) => ({ f: _rowFields[i], value })),
-      ..._columnValues.get(_output.path)!.map((value, i) => ({ f: _columnFields[i], value })),
-    ]
-    const _tests = _pairs.map(({ f, value }) => {
+  const rowPairs = (row: PivotRow) => row.path.map((value, i) => ({ f: _rowFields[i], value }))
+  const groupOf = (pairs: { f: PivotField<R>; value: unknown }[]): PivotGroup<R> => {
+    const _tests = pairs.map(({ f, value }) => {
       const _others = value instanceof PivotOthers
       return { f, others: _others, parts: new Set((_others ? value.except : [value]).map(keyPart)) }
     })
     return {
-      conditions: _pairs.map(({ f, value }) => conditionOf(f, value)),
-      valueKey: _output.value.key,
+      conditions: pairs.map(({ f, value }) => conditionOf(f, value)),
       match: (source) => _tests.every((t) => t.parts.has(keyPart(read(t.f, source))) !== t.others),
     }
   }
-  Object.defineProperty(_rows, FIND, { value: find })
+  const _finder: Finder<R> = {
+    cell(row, columnKey) {
+      const _output = _outputs.find((o) => o.key === columnKey)
+      if (!_output || isBlank(row[columnKey])) return undefined
+      return { valueKey: _output.value.key, ...groupOf([...rowPairs(row), ..._columnValues.get(_output.path)!.map((value, i) => ({ f: _columnFields[i], value }))]) }
+    },
+    group: (row) => groupOf(rowPairs(row)),
+  }
+  Object.defineProperty(_rows, FIND, { value: _finder })
   return {
     rowKey: 'key',
     rows: _rows,
@@ -449,7 +461,12 @@ export function pivot<R = AnyRow>(data: readonly R[], options: PivotOptions<R>):
  *   onCellClick: ({ row, column }) => { const cell = pivotCell(result.rows, row, column.key); if (cell) openList(cell.conditions) }
  */
 export function pivotCell<R = AnyRow>(rows: readonly unknown[] | undefined, row: PivotRow, columnKey: string): PivotCell<R> | undefined {
-  return (rows as { [FIND]?: (row: PivotRow, columnKey: string) => PivotCell<R> | undefined } | undefined)?.[FIND]?.(row, columnKey)
+  return finderOf<R>(rows)?.cell(row, columnKey)
+}
+
+/** 행 하나(소계·낱개)가 묶은 원본. 피벗 행이 아니면 undefined */
+export function pivotGroup<R = AnyRow>(rows: readonly unknown[] | undefined, row: PivotRow): PivotGroup<R> | undefined {
+  return finderOf<R>(rows)?.group(row)
 }
 
 const DATE_TEXTS: Record<string, (unit: PivotDateUnit, n: number) => string> = {

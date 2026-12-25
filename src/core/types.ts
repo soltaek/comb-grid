@@ -543,6 +543,8 @@ export interface CombGridEvents<R = AnyRow> {
   /** 좁은 화면의 보기(카드·표)가 바뀜 */
   /** wide: 넓은 화면 보기가 바뀜 (setWideView) */
   viewChange: { view: GridView; wide?: boolean }
+  /** 플러그인이 남기는 기록 (디버그 모드가 찍는다). 화면 동작에는 쓰지 않는다 */
+  note: { kind: string; text: string; rowKey?: string }
   /** 선택이 바뀜. keys는 선택된 행 키 전부(지금 rows에 없는 것 포함 가능), rows는 그중 지금 rows에 있는 행 */
   selectionChange: { keys: string[]; rows: R[] }
   /** 편집·붙여넣기·행 추가/삭제로 행이 바뀜 (새 배열) */
@@ -921,6 +923,9 @@ export interface CombGridTexts {
   selectRow: string
   freezeHint: string
   freezeLabel: string
+  /** 머리글 메뉴 (freezeMenu) */
+  freezeToHere: string
+  freezeNone: string
   freezeRowsHint: string
   freezeRowsLabel: string
   /** 표 위 도구 줄의 컬럼 고르기 단추 (toolbar: ['columns']) */
@@ -1088,6 +1093,8 @@ export interface CombGridOptions<R = AnyRow> {
    * 정한 값은 사용자 설정에 저장된다. 가로로 스크롤할 때 고정 컬럼은 왼쪽에 남는다
    */
   freezable?: boolean
+  /** 머리글 ⋮ 메뉴에서도 왼쪽 고정을 정하기 (기본 false): "왼쪽부터 여기까지 고정", "고정 풀기". freezable이 꺼져 있으면 나오지 않는다 */
+  freezeMenu?: boolean
   /** 사용자 설정이 없을 때 고정할 컬럼 수 (기본 0) */
   defaultFreeze?: number
   /**

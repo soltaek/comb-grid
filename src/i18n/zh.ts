@@ -274,6 +274,8 @@ export const zh: CombGridLocale = {
     selectRow: '选择此行',
     freezeHint: '拖动选择左侧冻结的列（双击取消，也可用 ←→ 键）',
     freezeLabel: '冻结列',
+    freezeToHere: '冻结到此列',
+    freezeNone: '取消冻结',
     freezeRowsHint: '拖动选择顶部冻结的行（双击取消，也可用 ↑↓ 键）',
     freezeRowsLabel: '冻结行',
     viewTable: '表格视图',
