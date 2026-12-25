@@ -32,7 +32,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Added
 
-- **Slicers** (`comb-grid/slicer`): boxes of buttons that filter one or more grids. `SlicerSet` holds the rows and the selection, `Slicer` is one box. `debugSlicer()` in `comb-grid/debug` records changes. Options may still change.
+- **Slicers** (`comb-grid/slicer`): boxes of buttons that filter one or more grids. `SlicerSet` holds the rows and the selection, `Slicer` is one box. `debugSlicer()` in `comb-grid/debug` records changes. React and Vue components are in `comb-grid/slicer/react` and `comb-grid/slicer/vue`. Options may still change.
 
 ### Check when upgrading
 

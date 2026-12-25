@@ -58,6 +58,11 @@ const vueBox = host()
 createApp({ render: () => h(VueGrid, { rowKey: 'id', rows: rows(), columns, settings: false }) }).mount(vueBox)
 assert.equal(cells(vueBox), '1,2')
 
+// 슬라이서 부품의 SlicerSet은 따로 불러온 것과 같은 클래스
+const { SlicerSet } = await import('comb-grid/slicer')
+assert.equal((await import('comb-grid/slicer/react')).SlicerSet, SlicerSet)
+assert.equal((await import('comb-grid/slicer/vue')).SlicerSet, SlicerSet)
+
 // 스크립트 태그용 파일
 dom.window.ResizeObserver = globalThis.ResizeObserver
 dom.window.eval(readFileSync(new URL('./node_modules/comb-grid/dist/comb-grid.iife.min.js', import.meta.url), 'utf8'))

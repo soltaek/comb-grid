@@ -498,6 +498,12 @@ new Slicer(document.querySelector('#year'), { set, field: 'year' })
 - Click picks one value and a second click clears it. *Select multiple*, or Ctrl/Cmd+click, adds values, and Shift+click picks a range.
 - `Slicer` options: `columns`, `maxHeight`, `search` (shown from 13 values), `showCount`, `hideEmpty`, `multiple`, `title`. On a narrow screen a box becomes one line that scrolls sideways.
 - `set.setRows(rows)` replaces the data and keeps the selection. `getState()` / `setState()` save and restore it as JSON. `set.clear()` clears everything.
+- React and Vue: `comb-grid/slicer/react` and `comb-grid/slicer/vue` have a `Slicer` component and `useSlicerSet(rows, { fields })`, which returns `{ set, rows }`. Give `rows` to your grids. When the source array changes, the selection stays. To use a `SlicerSet` you made yourself, call `useSlicerRows(set)`.
+
+  ```tsx
+  const { set, rows } = useSlicerSet(sales, { fields: [{ key: 'region', title: 'Region' }] })
+  return <><Slicer set={set} field="region" columns={2} /><CombGrid rowKey="id" rows={rows} columns={columns} /></>
+  ```
 - Header filters still work, inside the rows the slicers let through. Call `destroy()` when you remove a box.
 - With the script file, load `comb-grid.slicer.iife.js` after `comb-grid.iife.min.js` and use `CombGridSlicer`. For debug records, call `debugSlicer(set)` from `comb-grid/debug`.
 

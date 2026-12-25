@@ -58,6 +58,14 @@
       "types": "./dist/slicer/index.d.ts",
       "default": "./dist/slicer/index.js"
     },
+    "./slicer/react": {
+      "types": "./dist/slicer/react.d.ts",
+      "default": "./dist/slicer/react.js"
+    },
+    "./slicer/vue": {
+      "types": "./dist/slicer/vue.d.ts",
+      "default": "./dist/slicer/vue.js"
+    },
     "./debug": {
       "types": "./dist/debug/index.d.ts",
       "default": "./dist/debug/index.js"
