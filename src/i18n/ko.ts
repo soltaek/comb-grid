@@ -274,6 +274,8 @@ export const ko: CombGridLocale = {
     selectRow: '이 행 선택',
     freezeHint: '드래그해서 왼쪽에 고정할 컬럼 정하기 (더블클릭하면 풀기, ←→ 키로도)',
     freezeLabel: '고정 컬럼',
+    freezeToHere: '왼쪽부터 여기까지 고정',
+    freezeNone: '고정 풀기',
     freezeRowsHint: '드래그해서 위에 고정할 행 정하기 (더블클릭하면 풀기, ↑↓ 키로도)',
     freezeRowsLabel: '고정 행',
     viewTable: '표로 보기',

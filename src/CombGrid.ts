@@ -870,6 +870,37 @@ export class CombGrid<R = AnyRow> {
     this.openEvery(false)
   }
 
+  /** 트리를 그 깊이까지만 펼치기 (0 = 맨 위 행만, 1 = 그 자식까지). 트리로 볼 때만 */
+  expandToLevel(level: number): void {
+    if (!this.options.tree) return
+    const { children: _children, level: _levels } = this.treeIndex()
+    this.treeOpenDefault = false
+    this.treeToggled = new Set([..._children.keys()].filter((key) => _levels.get(key)! < level))
+    this.render()
+  }
+
+  /** 지금 고르게 펼친 깊이 (expandToLevel의 값). 행마다 다르게 펼쳤거나 트리로 보지 않으면 null */
+  getExpandedLevel(): number | null {
+    if (!this.isTree() || this.getTreeView() === 'flat') return null
+    const _index = this.treeIndex()
+    let _open = -1
+    let _closed = Infinity
+    const _walk = (list: R[], depth: number) => {
+      for (const _row of list) {
+        const _key = this.rowKeyOf(_row)
+        const _kids = _index.children.get(_key)
+        if (!_kids) continue
+        if (this.isExpanded(_key)) {
+          _open = Math.max(_open, depth)
+          _walk(_kids, depth + 1)
+        } else _closed = Math.min(_closed, depth)
+      }
+    }
+    _walk(_index.roots, 0)
+    if (_closed === Infinity) return _open + 1
+    return _closed > _open ? _closed : null
+  }
+
   private openEvery(open: boolean): void {
     if (this.options.tree) {
       this.treeOpenDefault = open
@@ -2890,6 +2921,7 @@ export class CombGrid<R = AnyRow> {
       hasNewColumns: this.getNewColumns().length > 0,
       longPressMs: this.options.longPressMs ?? [700, 1300],
       columnSelect: !!this.options.columnSelect,
+      freezeMenu: !!this.options.freezeMenu && this.isFreezable(),
       summaryRows: this.isSummaryShown() ? this.buildSummaryRows() : [],
       display: {
         clip: this.appearance.cellText === 'clip',
@@ -2960,7 +2992,7 @@ export class CombGrid<R = AnyRow> {
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { rowNumber: this.texts.rowNumber, toolbarOneLine: this.texts.toolbarOneLine, toolbarExpandAll: this.texts.toolbarExpandAll, toolbarCollapseAll: this.texts.toolbarCollapseAll, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, viewWebzine: this.texts.viewWebzine, viewGallery: this.texts.viewGallery, viewPick: this.texts.viewPick, sortPick: this.texts.sortPick, sortPickNone: this.texts.sortPickNone, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick, groupThis: this.texts.groupThis, groupExpandAll: this.texts.groupExpandAll, groupCollapseAll: this.texts.groupCollapseAll },
+      texts: { rowNumber: this.texts.rowNumber, toolbarOneLine: this.texts.toolbarOneLine, toolbarExpandAll: this.texts.toolbarExpandAll, toolbarCollapseAll: this.texts.toolbarCollapseAll, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeToHere: this.texts.freezeToHere, freezeNone: this.texts.freezeNone, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, viewWebzine: this.texts.viewWebzine, viewGallery: this.texts.viewGallery, viewPick: this.texts.viewPick, sortPick: this.texts.sortPick, sortPickNone: this.texts.sortPickNone, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick, groupThis: this.texts.groupThis, groupExpandAll: this.texts.groupExpandAll, groupCollapseAll: this.texts.groupCollapseAll },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()

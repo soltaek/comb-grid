@@ -943,6 +943,9 @@ export interface CombGridTexts {
   selectRow: string
   freezeHint: string
   freezeLabel: string
+  /** 머리글 메뉴 (freezeMenu) */
+  freezeToHere: string
+  freezeNone: string
   freezeRowsHint: string
   freezeRowsLabel: string
   /** 표 위 도구 줄의 컬럼 고르기 단추 (toolbar: ['columns']) */
@@ -1117,6 +1120,8 @@ export interface CombGridOptions<R = AnyRow> {
    * 정한 값은 사용자 설정에 저장된다. 가로로 스크롤할 때 고정 컬럼은 왼쪽에 남는다
    */
   freezable?: boolean
+  /** 머리글 ⋮ 메뉴에서도 왼쪽 고정을 정하기 (기본 false): "왼쪽부터 여기까지 고정", "고정 풀기". freezable이 꺼져 있으면 나오지 않는다 */
+  freezeMenu?: boolean
   /** 사용자 설정이 없을 때 고정할 컬럼 수 (기본 0) */
   defaultFreeze?: number
   /**

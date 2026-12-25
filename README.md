@@ -176,7 +176,7 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 
 ## More options
 
-- **Freeze columns**: users drag the small ice icon above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`.
+- **Freeze columns**: users drag the small ice icon above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`. `freezeMenu: true` also puts "Freeze up to this column" and "Unfreeze columns" in the ⋮ menu of each header.
 - **Striped rows and colors**: rows alternate background by default (`striped: false` to turn off), `colors: { background, header, odd, even, hover, selected }` (or CSS variables).
 - **Row numbers**: `rowNumbers: true` adds a narrow numbered column at the left, like a code editor. Numbers follow the order on screen and continue across pages. They are not data: copying, Excel, sorting and column settings ignore them. Users can turn them on or off in Settings → Columns. Color: `--cg-num-bg`.
 - **Fixed header**: give `height` or `maxHeight`; the grid scrolls inside and the header stays.
@@ -447,6 +447,7 @@ new CombGrid(el, { ...result, sortMode: 'client' })
   list.setFilters(filters)
   ```
 
+- **Levels** (`comb-grid/pivot/levels`): `new PivotLevels(barElement, { grid, rows: sales, pivot: shape })` adds one button per item in `rows`. A button opens the table to that level at once. Pressing a group name shows only what is inside it, with the way back above the table. Totals and percentages then count only what is shown. `onNumber(cell)` gives the conditions behind a number, including the groups the user went into. Call `update({ rows, pivot })` when the data or the shape changes, and `destroy()` when you remove the bar.
 - **Dates**: `pivotDate('day', 'year')`, also `'quarter'` and `'month'`, groups a date column by that unit.
 - The server may group the rows first. Sums, minimums and maximums stay correct; averages and counts need the source rows.
 - At most 60 column groups are drawn (`maxColumns`); `pivotInfo(result.rows)` tells how many were left out.

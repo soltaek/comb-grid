@@ -68,7 +68,7 @@
  * 빌드(scripts/build-css.mjs)가 이 목록의 클래스와 설정 창 button을 꾸미는 규칙의 우선순위를 똑같이 클래스 3개만큼 올려 dist에 쓴다.
  * 단추 클래스를 새로 만들면 여기에 더한다. 호스트가 칸이나 창에 직접 넣은 단추는 건드리지 않는다.
  */
-button:where(.cg-sort, .cg-head-menu, .cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-slicer-tool),
+button:where(.cg-sort, .cg-head-menu, .cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb),
 :where(.cg-chooser) button { all: revert; }
 
 /* 창(컬럼 고르기·카드 편집·붙여넣기 확인)의 단추. 첫 선택자는 호스트가 창에 넣은 단추용이라 호스트의 button 규칙이 있으면 그것을 따른다 */
@@ -787,8 +787,21 @@ td.cg-td.cg-hold-2 { background-image: linear-gradient(var(--cg-hold-bg-2, rgba(
 /* 피벗(comb-grid/pivot): 소계 줄과 합계 열 */
 .cg-pivot-group > td { font-weight: 600; background-color: var(--cg-group-row-bg, #f4f6f9); }
 .cg-table .cg-pivot-total { font-weight: 600; }
-.cg-table .cg-pivot-press:not(:empty) { cursor: pointer; }
-@media (hover: hover) { .cg-table .cg-pivot-press:hover { text-decoration: underline; text-underline-offset: 2px; } }
+.cg-table .cg-pivot-press:not(:empty), .cg-table .cg-pivot-group > .cg-pivot-drill { cursor: pointer; }
+@media (hover: hover) { .cg-table .cg-pivot-press:hover, .cg-table .cg-pivot-group > .cg-pivot-drill:hover { text-decoration: underline; text-underline-offset: 2px; } }
+.cg-levels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 8px; color: var(--cg-text, #3c4352); font-size: var(--cg-font-size, 13px); line-height: 1.4; }
+.cg-levels [hidden] { display: none; }
+.cg-levels-steps { display: flex; max-width: 100%; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; }
+.cg-levels-step { flex: none; min-height: 28px; padding: 3px 12px; border: 0; background: var(--cg-bg, #fff); color: inherit; font: inherit; cursor: pointer; }
+.cg-levels-step + .cg-levels-step { border-left: 1px solid var(--cg-button-border, #cfd5de); }
+.cg-levels-step[aria-pressed="true"] { background: color-mix(in srgb, var(--cg-text, #3c4352) 16%, var(--cg-bg, #fff)); font-weight: 600; }
+.cg-levels-path { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+.cg-levels-crumb { min-height: 28px; padding: 3px 4px; border: 0; background: none; color: var(--cg-muted, #6b7385); font: inherit; cursor: pointer; }
+.cg-levels-crumb[aria-current] { color: inherit; font-weight: 600; cursor: default; }
+.cg-levels-crumb + .cg-levels-crumb::before { content: "›"; margin-right: 8px; color: var(--cg-muted, #6b7385); font-weight: 400; }
+.cg-levels-step:focus-visible, .cg-levels-crumb:focus-visible { outline: 2px solid var(--cg-text, #3c4352); outline-offset: -2px; }
+@media (hover: hover) { .cg-levels-step:not([aria-pressed="true"]):hover { background: var(--cg-hover-bg, #eef1f5); } .cg-levels-crumb:not([aria-current]):hover { text-decoration: underline; text-underline-offset: 2px; } }
+@media (pointer: coarse) { .cg-levels-step, .cg-levels-crumb { min-height: 38px; } }
 .cg-wrap .cg-tree-toggle:hover { background: var(--cg-hover-bg, #eef1f5); color: var(--cg-text-strong, #1f2530); }
 .cg-tree-toggle:focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: -2px; }
 /* 평평한 보기: 자식 행 앞 "↳ 부모" */
