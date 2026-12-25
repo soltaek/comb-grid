@@ -67,7 +67,7 @@
  * 빌드(scripts/build-css.mjs)가 이 목록의 클래스와 설정 창 button을 꾸미는 규칙의 우선순위를 똑같이 클래스 3개만큼 올려 dist에 쓴다.
  * 단추 클래스를 새로 만들면 여기에 더한다. 호스트가 칸이나 창에 직접 넣은 단추는 건드리지 않는다.
  */
-button:where(.cg-sort, .cg-head-menu, .cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head),
+button:where(.cg-sort, .cg-head-menu, .cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-slicer-tool),
 :where(.cg-chooser) button { all: revert; }
 
 /* 창(컬럼 고르기·카드 편집·붙여넣기 확인)의 단추. 첫 선택자는 호스트가 창에 넣은 단추용이라 호스트의 button 규칙이 있으면 그것을 따른다 */
@@ -882,3 +882,46 @@ td.cg-tree-sum { font-weight: 600; }
 :where(.cg-settings) .cg-set-mine textarea { box-sizing: border-box; width: 100%; min-height: 70px; font: 12px/1.4 ui-monospace, Consolas, monospace; padding: 6px 8px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; resize: vertical; }
 :where(.cg-settings) .cg-set-mine-buttons { display: flex; gap: 6px; align-items: center; }
 :where(.cg-settings) .cg-set-mine-status { font-size: 12px; color: var(--cg-muted, #6b7385); }
+
+/*
+ * 슬라이서 (comb-grid/slicer). 표 밖에 놓이므로 바깥에서 준 --cg-* 변수만 따른다.
+ * 고른 값은 글자색과 바탕색을 맞바꾼 진한 회색이라 어두운 바탕에서도 뒤집혀 읽힌다. 강조색은 쓰지 않는다.
+ * 상자 너비로 모양을 바꾸는 상자(container)라 안의 값이 아무리 길어도 바깥을 밀지 않는다. 대신 너비가 0이 되지 않게 최소 너비를 준다.
+ */
+.cg-slicer { --cg-slicer-on: color-mix(in srgb, var(--cg-text, #3c4352) 85%, var(--cg-bg, #fff)); container-type: inline-size; box-sizing: border-box; min-width: 160px; border: 1px solid var(--cg-border, #dfe3ea); border-radius: var(--cg-radius, 8px); background: var(--cg-bg, #fff); color: var(--cg-text, #3c4352); font-size: var(--cg-font-size, 13px); line-height: 1.4; }
+.cg-slicer [hidden] { display: none; }
+.cg-slicer-head { display: flex; align-items: center; gap: 2px; padding: 5px 5px 5px 10px; border-bottom: 1px solid var(--cg-line, #edf0f4); }
+.cg-slicer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--cg-head-weight, 600); }
+.cg-slicer-tool { display: grid; place-items: center; flex: none; width: 28px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.cg-slicer-tool:hover { background: var(--cg-hover-bg, #f5f7fa); }
+.cg-slicer-tool[aria-pressed="true"] { border-color: var(--cg-filter-on, #9aa2b1); background: color-mix(in srgb, var(--cg-text, #3c4352) 16%, var(--cg-bg, #fff)); }
+.cg-slicer-tool[aria-disabled="true"] { opacity: 0.35; background: none; cursor: default; }
+.cg-slicer-tool svg { display: block; width: 16px; height: 16px; }
+.cg-slicer-tool:focus-visible, .cg-slicer-item:focus-visible, .cg-slicer-search:focus-visible { outline: 2px solid var(--cg-text, #3c4352); outline-offset: 1px; }
+.cg-slicer-search { display: block; box-sizing: border-box; width: calc(100% - 12px); height: 28px; margin: 6px 6px 0; padding: 2px 8px; font: inherit; color: inherit; background: var(--cg-bg, #fff); border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 5px; }
+.cg-slicer-list { display: grid; grid-template-columns: repeat(var(--cg-slicer-columns, 1), minmax(0, 1fr)); gap: 4px; box-sizing: border-box; max-height: var(--cg-slicer-max-height, none); padding: 6px; overflow-y: auto; scrollbar-width: thin; }
+.cg-slicer-item { display: flex; align-items: center; gap: 5px; box-sizing: border-box; min-width: 0; min-height: 28px; padding: 3px 8px 3px 6px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.cg-slicer-mark { flex: none; width: 11px; font-size: 11px; line-height: 1; visibility: hidden; }
+.cg-slicer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-slicer-count { flex: none; font-size: 0.9em; color: var(--cg-muted, #6b7385); font-variant-numeric: tabular-nums; }
+.cg-slicer-count:empty { display: none; }
+@media (hover: hover) { .cg-slicer-item:hover { background: var(--cg-hover-bg, #eef1f5); } }
+.cg-slicer-empty { border-style: dashed; color: var(--cg-muted, #6b7385); }
+.cg-slicer-empty .cg-slicer-count { color: inherit; }
+.cg-slicer-item[aria-selected="true"], .cg-slicer-item[aria-selected="true"]:hover { border-color: var(--cg-slicer-on); background: var(--cg-slicer-on); color: var(--cg-bg, #fff); }
+.cg-slicer-item[aria-selected="true"] .cg-slicer-mark { visibility: visible; }
+.cg-slicer-item[aria-selected="true"] .cg-slicer-count { color: inherit; }
+.cg-slicer-empty[aria-selected="true"], .cg-slicer-empty[aria-selected="true"]:hover { border-color: var(--cg-bg, #fff); }
+.cg-slicer-note { padding: 2px 10px 8px; font-size: 12px; color: var(--cg-muted, #6b7385); }
+@media (pointer: coarse) {
+  .cg-slicer-tool { width: 40px; height: 36px; }
+  .cg-slicer-search { height: 36px; font-size: 16px; }
+  .cg-slicer-item { min-height: 38px; }
+}
+/* 좁은 화면의 좁은 상자: 한 줄로 늘어놓고 가로로 민다. 넓은 화면의 옆 칸에서는 세로 목록 그대로 */
+@media (max-width: 560px) {
+@container (max-width: 400px) {
+  .cg-slicer-list { display: flex; max-height: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+  .cg-slicer-item { flex: none; max-width: 200px; }
+}
+}

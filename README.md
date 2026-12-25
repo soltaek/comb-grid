@@ -386,6 +386,33 @@ new CombGrid(el, {
 - `getGroupBy()`, `setGroupBy(keys)` (`[]` = no groups), `toggleGroup(path, expanded?)`, `expandAll()`, `collapseAll()`, `getRowGroups()`; events `groupChange` / `onGroupChange` and `groupToggle`.
 - Not used together with a tree. Row freezing pauses while rows are grouped.
 
+## Slicers
+
+*Early version: options may still change.* Boxes of buttons that filter one or more grids, like slicers in Excel. The current selection is always visible, and each value shows how many rows it would give.
+
+```js
+import { Slicer, SlicerSet } from 'comb-grid/slicer'
+
+const set = new SlicerSet(sales, {
+  fields: [
+    { key: 'region', title: 'Region' },
+    { key: 'year', title: 'Year', value: (row) => row.date.slice(0, 4) },
+  ],
+})
+set.connect((rows) => grid.setOptions({ rows }))          // connect as many grids, totals or charts as you like
+new Slicer(document.querySelector('#region'), { set, field: 'region', columns: 2 })
+new Slicer(document.querySelector('#year'), { set, field: 'year' })
+```
+
+- Values of one field are combined with *or*, fields with *and*. A count applies the other fields only, so the values you did not pick still show their own count.
+- Click picks one value and a second click clears it. *Select multiple*, or Ctrl/Cmd+click, adds values, and Shift+click picks a range.
+- `Slicer` options: `columns`, `maxHeight`, `search` (shown from 13 values), `showCount`, `hideEmpty`, `multiple`, `title`. On a narrow screen a box becomes one line that scrolls sideways.
+- `set.setRows(rows)` replaces the data and keeps the selection. `getState()` / `setState()` save and restore it as JSON. `set.clear()` clears everything.
+- Header filters still work, inside the rows the slicers let through. Call `destroy()` when you remove a box.
+- With the script file, load `comb-grid.slicer.iife.js` after `comb-grid.iife.min.js` and use `CombGridSlicer`. For debug records, call `debugSlicer(set)` from `comb-grid/debug`.
+
+See `examples/slicer.html`.
+
 ## Languages
 
 Each language is **one file** holding everything for that language: screen texts and input messages, theme/color/font names, the `Intl` code used for number format and sorting, the default Excel font, and the yes/no words accepted when pasting. Korean (`ko`, default), English (`en`) and Simplified Chinese (`zh`) are built in.

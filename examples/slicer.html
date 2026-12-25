@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 슬라이서 예제</title>
+  <link rel="stylesheet" href="../dist/comb-grid.css">
+  <style>
+    body { font-family: system-ui, "Malgun Gothic", sans-serif; margin: 24px auto; padding: 0 24px; max-width: 1320px; color: #222; background: #fff; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    h2 { font-size: 15px; margin: 20px 0 8px; }
+    .muted { color: #5f6368; font-size: 13px; margin: 0 0 12px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; }
+    .bar button { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid #cfd5de; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+    .slicers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    @media (max-width: 900px) { .slicers { grid-template-columns: minmax(0, 1fr); } }
+    .tables { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    @media (max-width: 900px) { .tables { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 560px) { body { margin: 12px 0; padding: 0 12px; } }
+    /* 어두운 화면: 바깥에서 --cg-* 변수만 바꾼다 */
+    body.dark { color: #dfe3ea; background: #1b1e24; color-scheme: dark; --cg-bg: #23272f; --cg-text: #dfe3ea; --cg-text-strong: #fff; --cg-muted: #a0a8b6; --cg-border: #3b414d; --cg-line: #323844; --cg-line-v: #2c313b; --cg-head-bg: #2c313b; --cg-head-color: #dfe3ea; --cg-head-line: rgba(255, 255, 255, 0.1); --cg-head-border: rgba(255, 255, 255, 0.18); --cg-hover-bg: #303642; --cg-button-border: #4a5160; --cg-odd-bg: #23272f; --cg-even-bg: #272b34; }
+    body.dark .muted { color: #a0a8b6; }
+    body.dark .bar button { background: #23272f; border-color: #4a5160; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>슬라이서</h1>
+  <p class="muted">값을 누르면 아래 표 두 개가 같이 걸러집니다. 숫자는 다른 상자에서 고른 것까지 적용한 건수입니다. 자료는 모두 가짜입니다.</p>
+  <div class="bar">
+    <strong id="total" role="status"></strong>
+    <button type="button" id="clear">필터 모두 지우기</button>
+    <button type="button" id="dark" aria-pressed="false">어두운 화면</button>
+  </div>
+  <div class="slicers">
+    <div class="stack">
+      <div id="region"></div>
+      <div id="year"></div>
+    </div>
+    <div id="store"></div>
+  </div>
+  <div class="tables">
+    <section><h2>주문 목록</h2><div id="orders"></div></section>
+    <section><h2>지역별 합계</h2><div id="sums"></div></section>
+  </div>
+</main>
+<script type="module">
+  import { CombGrid } from '../dist/index.js'
+  import { Slicer, SlicerSet } from '../dist/slicer/index.js'
+
+  const REGIONS = ['서울', '부산', '대구', '인천', '광주', '대전', '제주', '']
+  const STATES = ['접수', '준비', '배송', '완료']
+  const pick = (list, seed) => list[seed % list.length]
+  // 매장 120곳은 저마다 한 지역에 있다
+  const rows = Array.from({ length: 1000 }, (_, i) => {
+    const store = (i * 37 + Math.floor(i / 120) * 11) % 120
+    const month = (i * 5) % 12 + 1
+    return {
+      id: i + 1, region: pick(REGIONS, store), store: `매장 ${store + 1}`,
+      date: `${2022 + (i * 11 + Math.floor(i / 7)) % 5}-${String(month).padStart(2, '0')}-${String(i % 28 + 1).padStart(2, '0')}`,
+      state: pick(STATES, i * 3 + store), amount: ((i * 7919) % 97 + 3) * 1000,
+    }
+  })
+
+  const set = new SlicerSet(rows, {
+    fields: [
+      { key: 'region', title: '지역' },
+      { key: 'year', title: '연도', value: (r) => r.date.slice(0, 4), text: (v) => `${v}년` },
+      { key: 'store', title: '매장' },
+    ],
+  })
+
+  const orders = new CombGrid(document.getElementById('orders'), {
+    rowKey: 'id', rows: [], settings: false, sortMode: 'client', maxHeight: 460,
+    columns: [
+      { key: 'id', title: '번호', width: 60, align: 'center' },
+      { key: 'date', title: '주문일', width: 100, align: 'center' },
+      { key: 'region', title: '지역', width: 70, align: 'center' },
+      { key: 'store', title: '매장', width: 90 },
+      { key: 'state', title: '상태', width: 70, align: 'center' },
+      { key: 'amount', title: '금액', width: 100, editor: 'money', align: 'right', summary: 'sum' },
+    ],
+  })
+  const sums = new CombGrid(document.getElementById('sums'), {
+    rowKey: 'region', rows: [], settings: false, sortMode: 'client',
+    columns: [
+      { key: 'region', title: '지역', width: 80 },
+      { key: 'count', title: '건수', width: 70, editor: 'number', align: 'right', summary: 'sum' },
+      { key: 'amount', title: '금액', width: 110, editor: 'money', align: 'right', summary: 'sum' },
+    ],
+  })
+  const sumByRegion = (list) => {
+    const groups = new Map()
+    for (const row of list) {
+      const group = groups.get(row.region) ?? { region: row.region || '(빈 값)', count: 0, amount: 0 }
+      group.count++
+      group.amount += row.amount
+      groups.set(row.region, group)
+    }
+    return [...groups.values()]
+  }
+
+  set.connect((list) => orders.setOptions({ rows: list }))
+  set.connect((list) => sums.setOptions({ rows: sumByRegion(list) }))
+  set.connect((list) => { document.getElementById('total').textContent = `${list.length.toLocaleString()}건 / 전체 ${rows.length.toLocaleString()}건` })
+
+  new Slicer(document.getElementById('region'), { set, field: 'region', columns: 3 })
+  new Slicer(document.getElementById('year'), { set, field: 'year', columns: 3 })
+  new Slicer(document.getElementById('store'), { set, field: 'store', columns: 3, maxHeight: 176 })
+
+  document.getElementById('clear').addEventListener('click', () => set.clear())
+  document.getElementById('dark').addEventListener('click', (e) => {
+    e.currentTarget.setAttribute('aria-pressed', String(document.body.classList.toggle('dark')))
+  })
+  Object.assign(window, { set, orders, sums })
+</script>
+</body>
+</html>
