@@ -20,6 +20,8 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - *Select all* and Shift selection were slow with many thousands of rows.
 - Saved filters that use *all except* were not restored.
 - Changing only `rowClassName` or `isSelectable` did not redraw the rows.
+- `Date` values were shown as `Fri Dec 25 2026 00:00:00 GMT+0900` and failed the check of the date editor. They are now shown as `2026-12-25`, with the time if there is one.
+- Pasting thousands of new rows was slow.
 - React: removing a prop, and web component: removing an attribute, kept the old value. Vue: an empty string for a text option was read as `true`.
 
 ## 0.3.0 (2026-12-24)

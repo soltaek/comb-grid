@@ -183,6 +183,23 @@ test('키를 한 줄씩 밀어 붙여도 오류·선택·활성 칸이 제 행�
   assert.deepEqual(errorsOf(other), ['D/qty'])
 })
 
+test('Date 값은 날짜 글자로 보이고, 날짜 편집기 검사에 걸리지 않는다', () => {
+  const grid = make({ columns: [{ key: 'day', title: '날짜', editable: true, editor: 'date' }, { key: 'at', title: '시각' }], rows: [{ id: 1, day: new Date(2026, 11, 5), at: new Date(2026, 11, 5, 9, 3) }, { id: 2, day: new Date(NaN), at: null }] })
+  assert.equal(tdOf(grid, 1, 0).textContent, '2026-12-05')
+  assert.equal(tdOf(grid, 1, 1).textContent, '2026-12-05 09:03:00')
+  assert.equal(tdOf(grid, 2, 0).textContent, '')
+  assert.ok(!grid.validate().some((e) => e.rowKey === '1'))
+})
+
+test('새 행을 많이 붙여넣어도 키가 겹치지 않는다', () => {
+  const grid = make({ columns: columns.map((c) => ({ ...c, editable: true })), rows: [{ id: 'new-2', name: '가', qty: 1 }] })
+  grid.focusCell(cell('new-2', 'name'))
+  grid.pasteText(Array.from({ length: 3000 }, (_, i) => `이름${i}\t${i}`).join('\n'))
+  const _keys = grid.getRows().map((r) => String(r.id))
+  assert.equal(_keys.length, 3000)
+  assert.equal(new Set(_keys).size, 3000)
+})
+
 test('되돌리면 다른 칸 때문에 났던 검사 오류도 없어진다', () => {
   const _check = (value, row) => (value < row.from ? '끝이 시작보다 앞' : undefined)
   const grid = make({ columns: [{ key: 'from', title: '시작', editable: true }, { key: 'to', title: '끝', editable: true, validate: _check }], rows: [{ id: 1, from: '2026-01-01', to: '2026-02-01' }] })

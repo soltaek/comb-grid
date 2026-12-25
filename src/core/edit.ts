@@ -178,7 +178,18 @@ export function formatValue(column: CombGridColumn<AnyRow>, value: unknown): str
   }
   if (column.editor === 'select') return optionLabel(column, value)
   if (column.editor === 'image') return imageText(value)
+  if (value instanceof Date) return dateText(value)
   return String(value)
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** Date → 현지 'YYYY-MM-DD' (시각이 0시가 아니면 ' HH:mm:ss'까지). 없는 날짜면 '' */
+export function dateText(date: Date): string {
+  if (Number.isNaN(date.getTime())) return ''
+  const _day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  const _hasTime = date.getHours() || date.getMinutes() || date.getSeconds()
+  return _hasTime ? `${_day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : _day
 }
 
 /** 사용자 보기 설정의 값 표시 (빈 값 표시·날짜 모양). 화면용 — 복사·엑셀은 원래 값 */
@@ -195,8 +206,8 @@ const isDateColumn = (column: CombGridColumn<AnyRow>) => column.editor === 'date
 /** 화면에 보일 글자: formatValue + 날짜 모양 + 빈 값 표시 */
 export function displayText(column: CombGridColumn<AnyRow>, value: unknown, display?: DisplayOptions): string {
   let _text = formatValue(column, value)
-  if (display?.date && typeof value === 'string' && isDateColumn(column)) {
-    const _match = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(value)
+  if (display?.date && (typeof value === 'string' || value instanceof Date) && isDateColumn(column)) {
+    const _match = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(_text)
     if (_match) {
       const [, _y, _m, _d, _rest] = _match
       _text = display.date === 'dot' ? `${_y}.${_m}.${_d}${_rest}` : display.date === 'slash' ? `${_y}/${_m}/${_d}${_rest}` : `${_y.slice(2)}.${_m}.${_d}${_rest}`
@@ -214,10 +225,10 @@ export const isBlank = (v: unknown) => v === null || v === undefined || (typeof 
 /** 값 검사: 형식 → 필수 → 컬럼 validate 순서. 문제가 없으면 undefined */
 export function checkValue<R>(column: CombGridColumn<R>, value: unknown, row: R, texts: EditTexts = DEFAULT_EDIT_TEXTS): string | undefined {
   const _edit = column.editor ?? 'text'
-  // 형식 검사: 이미 바뀐 값(숫자·참거짓)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
+  // 형식 검사: 이미 바뀐 값(숫자·참거짓·Date)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
   if (!isBlank(value) && !column.setValue && _edit !== 'text' && _edit !== 'image') {
     const _numeric = _edit === 'number' || _edit === 'money'
-    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean')
+    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean') || (_edit === 'date' && value instanceof Date && !Number.isNaN(value.getTime()))
     const _error = _typed
       ? _numeric ? findDecimalsError(column as CombGridColumn<AnyRow>, value as number, texts) : undefined
       : convertText(column as CombGridColumn<AnyRow>, String(value), texts).error

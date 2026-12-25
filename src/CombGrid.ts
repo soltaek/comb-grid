@@ -1902,6 +1902,7 @@ export class CombGrid<R = AnyRow> {
     const _rows = [...(this.options.rows ?? [])]
     const _before = [..._rows]
     const _indexOf = new Map(_rows.map((r, i) => [this.rowKeyOf(r), i]))
+    const _used = new Set(_indexOf.keys())
     const _startIndex = _start ? Math.max(0, this.displayedRows.findIndex((r) => this.rowKeyOf(r) === _start.rowKey)) : 0
     const _result: PasteResult = { rows: 0, added: 0, cells: 0, errors: 0, header: _plan.header, dropped: 0 }
     const _touched: { before: string; after: string }[] = []
@@ -1911,7 +1912,7 @@ export class CombGrid<R = AnyRow> {
       if (_shown !== undefined) {
         _index = _indexOf.get(this.rowKeyOf(_shown))!
       } else {
-        const _created = this.tryBuildNewRow(_rows)
+        const _created = this.tryBuildNewRow(_used)
         if (!_created) { _result.dropped++; return }
         _rows.push(_created)
         _before.push(_created)
@@ -1933,6 +1934,7 @@ export class CombGrid<R = AnyRow> {
       })
       _rows[_index] = _row
       _touched.push({ before: _rowKey, after: this.rowKeyOf(_row) })
+      _used.add(this.rowKeyOf(_row))
       if (this.isUnfilledRow(_row, _rowKey)) this.clearRowErrors(_rowKey)
     })
     // 붙인 자리를 범위로 (고치기 전 키로 적으면 commitRows가 새 키로 옮긴다)
@@ -1991,8 +1993,13 @@ export class CombGrid<R = AnyRow> {
 
   /** 화면 문구: 언어 파일(옵션 locale, 없으면 페이지 언어) 위에 옵션 texts */
   private get texts(): CombGridTexts {
-    return { ...getLocale(this.options.locale).texts, ...this.options.texts }
+    const _base = getLocale(this.options.locale).texts
+    const _own = this.options.texts
+    // 칸마다 부르므로 언어와 옵션이 그대로면 만든 것을 다시 쓴다
+    if (this.textsCache?.base !== _base || this.textsCache.own !== _own) this.textsCache = { base: _base, own: _own, merged: { ..._base, ..._own } }
+    return this.textsCache.merged
   }
+  private textsCache: { base: CombGridTexts; own: Partial<CombGridTexts> | undefined; merged: CombGridTexts } | null = null
 
   private get selectedKeys(): string[] {
     return this.options.selected ?? this.ownSelected
@@ -2223,18 +2230,18 @@ export class CombGrid<R = AnyRow> {
 
   /** 새 행 (createRow, 없으면 rowKey 필드만 있는 행) */
   private buildNewRow(rows: R[]): R {
-    const _row = this.tryBuildNewRow(rows)
+    const _row = this.tryBuildNewRow(new Set(rows.map(this.rowKeyOf)))
     if (!_row) throw new Error('CombGrid: createRow option is required when rowKey is a function')
     return _row
   }
 
-  private tryBuildNewRow(rows: R[]): R | null {
+  /** used = 이미 있는 키 */
+  private tryBuildNewRow(used: ReadonlySet<string>): R | null {
     if (this.options.createRow) return this.options.createRow()
     const _rowKey = this.options.rowKey
     if (typeof _rowKey !== 'string') return null
-    const _used = new Set(rows.map(this.rowKeyOf))
     let _id: string
-    do _id = `new-${++this.newSeq}`; while (_used.has(_id))
+    do _id = `new-${++this.newSeq}`; while (used.has(_id))
     return { [_rowKey]: _id } as R
   }
 
