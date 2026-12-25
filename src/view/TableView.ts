@@ -434,6 +434,8 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 지금 그린 도구 줄 (같으면 다시 안 그림) */
   private toolbarDrawn = ''
   private sheet: HTMLDialogElement | null = null
+  /** 연 머리글 메뉴 */
+  private headMenu: { close(): void } | null = null
   private lastRender: { state: ViewState<R>; visible: CombGridColumn<R>[] } | null = null
   private readonly onClick = (e: MouseEvent) => this.handleClick(e)
   private readonly onKey = (e: KeyboardEvent) => this.handleKey(e)
@@ -1041,7 +1043,7 @@ export class TableView<R = AnyRow> implements View<R> {
       : ''
     // 값 표시 설정(빈 값·날짜 모양)이 바뀌면 칸 글자가 달라지므로 다시 그림 (줄 수는 머리글 서명에 있어 표 전체를 다시 그림)
     const _display = `${state.display.empty}/${state.display.date ?? ''}`
-    return `${state.rowNumbers?.offset ?? ''}|${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}`
+    return `${state.rowClassName?.(row) ?? ''}|${state.selection.isSelectable(row) ? 1 : 0}|${state.rowNumbers?.offset ?? ''}|${_selectOffset}|${_status}|${_errs}|${_uploads}|${state.struck.has(rowKey) ? 1 : 0}|${_treePart}|${state.merge ? 1 : 0}|${_display}`
   }
 
   /** 이 컬럼에 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두 */
@@ -1985,7 +1987,7 @@ export class TableView<R = AnyRow> implements View<R> {
         void this.copyAndTell(_text, _texts.copiedLines.replace('{n}', _lines.toLocaleString()))
       }
       const _isGrouped = state.groupBy.includes(column.key)
-      openHeaderMenu(_button, [
+      this.headMenu = openHeaderMenu(_button, [
         ...(!state.columnSelect ? [] : [
           { label: _texts.selectColumn, run: () => this.selectColumn(colIndex) },
           { label: _texts.copyColumn, run: () => _copy(false) },
@@ -3079,6 +3081,7 @@ export class TableView<R = AnyRow> implements View<R> {
     window.removeEventListener('resize', this.onPageScroll)
     if (this.floatFrame) cancelAnimationFrame(this.floatFrame)
     closeFilterPopup()
+    this.headMenu?.close()
     for (const timer of this.filterTimers.values()) window.clearTimeout(timer)
     this.filterTimers.clear()
     this.scroll.removeEventListener('scroll', this.onScroll)

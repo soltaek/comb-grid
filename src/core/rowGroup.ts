@@ -68,6 +68,21 @@ export function groupMarks<R>(groups: RowGroup<R>[], offset = 0): RowGroupMark<R
   return arrangeGroups([], groups, () => false).marks.map((m) => ({ ...m, before: m.before + offset }))
 }
 
+/** 이 행이 페이지를 나누는 단위로 몇 번째인지 (0부터, arrangeGroups와 같은 셈). 없거나 접은 묶음 안이면 -1 */
+export function unitOfRow<R>(pinned: R[], groups: RowGroup<R>[], isCollapsed: (key: string) => boolean, row: R): number {
+  let _unit = pinned.indexOf(row)
+  if (_unit >= 0) return _unit
+  _unit = pinned.length
+  const _find = (list: RowGroup<R>[]): boolean => list.some((group) => {
+    if (isCollapsed(group.key)) { _unit++; return false }
+    if (group.children.length) return _find(group.children)
+    const _at = group.rows.indexOf(row)
+    _unit += _at < 0 ? group.rows.length : _at
+    return _at >= 0
+  })
+  return _find(groups) ? _unit : -1
+}
+
 export interface GroupedPage<R> {
   /** 화면에 보일 행 */
   rows: R[]

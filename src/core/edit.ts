@@ -12,22 +12,22 @@ import { imageCellValue, imageText } from './images.js'
  * 엑셀에서 복사한 글(탭 구분)을 행·칸으로 나눈다.
  * 엑셀은 칸 안에 줄바꿈(Alt+Enter)이나 큰따옴표가 있으면 그 칸을 "..."로 감싸고, 안의 "는 ""로 적는다.
  * 줄 단위로 자르면 그런 칸이 두 줄로 쪼개지므로 글자 단위로 읽는다.
+ * 칸 끝에 닫는 "가 없으면 감싼 칸이 아니라 "로 시작하는 보통 글자다(뒤 칸까지 삼키지 않게).
  */
 export function parseTsv(text: string): string[][] {
   const _rows: string[][] = []
   let _row: string[] = []
   let _cell = ''
-  let _quoted = false
   let _position = 0
+  const _wrapped = /"([^"]*(?:""[^"]*)*)"(?=[\t\n]|$)/y
   const _source = text.replace(/\r\n?/g, '\n')
   while (_position < _source.length) {
     const _char = _source[_position]
-    if (_quoted) {
-      if (_char === '"' && _source[_position + 1] === '"') { _cell += '"'; _position += 2; continue }
-      if (_char === '"') { _quoted = false; _position++; continue }
-      _cell += _char; _position++; continue
+    if (_char === '"' && _cell === '') { // 칸 첫 글자의 "만 감싸기 시작
+      _wrapped.lastIndex = _position
+      const _match = _wrapped.exec(_source)
+      if (_match) { _cell = _match[1].replace(/""/g, '"'); _position = _wrapped.lastIndex; continue }
     }
-    if (_char === '"' && _cell === '') { _quoted = true; _position++; continue } // 칸 첫 글자의 "만 감싸기 시작
     if (_char === '\t') { _row.push(_cell); _cell = ''; _position++; continue }
     if (_char === '\n') { _row.push(_cell); _rows.push(_row); _row = []; _cell = ''; _position++; continue }
     _cell += _char; _position++

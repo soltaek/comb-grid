@@ -27,6 +27,9 @@ interface PortalItem {
 
 type Input = Record<string, unknown>
 
+/** 글자를 받는 옵션: ''를 true로 바꾸지 않는다 */
+const TEXT_OPTIONS = new Set(['rowKey', 'emptyText', 'emptyClassName', 'tableClassName', 'toolbarStart', 'settingsId', 'appearanceGroup', 'locale', 'theme', 'groupBy', 'height', 'maxHeight', 'rowsVersion'])
+
 /** Vue 반응형 프록시를 벗긴다: 행 1만 건을 프록시로 넘기면 느리고, 편집 뒤 돌려받은 배열과 같은지 비교할 수 없다 */
 const unwrap = <T>(value: T): T => (value && typeof value === 'object' ? toRaw(value) : value)
 
@@ -79,8 +82,9 @@ export const CombGrid = defineComponent({
       const _input: Input = {}
       for (const [_name, _value] of Object.entries(attrs)) {
         if (_name === 'class' || _name === 'style' || _name === 'gridRef' || _name === 'grid-ref' || _name === 'onUpdate:rows') continue
-        // 값 없는 속성(<CombGrid read-only>)은 ''로 온다
-        _input[_name.startsWith('on') ? _name : camelize(_name)] = _value === '' ? true : unwrap(_value)
+        // 값 없는 속성(<CombGrid read-only>)은 ''로 온다. 글자를 받는 옵션은 빈 글자 그대로
+        const _option = _name.startsWith('on') ? _name : camelize(_name)
+        _input[_option] = _value === '' && !TEXT_OPTIONS.has(_option) ? true : unwrap(_value)
       }
       _input.columns = unwrap(props.columns)
       if (props.rows !== undefined) _input.rows = unwrap(props.rows)
