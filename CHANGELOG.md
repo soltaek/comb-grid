@@ -23,7 +23,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Added
 
-- **Pivot** (`comb-grid/pivot`): `pivot()` turns rows into a grouped table with subtotals, totals, percentages and "top N + others"; `pivotCell()` finds the source rows behind a number; `swapPivot()` swaps rows and columns. Options may still change.
+- **Pivot** (`comb-grid/pivot`): `pivot()` turns rows into a grouped table with subtotals, totals, percentages and "top N + others"; `pivotCell()` finds the source rows behind a number; `swapPivot()` swaps rows and columns; `pivotDate()` groups dates by year, quarter or month; `pivotFilters()` shows the rows behind a number as column filters in a list grid. Options may still change.
 - **Bars and sparklines in cells**: column option `bar`, column type `spark`.
 - `toolbar: ['expand']`: a button that opens or closes every tree row.
 - `isLast`: rows that stay at the bottom whatever the sort.

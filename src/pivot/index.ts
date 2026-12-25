@@ -10,12 +10,17 @@
  * - 소계·합계는 아래 줄을 다시 더하지 않고 원본 행으로 계산한다 (평균·개수·최대가 맞게).
  * - 서버가 미리 집계한 행을 주어도 된다. 합·최소·최대는 그대로 맞고, 평균·개수는 원본 행이 있어야 맞는다.
  * - 숫자를 누르면 원본 보기: `pressable: true` + onCellClick에서 `pivotCell(rows, row, column.key)`가 그 칸의 조건을 알려 준다. 목록은 쓰는 화면이 보인다.
+ *   목록 그리드의 필터로 보이려면 `pivotFilters(cell, rows, columns)`가 조건을 컬럼 필터로 바꿔 준다.
  */
 import { currentLocale, formatNumber } from '../i18n/index.js'
 import { decimalPlaces, isBlank } from '../core/edit.js'
+import { filterKindOf, filterRows, filterTextOf, normalizeDateText, type GridFilters } from '../core/filter.js'
 import { defaultCompare } from '../core/sort.js'
 import { roundTo, toNumber } from '../core/summary.js'
 import type { AnyRow, CombGridColumn, CombGridOptions, SummaryKind } from '../core/types.js'
+
+/** 날짜에서 묶을 단위 */
+export type PivotDateUnit = 'year' | 'quarter' | 'month'
 
 /** 행·열로 묶을 항목 */
 export interface PivotField<R = AnyRow> {
@@ -34,6 +39,9 @@ export interface PivotField<R = AnyRow> {
    * 크기는 첫 번째 값 항목의 합계로 본다. 나머지가 하나뿐이면 묶지 않는다
    */
   top?: number
+  /** 원본 컬럼의 키와 날짜 단위 (pivotDate가 채운다. pivotFilters가 어느 컬럼을 거를지 안다) */
+  column?: string
+  unit?: PivotDateUnit
 }
 
 /** 집계할 항목 */
@@ -111,6 +119,9 @@ export interface PivotCondition {
   /** 화면에 보인 글자 */
   text: string
   except?: unknown[]
+  /** 날짜를 단위로 묶은 항목이면 원본 컬럼의 키와 단위 */
+  column?: string
+  unit?: PivotDateUnit
 }
 
 /** 숫자 칸 하나가 어느 원본에서 나왔는지 */
@@ -396,6 +407,7 @@ export function pivot<R = AnyRow>(data: readonly R[], options: PivotOptions<R>):
   Object.defineProperty(_rows, INFO, { value: _info })
   const conditionOf = (f: PivotField<R>, value: unknown): PivotCondition => ({
     key: f.key, title: f.title ?? f.key, text: textOf(f, value),
+    ...(f.column === undefined ? {} : { column: f.column }), ...(f.unit ? { unit: f.unit } : {}),
     ...(value instanceof PivotOthers ? { value: undefined, except: value.except } : { value }),
   })
   const find = (row: PivotRow, columnKey: string): PivotCell<R> | undefined => {
@@ -438,6 +450,64 @@ export function pivot<R = AnyRow>(data: readonly R[], options: PivotOptions<R>):
  */
 export function pivotCell<R = AnyRow>(rows: readonly unknown[] | undefined, row: PivotRow, columnKey: string): PivotCell<R> | undefined {
   return (rows as { [FIND]?: (row: PivotRow, columnKey: string) => PivotCell<R> | undefined } | undefined)?.[FIND]?.(row, columnKey)
+}
+
+const DATE_TEXTS: Record<string, (unit: PivotDateUnit, n: number) => string> = {
+  ko: (unit, n) => `${n}${{ year: '년', quarter: '분기', month: '월' }[unit]}`,
+  zh: (unit, n) => (unit === 'quarter' ? `第${n}季度` : `${n}${unit === 'year' ? '年' : '月'}`),
+}
+const englishDate = (unit: PivotDateUnit, n: number) => (unit === 'year' ? String(n) : unit === 'quarter' ? `Q${n}` : new Date(2000, n - 1).toLocaleString('en', { month: 'short' }))
+
+/**
+ * 날짜 컬럼을 연도·분기·월로 묶는 항목. Date와 '2025-01-31'·'20250131' 같은 글을 읽고, 날짜가 아니면 빈 값.
+ *   pivot(sales, { rows: ['store'], columns: [pivotDate('day', 'year'), pivotDate('day', 'quarter')], values: ['amount'] })
+ */
+export function pivotDate<R = AnyRow>(key: string, unit: PivotDateUnit, title?: string): PivotField<R> {
+  return {
+    key: `${key}:${unit}`, title: title ?? key, column: key, unit,
+    value: (row) => {
+      const _raw = (row as Record<string, unknown>)[key]
+      const _match = isBlank(_raw) ? null : /^(\d{4})-(\d{2})/.exec(normalizeDateText(plainText(_raw)))
+      if (!_match || +_match[2] < 1 || +_match[2] > 12) return null
+      return unit === 'year' ? +_match[1] : unit === 'month' ? +_match[2] : Math.ceil(+_match[2] / 3)
+    },
+    text: (value) => (DATE_TEXTS[currentLocale().slice(0, 2)] ?? englishDate)(unit, Number(value)),
+  }
+}
+
+/**
+ * 누른 숫자(pivotCell)의 조건을 목록 그리드의 필터로 바꾼다. rows = 피벗에 준 원본 행, columns = 목록 그리드의 컬럼.
+ * exact가 false면 필터만으로는 더 많이 나온다 (글자 필터는 포함 검색이고, 여러 해의 1분기나 "기타"는 필터로 쓸 수 없는 때가 있다).
+ * 그때는 행도 cell.match로 걸러서 준다.
+ *   const { filters, exact } = pivotFilters(cell, rows, columns)
+ *   list.setRows(exact ? rows : rows.filter(cell.match)); list.setFilters(filters)
+ */
+export function pivotFilters<R = AnyRow>(cell: PivotCell<R>, rows: readonly R[], columns: CombGridColumn<R>[]): { filters: GridFilters; exact: boolean } {
+  const _filters: GridFilters = {}
+  const _dates = new Map<string, Partial<Record<PivotDateUnit, number>>>()
+  const _matched = rows.filter(cell.match)
+  for (const { key, column: source, unit, value, except } of cell.conditions) {
+    const _column = columns.find((c) => c.key === (source ?? key))
+    const _kind = _column && filterKindOf(_column)
+    if (!_column || !_kind) continue
+    if (unit) {
+      if (_kind === 'date' && typeof value === 'number') _dates.set(_column.key, { ..._dates.get(_column.key), [unit]: value })
+      continue
+    }
+    const _text = (v: unknown) => filterTextOf(_column, { [_column.key]: v } as R)
+    if (_kind === 'select') _filters[_column.key] = except ? { except: except.map(_text) } : { values: [_text(value)] }
+    else if (!except && !isBlank(value)) _filters[_column.key] = { text: value instanceof Date ? plainText(value) : String(value) }
+  }
+  for (const [key, { year, quarter, month }] of _dates) {
+    const _yearOf = pivotDate<R>(key, 'year').value!
+    const _years = new Set(year === undefined ? _matched.map(_yearOf) : [year])
+    if (_years.size !== 1) continue // 여러 해의 같은 분기·월은 날짜 범위 하나로 쓸 수 없다
+    const _month = (n: number) => String(n).padStart(2, '0')
+    const _year = [..._years][0]
+    _filters[key] = { text: month ? `${_year}-${_month(month)}` : quarter ? `${_year}-${_month(quarter * 3 - 2)}~${_month(quarter * 3)}` : String(_year) }
+  }
+  const _found = filterRows(rows as R[], columns, _filters)
+  return { filters: _filters, exact: _found.length === _matched.length && _found.every(cell.match) }
 }
 
 /**

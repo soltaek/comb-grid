@@ -425,7 +425,7 @@ new CombGrid(el, {
 *Early version: options may still change.* `pivot()` groups rows into a summary table and returns ordinary grid options, so sorting, freezing, Excel and personal settings work as usual.
 
 ```js
-import { pivot, pivotCell, swapPivot } from 'comb-grid/pivot'
+import { pivot, pivotCell, pivotDate, pivotFilters, swapPivot } from 'comb-grid/pivot'
 
 const shape = {
   rows: ['region', { key: 'store', title: 'Store', top: 10 }],   // outer → inner; the 10 largest stores, the rest as "Others"
@@ -439,6 +439,15 @@ new CombGrid(el, { ...result, sortMode: 'client' })
 - **Totals** are calculated from the source rows, so averages and counts are right in subtotals too. Turn them off with `rowTotal: false` and `grandTotal: false`.
 - **`percent`** on a value (`'total'`, `'column'` or `'row'`) shows shares instead of numbers. **`swapPivot(shape)`** swaps rows and columns.
 - **From a number to its rows**: set `pressable: true`, and in `onCellClick` call `pivotCell(result.rows, row, column.key)`. It returns the conditions to send to a server and `match(row)` to filter rows you already have.
+- **As filters in a list grid**: `pivotFilters(cell, rows, columns)` turns those conditions into column filters, so the user sees what was picked and can narrow it down. When `exact` is false the filters alone let more rows through (text filters are "contains"), so filter the rows with `cell.match` too.
+
+  ```js
+  const { filters, exact } = pivotFilters(cell, sales, list.options.columns)
+  list.setRows(exact ? sales : sales.filter(cell.match))
+  list.setFilters(filters)
+  ```
+
+- **Dates**: `pivotDate('day', 'year')`, also `'quarter'` and `'month'`, groups a date column by that unit.
 - The server may group the rows first. Sums, minimums and maximums stay correct; averages and counts need the source rows.
 - At most 60 column groups are drawn (`maxColumns`); `pivotInfo(result.rows)` tells how many were left out.
 

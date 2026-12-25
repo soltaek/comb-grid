@@ -18,7 +18,7 @@ dom.window.ResizeObserver ??= g.ResizeObserver
 g.CSS ??= { escape: (text) => String(text).replace(/[^\w-]/g, (c) => '\\' + c) }
 
 const { CombGrid, setLocale } = await import('../dist/index.js')
-const { pivot, pivotCell, pivotInfo, swapPivot } = await import('../dist/pivot/index.js')
+const { pivot, pivotCell, pivotDate, pivotFilters, pivotInfo, swapPivot } = await import('../dist/pivot/index.js')
 const { debug } = await import('../dist/debug/index.js')
 const { summarize } = await import('../dist/core/summary.js')
 setLocale('ko')
@@ -241,4 +241,56 @@ test('행이 아주 많아도 합계를 계산한다', () => {
   assert.equal(summarize({ key: 'n', title: 'n', summary: 'max' }, many), 1)
   assert.equal(summarize({ key: 'n', title: 'n', summary: 'min' }, many), 0.5)
   assert.deepEqual(foot(pivot(many, { rows: ['a'], values: ['n'] })), [150000])
+})
+
+// ---- 날짜 묶기, 누른 숫자를 목록 필터로
+
+const buys = [
+  { day: '2025-01-10', dept: '기획', item: '비커', amount: 100 },
+  { day: '20250215', dept: '기획', item: '비커 큰 것', amount: 200 },
+  { day: new Date(2025, 4, 31), dept: '기획과', item: '저울', amount: 400 },
+  { day: '2026-03-31', dept: '', item: '비커', amount: 800 },
+  { day: '미정', dept: '기획', item: '여과지', amount: 1600 },
+]
+const buyColumns = [
+  { key: 'day', title: '날짜', editor: 'date', filter: true }, { key: 'dept', title: '부서', filter: 'select' },
+  { key: 'item', title: '품목', filter: true }, { key: 'amount', title: '금액', editor: 'number', filter: true },
+]
+const press = (options, label, columnPart, rows = buys) => {
+  const result = pivot(rows, { values: ['amount'], ...options })
+  const row = result.rows.find((r) => r.label === label)
+  const column = result.columns.find((c) => c.key.startsWith(`${columnPart}/`))
+  return pivotCell(result.rows, row, column.key)
+}
+
+test('pivotDate: 글과 Date에서 연도·분기·월, 날짜가 아니면 빈 값', () => {
+  const of = (unit) => buys.map(pivotDate('day', unit).value)
+  assert.deepEqual(of('year'), [2025, 2025, 2025, 2026, null])
+  assert.deepEqual(of('quarter'), [1, 1, 2, 1, null])
+  assert.deepEqual(of('month'), [1, 2, 5, 3, null])
+  assert.equal(pivotDate('day', 'quarter').text(2), '2분기')
+  setLocale('en'); assert.deepEqual(['year', 'quarter', 'month'].map((u) => pivotDate('day', u).text(2)), ['2', 'Q2', 'Feb']); setLocale('ko')
+})
+
+test('pivotFilters: 목록에서 고르는 컬럼과 날짜 범위', () => {
+  const cell = press({ rows: ['dept'], columns: [pivotDate('day', 'year'), pivotDate('day', 'quarter')] }, '기획', '2025/1')
+  assert.deepEqual(pivotFilters(cell, buys, buyColumns), { filters: { dept: { values: ['기획'] }, day: { text: '2025-01~03' } }, exact: true })
+  const month = press({ rows: [pivotDate('day', 'month')] }, '5월', '*')
+  assert.deepEqual(pivotFilters(month, buys, buyColumns), { filters: { day: { text: '2025-05' } }, exact: true })
+  const blank = press({ rows: ['dept'] }, '(빈 값)', '*')
+  assert.deepEqual(pivotFilters(blank, buys, buyColumns), { filters: { dept: { values: [''] } }, exact: true })
+})
+
+test('pivotFilters: 필터만으로 같지 않으면 exact가 false', () => {
+  const quarter = press({ rows: [pivotDate('day', 'quarter')] }, '1분기', '*')
+  assert.deepEqual(pivotFilters(quarter, buys, buyColumns), { filters: {}, exact: false }, '두 해에 걸친 1분기')
+  const item = press({ rows: ['item'] }, '비커', '*')
+  assert.deepEqual(pivotFilters(item, buys, buyColumns), { filters: { item: { text: '비커' } }, exact: false }, '포함 검색이라 비커 큰 것도 나온다')
+  const none = press({ rows: ['dept'] }, '기획', '*')
+  assert.deepEqual(pivotFilters(none, buys, [{ key: 'item', title: '품목', filter: true }]), { filters: {}, exact: false }, '목록에 없는 컬럼')
+})
+
+test('pivotFilters: 기타는 고르는 컬럼이면 나머지 빼기', () => {
+  const cell = press({ rows: [{ key: 'dept', top: 1 }] }, '기타 (2)', '*')
+  assert.deepEqual(pivotFilters(cell, buys, buyColumns), { filters: { dept: { except: ['기획'] } }, exact: true })
 })
