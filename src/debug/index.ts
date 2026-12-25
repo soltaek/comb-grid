@@ -8,10 +8,12 @@
  * - 조작마다 콘솔에 한 줄, 최근 기록(기본 100개)을 보관, 오류가 나면 직전 기록과 함께 보여 준다.
  * - 본체 안의 판단(비교 기준을 새로 잡음·편집·붙여넣기 계획·키 문제)도 찍는다: 그리드 인스턴스의 내부 함수를 감싼다.
  * - 콘솔 명령: CombGridDebug.on() / off() / dump(이름?) / copy(이름?) / list()
+ * - 슬라이서는 그리드에 붙지 않으므로 debugSlicer(set, { name })로 잇는다. 같은 콘솔 명령을 쓴다.
  * - 배포된 화면에서 켜기: localStorage['cg-debug'] = '1' 후 새로 고침 ('0'이면 옵션과 상관없이 끔)
  * - 셀 값은 기본으로 찍지 않는다(values: true일 때만, 가짜 데이터 시험용). 행 키는 maskKeys로 가린다.
  */
 import type { CombGrid } from '../CombGrid.js'
+import type { SlicerChange, SlicerCore } from '../slicer/SlicerCore.js'
 import type { AnyRow, CellAddress, CellChange, ColumnSetting, CombGridOptions, CombGridPlugin, PasteResult, UploadEvent } from '../core/types.js'
 
 export interface DebugOptions {
@@ -74,7 +76,8 @@ interface Inner<R> {
 
 interface Entry {
   name: string
-  grid: CombGrid<AnyRow>
+  /** 지금 상태 (dump·copy에 붙는다) */
+  state: () => Record<string, unknown>
   options: DebugOptions
   trail: DebugEntry[]
   /** 마지막으로 낸 키 경고 (같으면 다시 안 냄) */
@@ -287,7 +290,7 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
   _guard('pasteText', (text) => {
     const _lines = text.replace(/\r\n?/g, '\n').split('\n')
     const _blank = _lines.filter((l, i) => i < _lines.length - 1 && l.trim() === '').length
-    record(entry, '붙여넣기', `받은 글 ${_lines.length}줄(가운데 빈 줄 ${_blank}) · 시작 칸 ${cellText(entry, (entry.grid as CombGrid<AnyRow>).getActiveCell())}${entry.options.values ? ` · ${JSON.stringify(text.slice(0, 200))}` : ''}`)
+    record(entry, '붙여넣기', `받은 글 ${_lines.length}줄(가운데 빈 줄 ${_blank}) · 시작 칸 ${cellText(entry, ((inner as unknown as CombGrid<AnyRow>) as CombGrid<AnyRow>).getActiveCell())}${entry.options.values ? ` · ${JSON.stringify(text.slice(0, 200))}` : ''}`)
   })
   // 행 바뀜 자체는 rowsChange 이벤트가 찍는다. 여기서는 키 점검만
   _guard('commitRows', undefined, () => warnKeys(entry, inner))
@@ -309,7 +312,7 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
   }
   // 첫 그리기는 플러그인이 붙기 전에 끝나 있다
   if (isOn(entry)) _noteCharts()
-  let _lastLook = JSON.stringify(entry.grid.getAppearance())
+  let _lastLook = JSON.stringify((inner as unknown as CombGrid<AnyRow>).getAppearance())
   _undo.push(wrap(inner, 'render', (original) => function (this: Inner<AnyRow>) {
     const _start = performance.now()
     original.call(this)
@@ -322,7 +325,7 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
       _loadingFrom = inner.options.loading ? _start : null
     }
     // 모양 설정이 바뀜 (어느 단계에서 정한 값이든 지금 쓰는 값으로)
-    const _look = JSON.stringify(entry.grid.getAppearance())
+    const _look = JSON.stringify((inner as unknown as CombGrid<AnyRow>).getAppearance())
     if (_look !== _lastLook) {
       const _before = JSON.parse(_lastLook) as Record<string, unknown>
       const _now = JSON.parse(_look) as Record<string, unknown>
@@ -364,8 +367,7 @@ function chartText(entry: Entry, inner: Inner<AnyRow>): string {
 
 // ---------------------------------------------------------------- 상태
 
-function snapshot(entry: Entry): Record<string, unknown> {
-  const _grid = entry.grid
+function snapshot(entry: Entry, _grid: CombGrid<AnyRow>): Record<string, unknown> {
   const _inner = _grid as unknown as Inner<AnyRow>
   const _changes = _grid.getChanges()
   const _keys = checkKeys(entry, _inner)
@@ -407,14 +409,14 @@ const debugConsole: DebugConsole = {
     for (const entry of pick(name)) {
       console.group(`[CombGrid ${entry.name}] 기록 ${entry.trail.length}개`)
       console.table(entry.trail)
-      console.table(snapshot(entry))
+      console.table(entry.state())
       console.groupEnd()
     }
   },
   copy(name) {
     const _text = pick(name).map((entry) => [
       `## CombGrid ${entry.name}`,
-      ...Object.entries(snapshot(entry)).map(([k, v]) => `- ${k}: ${v}`),
+      ...Object.entries(entry.state()).map(([k, v]) => `- ${k}: ${v}`),
       '',
       ...entry.trail.map((t) => `${t.time} ${t.kind} ${t.text}`),
     ].join('\n')).join('\n\n')
@@ -435,24 +437,51 @@ function listenGlobalErrors(): void {
   window.addEventListener('unhandledrejection', (e) => _report(e.reason))
 }
 
+/** 기록할 곳을 만들고 콘솔 명령을 켠다. 이름이 겹치면 뒤에 +를 붙인다 */
+function register(name: string, options: DebugOptions, state: Entry['state']): Entry {
+  let _name = name
+  while (grids.has(_name)) _name = `${_name}+`
+  const entry: Entry = { name: _name, state, options, trail: [], lastKeyWarn: '0|' }
+  grids.set(_name, entry)
+  ;(globalThis as { CombGridDebug?: DebugConsole }).CombGridDebug = debugConsole
+  listenGlobalErrors()
+  return entry
+}
+
+const SLICER_KINDS: Record<SlicerChange['reason'], string> = { select: '고름', clear: '지움', rows: '원본바꿈', state: '되살림' }
+
+/**
+ * 슬라이서 기록: 고름·지움·원본 바꿈·되살림마다 항목 이름, 고른 개수, 행 수, 걸린 시간. 끊는 함수를 돌려준다.
+ *   const stop = debugSlicer(set, { name: 'sales-slicer' })
+ */
+export function debugSlicer<R = AnyRow>(set: SlicerCore<R>, options: Pick<DebugOptions, 'enabled' | 'name' | 'limit'> = {}): () => void {
+  const entry = register(options.name ?? `slicer${++seq}`, options, () => ({
+    이름: entry.name,
+    항목: set.fields.map((f) => `${f.key} ${set.itemsOf(f.key).length}가지`).join(', '),
+    고른것: Object.entries(set.getState()).map(([key, values]) => `${key} ${values.length}개`).join(', ') || '없음',
+    거른행: set.rows.length,
+  }))
+  record(entry, '붙음', `항목 ${set.fields.length} · 행 ${set.rows.length}`)
+  const _stop = set.subscribe((c) => record(entry, SLICER_KINDS[c.reason], `${c.field ?? '모두'} · 고른 값 ${c.selected} · 행 ${c.rows}/${c.total} · ${c.elapsed.toFixed(1)}ms`))
+  return () => {
+    _stop()
+    grids.delete(entry.name)
+  }
+}
+
 /** 디버그 플러그인 */
 export function debug<R = AnyRow>(options: DebugOptions = {}): CombGridPlugin<R> {
   return {
     name: DEBUG_PLUGIN,
     install(grid: CombGrid<R>, host: HTMLElement) {
-      let _name = options.name ?? (host.id || `grid${++seq}`)
-      while (grids.has(_name)) _name = `${_name}+`
-      const entry: Entry = { name: _name, grid: grid as unknown as CombGrid<AnyRow>, options, trail: [], lastKeyWarn: '0|' }
-      grids.set(_name, entry)
-      ;(globalThis as { CombGridDebug?: DebugConsole }).CombGridDebug = debugConsole
-      listenGlobalErrors()
+      const entry = register(options.name ?? (host.id || `grid${++seq}`), options, () => snapshot(entry, grid as unknown as CombGrid<AnyRow>))
       const _inner = grid as unknown as Inner<AnyRow>
       const _unwrap = instrument(entry, _inner)
       record(entry, '붙음', `행 ${grid.getRows().length} · 칸 ${grid.getColumns().length} · 끄기 CombGridDebug.off(), 기록 CombGridDebug.dump()`)
       warnKeys(entry, _inner)
       return () => {
         _unwrap()
-        grids.delete(_name)
+        grids.delete(entry.name)
       }
     },
   }
