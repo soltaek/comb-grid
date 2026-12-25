@@ -25,6 +25,8 @@ export function openPastePreview(
   texts: PastePreviewTexts,
   onOk: () => void,
   onClose: () => void,
+  /** 열려 있는 동안 취소로 닫는 함수를 넣어 둘 곳 */
+  windows?: Set<() => void>,
 ): HTMLDialogElement {
   const _dialog = document.createElement('dialog')
   _dialog.className = 'cg-sheet cg-paste-preview'
@@ -72,10 +74,12 @@ export function openPastePreview(
   const _close = () => {
     if (_done) return
     _done = true
+    windows?.delete(_close)
     _dialog.close()
     _dialog.remove()
     onClose()
   }
+  windows?.add(_close)
   _cancel.addEventListener('click', _close)
   _dialog.addEventListener('cancel', (event) => { event.preventDefault(); _close() })
   _form.addEventListener('submit', (event) => {

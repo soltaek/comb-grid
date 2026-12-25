@@ -6,6 +6,7 @@ import { isKnownFont } from '../i18n/index.js'
  * 기본 저장소는 localStorage, 개발자가 서버 저장소를 주면 서버가 원본 + localStorage는 빠른 사본(열 때 깜빡임 없게).
  * DOM 없음(localStorage만 있으면 씀).
  */
+import { noSettingsStore } from './settings.js'
 import type { PagingStyle, SettingsStore, ToolbarItem } from './types.js'
 
 /** site = 표를 넣은 자리의 글자 크기 그대로 (아무것도 안 골랐을 때와 같음) */
@@ -87,6 +88,8 @@ export interface Appearance {
   sortColor?: SortColor
   /** 넓은 화면(PC)에서도 [카드로 보기] 단추 보이기 (기본 끔, cardView를 켠 표에서만) */
   viewSwitch?: boolean
+  /** 맨 왼쪽에 행 번호 (없으면 개발자 rowNumbers) */
+  rowNumbers?: boolean
   /** 사용자가 설정 창에서 고른 언어 (모든 표 공통 보기 설정에만 저장) */
   locale?: string
 }
@@ -356,7 +359,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
   if (Number.isInteger(_object.rowHeight) && (_object.rowHeight === 0 || ((_object.rowHeight as number) >= 20 && (_object.rowHeight as number) <= 200))) _result.rowHeight = _object.rowHeight as number
   if (typeof _object.font === 'string' && (_object.font === '' || isKnownFont(_object.font))) _result.font = _object.font
   if (_object.density === 'compact' || _object.density === 'normal' || _object.density === 'comfortable') _result.density = _object.density
-  for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
+  for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch', 'rowNumbers'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
   if (_object.sortIndicator === 'active' || _object.sortIndicator === 'always') _result.sortIndicator = _object.sortIndicator
   if (typeof _object.sortColor === 'string' && (/^#[0-9a-f]{6}$/i.test(_object.sortColor) || SORT_COLORS.some((c) => c.name === _object.sortColor))) _result.sortColor = _object.sortColor as SortColor
   const _pick = <K extends keyof Appearance>(key: K, allowed: readonly unknown[]) => { if (allowed.includes(_object[key])) (_result as unknown as Record<string, unknown>)[key] = _object[key] }
@@ -519,7 +522,7 @@ export function subscribeAppearance(group: string, listener: Listener, server?: 
   }
   const _shared = _entry
   _shared.listeners.add(listener)
-  if (server && !_shared.server) _shared.server = server
+  if (server && server !== noSettingsStore && !_shared.server) _shared.server = server
   if (_shared.server && !_shared.loaded) {
     _shared.loaded = true
     try {
@@ -542,9 +545,10 @@ export function subscribeAppearance(group: string, listener: Listener, server?: 
 
 /**
  * 사용자 기본값 바꾸기 (null = 세팅 목록까지 모두 지움). 사본·서버에 저장하고 이 화면의 모든 그리드에 알린다.
- * presets를 안 주면 목록은 그대로 두고, 기본값으로 쓰는 세팅의 값만 같이 바꾼다
+ * presets를 안 주면 목록은 그대로 두고, 기본값으로 쓰는 세팅의 값만 같이 바꾼다.
+ * isKept가 false면 이 페이지에서만 바꾸고 사본·서버에는 쓰지 않는다
  */
-export function saveAppearance(group: string, value: SharedAppearance | null): SharedAppearance {
+export function saveAppearance(group: string, value: SharedAppearance | null, isKept = true): SharedAppearance {
   const _value = normalizeSharedAppearance(value ?? { v: 1 })
   let _shared = shared.get(group)
   const _before = _shared?.value ?? readLocal(group)
@@ -560,8 +564,8 @@ export function saveAppearance(group: string, value: SharedAppearance | null): S
   }
   _shared.value = _value
   _shared.touched = true
-  writeLocal(group, _value)
-  if (_shared.server) {
+  if (isKept) writeLocal(group, _value)
+  if (isKept && _shared.server) {
     try {
       void Promise.resolve(_shared.server.save(serverId(group), Object.keys(_value).length > 1 ? (_value as never) : null)).catch(() => {})
     } catch {

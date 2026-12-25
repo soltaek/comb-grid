@@ -11,33 +11,57 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - `toolbar: ['expand']`: a button that opens or closes every tree row.
 - `isLast`: rows that stay at the bottom whatever the sort.
 
+## Unreleased
+
+### Check when upgrading
+
+- Headers are now centered by default. Before, a header followed the alignment of its cells. `headerAlign: 'cell'` on the grid brings that back.
+
 ### Fixed
 
-- Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
-- The summary row and pasting failed with a very large number of rows (over about 100,000).
-- Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.
+- `settings: false` still wrote the view settings (font size, theme, saved looks) to `localStorage`. Nothing is written now, and the settings window says that changes last until the page is closed. To keep only the view settings, give `appearanceStore`.
+- `validate()` skipped the required check on an existing row once all its editable cells were emptied, so the row could be saved blank. Now only rows that have not been filled in yet are skipped.
+- `setPage()` with a page that does not exist reported the requested number in `pageChange`. It now reports the page the grid moves to. With server paging this needs `total`.
+- `addChildRow()` wrote the parent key as text when `rowKey` is a function that returns a number.
+- Editing the `rowKey` cell lost what the grid remembers by key: the active cell, the selection, cell errors, open tree rows and images being uploaded. They now follow the new key, and `cellEditEnd` is sent for that edit too.
+- `focusCell()`, `validate()` and `setErrors()` could not reach a cell on another page (local paging) or inside a closed tree row. The grid now moves to that page, which sends `pageChange`, and opens the parents.
+- After undo and redo, red cells did not match the values: a fixed cell could stay red and a wrong one could stay unmarked.
+- `destroy()` left open windows and header menus on the page, and an open window kept blocking it.
+- `resetSettings()` changed the page size, sort, row groups or tree view without sending `pageChange`, `sortChange`, `groupChange` or `treeViewChange`.
+- Pasting: a cell that begins with a quotation mark but is not a quoted cell swallowed the cells after it.
+- Copying a row did not quote cells that contain line breaks, so they pasted as several rows.
+- Excel: dates in January and February 1900 were a day late, and dates that do not exist (2026-02-31) became another day. They are now correct, or kept as text. The number of frozen columns no longer counts the checkbox column, merged cells in a `readOnly` grid stay merged, and totals show the same decimals as on screen.
+- *Select all* and Shift selection were slow with many thousands of rows.
+- Saved filters that use *all except* were not restored.
+- Changing only `rowClassName` or `isSelectable` did not redraw the rows.
+- `Date` values were shown as `Fri Dec 25 2026 00:00:00 GMT+0900` and failed the check of the date editor. They are now shown as `2026-12-25`, with the time if there is one.
+- Pasting thousands of new rows was slow.
+- React: removing a prop, and web component: removing an attribute, kept the old value. Vue: an empty string for a text option was read as `true`.
 
-## 0.3.0 (2026-12-23)
+## 0.3.0 (2026-12-24)
 
 ### Check when upgrading
 
 - **`setAppearance()` now changes only that table.** Each table keeps its own look. To set a look for all of a user's tables, save it with `savePreset()` and make it the default with `setDefaultPreset()`. `setOwnAppearance()` and `isOwnAppearance()` remain only as old names. Settings saved by 0.2.0 are carried over and look the same.
 - The freeze handle (❄) is 18 px instead of 12 px, and the strip above the header grew with it. `defaultAppearance: { handleSize: 'small' }` brings the old size back.
 - The toolbar is now attached to the table and shows icons only (names on hover). `defaultAppearance: { toolbarStyle: 'buttons' }` brings the old buttons with text back. Touch screens and narrow tables still show text.
+- The *View settings* button and window are now called *Settings* (Korean: 설정, Chinese: 设置). To keep the old name, set `texts: { toolbarSettings, settingsTitle }`.
 - **Settings → Columns has a new layout.** Checkboxes, the ⋮⋮ grip and 📌 are gone, so update any user guide that shows them. Saved column settings are read as before.
 - The npm package is minified and about a third smaller. Import only from the documented entry points (`comb-grid`, `comb-grid/react`, …), because the other files in `dist/` are gone, including `dist/comb-grid.iife.js` (use `dist/comb-grid.iife.min.js`). Readable files, source maps and the source are in `comb-grid@debug`.
 
 ### Added
 
-- **Settings per table**: every item starts with *Default (…)*, which shows the value in use. Named presets carry a look to other tables, and one preset (★) can be the user's default. Column width and line count, *Reset this table*, and a search box in the settings window.
-- **New column settings**: visible columns are a numbered list with header groups as merged cells. Drag a column or a whole group, hide with the − button, bring hidden columns back from the box below, and drag a line to set where freezing ends. Arrow keys and ▲ ▼ buttons work too.
+- **Settings per table**: every item starts with *Default (…)*, which shows the value in use. Named presets carry a look to other tables, and one preset (★) can be the user's default. Column width and line count, *Reset* next to each section title, *Reset all* for the whole table, and a search box in the settings window.
+- **New column settings**: visible columns are a numbered list with header groups as merged cells. Drag a column or a whole group, hide with the eye button, bring hidden columns back from the box below, and drag a line to set where freezing ends. Arrow keys and ▲ ▼ buttons work too.
 - **Move to other groups**: with this checked in Settings → Columns, users can drop a column or an inner group onto another header group. Saved per user and used in Excel as well. `columnRegroup: false` turns it off.
+- **Row groups with subtotals**: `groupBy: 'kind'` (up to 3 columns) gathers rows under title rows that fold and show the row count and the column totals. `groupable: true` on a column lets users group by it from the header ⋮ menu; their choice is saved. Works with paging, large tables, cards and Excel (outline). Off unless you set it.
+- **Row numbers**: `rowNumbers: true`, or users turn them on in Settings → Columns. Off by default.
 - **Toolbar look and buttons**: users pick an attached toolbar or small icons (`toolbarStyle`) and which buttons show (`tools`). `toolbarStart` puts a title or your own buttons on the left (JSX in React, `#toolbar-start` slot in Vue).
 - **One-line view**: `toolbar` item `'oneLine'`, `setOneLine()`, `maxFitWidth`. Text that is cut off shows in full on hover or tap.
 - **Image columns**: `type: 'image'` with thumbnails, a viewer, and upload by picking, dropping or pasting files. `onUpload` / `upload` and `imageError` events, `isUploading()`.
 - **Loading state**: `loading`, `setLoading()`, `isLoading()`, `<comb-grid loading>`.
 - **Page numbers with an ellipsis**: `paging: { style: 'ellipsis' }` shows `1 … 5 6 7 … 55`.
-- **Font sizes** 18 and 20 px, and *Site size*. **Minimum row height** (`rowHeight`). **Freeze handle size** (`handleSize`).
+- **Font sizes** 18 and 20 px, and *Site size*. **Minimum row height** (`rowHeight`); text is centered in the taller row, also when the grid default is `valign: 'top'`. **Freeze handle size** (`handleSize`).
 - `filter: 'select'` columns use the column's `options` for the checklist, also when the column is not editable.
 - Editors show the description of each option, since the type files now keep their comments.
 - Releases are built and published by GitHub Actions with npm provenance.
@@ -47,6 +71,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 ### Fixed
 
 - Tree totals (`treeSum`) were missing from Excel, CSV and copied text, and sorting used the hidden original value instead of the total on screen.
+- Filter row: typing Korean slowly could break the text into pieces ("ㄴ나날"), because the header was drawn again while a letter was being composed.
 - The summary row and pasting failed with a very large number of rows (over about 100,000).
 - The freeze handle (❄) went off the screen once the page was scrolled, so columns could be frozen only from the top of the table. It now stays above the floating header.
 - Sums of very small numbers such as 0.0000003 came out as 0, and such numbers passed the decimal places check.

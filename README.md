@@ -134,6 +134,7 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 
 - **Freeze columns**: users drag the small ice icon above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`.
 - **Striped rows and colors**: rows alternate background by default (`striped: false` to turn off), `colors: { background, header, odd, even, hover, selected }` (or CSS variables).
+- **Row numbers**: `rowNumbers: true` adds a narrow numbered column at the left, like a code editor. Numbers follow the order on screen and continue across pages. They are not data: copying, Excel, sorting and column settings ignore them. Users can turn them on or off in Settings → Columns. Color: `--cg-num-bg`.
 - **Fixed header**: give `height` or `maxHeight`; the grid scrolls inside and the header stays.
 - **Keyboard**: arrow keys, Home/End, PageUp/PageDown, Enter (row click, or edit on editable cells), Space (select).
 - **Sorting**: `sortMode: 'server' | 'page' | 'client' | 'none'`, `multiSort` (Shift+click), `isPinned` rows stay on top.
@@ -270,7 +271,7 @@ new CombGrid(el, {
 })
 ```
 
-- `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. Order: column → grid → type default (numbers and money right). A header follows its cell alignment unless `headerAlign` is given.
+- `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. When a user picks a minimum row height, a grid default of `valign: 'top'` becomes `middle` (a column's own `valign` stays). Order: column → grid → type default (numbers and money right). Headers are centered unless `headerAlign` is given; `headerAlign: 'cell'` makes them follow their cells.
 - `group`: header groups, one level (`'A'`) or two (`['A', 'B']`, outer first). Ungrouped headers span all header rows. Columns move only inside their own group unless `groupMove: 'free'`.
 - `mergeSame`: display only — editable columns are not merged; empty values are not merged; merges are recomputed after sorting. Keyboard ↑↓ treats a merged cell as one cell.
 - Free cell merging (colspan/rowspan from a function) is left for the spreadsheet add-on.
@@ -283,7 +284,7 @@ See `examples/layout.html`.
 
 CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'expand', 'settings', 'excel', 'csv', 'columns']`). `'expand'` opens or closes every tree row.
 
-**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, and choose which buttons show (*Look* → *Toolbar buttons*). They can always add the filter, one-line and columns buttons. Excel and CSV are offered only if you list them, and **View settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
+**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, and choose which buttons show (*Style* → *Toolbar buttons*). They can always add the filter, one-line and columns buttons. Excel and CSV are offered only if you list them, and **Settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
 
 - `defaultAppearance: { toolbarStyle: 'bar' | 'icons' | 'buttons' }` sets the starting look (`'bar'` by default). Users can pick `'buttons'` only where you set it.
 - `toolbarStart` fills the left side: a title (string) or your own element with buttons. React takes JSX, Vue the `#toolbar-start` slot.
@@ -300,22 +301,22 @@ So every item starts with **Default (…)**, which shows the value it currently 
 The window works like a phone's settings app: a list of sections on the left, the chosen section on the right (on phones, a list screen and a section screen with *‹ All settings*). Only what applies to that grid is shown:
 
 - **My presets**: save the look of this table under a name, then click the name on any other table to give it that look. Applying copies the values, so changing the preset later does not touch tables that already use it, and *Undo* puts the table back. Star (★) one preset to make it the user's default for every table and item left on *Default*. Presets hold the look only: no columns, widths or rows per page. What is done here is saved at once, without **Save**.
-- **Columns** (opens first), **Look**, **Text & values**, **Pages, totals & cards**, **Behavior**
-- **Language & settings**: language, move my settings, *Reset this table* (clears columns, widths and look; filters, sort and strike-outs stay)
+- **Columns** (opens first), **Style**, **Text & values**, **Pages, totals & cards**, **Behavior**
+- **General**: language, move my settings, *Reset all* (clears this table's columns, widths and look; filters, sort and strike-outs stay)
 
-Every change previews on the grid right away. **Save** and **Cancel** sit in a footer that never scrolls away: Save keeps everything, Cancel (or Esc, or a click outside) puts everything back as it was when the window opened. *Reset this section* resets only the open section. Sections that differ from the defaults get a dot in the list, and *Find a setting* searches every section. `openSettings('look')` opens a given section (`'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'`; the older `'view'`, `'paging'`, `'table'` and `'card'` still work).
+Every change previews on the grid right away. **Save** and **Cancel** sit in a footer that never scrolls away: Save keeps everything, Cancel (or Esc, or a click outside) puts everything back as it was when the window opened. *Reset*, next to the section title, resets only the open section. Sections that differ from the defaults get a dot in the list, and *Find a setting* searches every section. `openSettings('look')` opens a given section (`'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'`; the older `'view'`, `'paging'`, `'table'` and `'card'` still work).
 
-- **Columns**: order, show/hide, width, line count and freezing. The visible columns are a numbered list, with header groups drawn as merged cells just like the table header. Drag a column, or a group name to move the whole group (mouse: anywhere on the row; touch: the number or the group name; keyboard: ↑ ↓ on either). The − button hides a column or a whole group; hidden columns wait in a box below, and clicking one puts it back at the end of its group. *Options* opens the width box (empty = the developer's width, shown as `Default 120`), a *Fit* button, the line count (text columns only) and ▲ ▼ buttons; *All default widths* clears every width. Widths are per user and per table. A column with `resizable: false` keeps its width. Tick *Freeze left columns* to get a line that can be dragged to where the frozen part ends. A search box appears above 15 columns. *Header* picks the topmost header row to show: *Groups* (all rows), *Subgroups* (with two levels) or *Columns* (column names only). The table behind the window previews every change; **Cancel** (or Esc) restores it and **Save** keeps it.
+- **Columns**: order, show/hide, width, line count and freezing. The visible columns are a numbered list, with header groups drawn as merged cells just like the table header. Drag a column, or a group name to move the whole group (mouse: anywhere on the row; touch: the number or the group name; keyboard: ↑ ↓ on either). The eye button hides a column or a whole group; hidden columns wait in a box below, and clicking one puts it back at the end of its group. *Options* opens the width box (empty = the developer's width, shown as `Default 120`), a *Fit* button, the line count (text columns only) and ▲ ▼ buttons; *All default widths* clears every width. Widths are per user and per table. A column with `resizable: false` keeps its width. Tick *Freeze left columns* to get a line that can be dragged to where the frozen part ends. A search box appears above 15 columns. *Header* picks the topmost header row to show: *Groups* (all rows), *Subgroups* (with two levels) or *Columns* (column names only). The table behind the window previews every change; **Cancel** (or Esc) restores it and **Save** keeps it.
   By default a column moves only inside its own header group, both here and in the table header. `groupMove: 'free'` lets it go anywhere; it still belongs to its group, so the group name shows again above it in the new place.
   *Move to other groups* (off each time the window opens) lets the user drop a column, or a whole inner group, onto another group. The new group is saved per user (`ColumnSetting.group`), used by the table header and Excel, and undone by *Reset*. Groups are matched by name: if a saved name is no longer in `columns` (renamed, or shown in another language), the column goes back to its own group. `columnRegroup: false` turns this off.
-- **Look**: theme, per-item colors (header, second row, hover, current row, selected row — only colors that suit the theme are offered), stripes, "always show ▲▼", "shade the current row", **merge same values** (cells merged with `mergeSame` show one value per row, on screen and in Excel; `setMerge()`) and tree or flat.
+- **Style**: theme, per-item colors (header, second row, hover, current row, selected row — only colors that suit the theme are offered), stripes, "always show sort icons", "highlight current row", **merge same values** (cells merged with `mergeSame` show one value per row, on screen and in Excel; `setMerge()`) and tree or flat.
 - **Text & values**: font size (the site's size, or 12 · 13 · 14 · 16 · 18 · 20 px), font (only fonts installed on this PC), row height (3 steps), minimum row height in px (`defaultAppearance: { rowHeight: 40 }`, 20–200; rows still grow with wrapped text), one-line view and long text (next paragraph).
 
 **One-line view** (`toolbar` item `'oneLine'`, or `setOneLine(true)`) widens the columns whose text does not fit on one line, up to a maximum width (`maxFitWidth`, 600 by default; users can pick 300–800, and a column's own `maxFitWidth` wins). Turning it off brings the original widths back. Text that still does not fit wraps, or is cut with … if the user (or `defaultAppearance: { cellText: 'clip' }`) chose so. Cut text shows in full when the mouse rests on the cell or a finger taps it. Hovering the header of a cut column shows a small button that steps through 1, 2 and 3 lines (`setColumnLines(key, 0–3)`, 0 = show all); the ⋮ menu and the column list offer the same. `noClip: true` on a column keeps it from being cut by the long-text setting.
 
 Users can also pick: page numbers in blocks, around the current page, or first · last with … between (`paging: { style: 'block' | 'slide' | 'ellipsis' }`); freeze handle size (12 · 18 · 24 px, `handleSize: 'small' | 'normal' | 'large'`, never below 20 px on touch screens); grid lines (all · rows only · none) and line strength; empty values as blank, `-` or *(none)*; date format (2026-12-20 · 2026.12.20 · 2026/12/20 · 26.12.20 — display only, copy and Excel keep the value); negative numbers in red; header bold and wrapping; where Enter goes after editing (down · right · stay); pager above or below; whether to ask before actions like delete (a button with `confirmAlways: true` always asks); card width on wide screens; and whether to show the total row. **Move my settings** shows this table's look as text to copy into another PC's or a colleague's settings window (works on plain-http sites too).
 
-*Look* also offers a **sort mark color** (text color by default, theme accent and 14 more — `SORT_COLORS` — or any color from the browser's color picker; saved as `sortColor`, CSS variable `--cg-sort-color`). With *always show ▲▼* on, the mark works like a traffic light: both dim when unsorted, only the top or bottom lit when sorted.
+*Style* also offers a **sort icon color** (text color by default, theme accent and 14 more — `SORT_COLORS` — or any color from the browser's color picker; saved as `sortColor`, CSS variable `--cg-sort-color`). With *always show sort icons* on, the mark works like a traffic light: both dim when unsorted, only the top or bottom lit when sorted.
 
 Themes: `basic` (default), `gray`, `nature`, `warm`, `navy` (dark header), `vivid`. Give only `--cg-accent` and the stripe, hover, current-row and selected colors are mixed from it automatically. `examples/theme.html` lets you pick colors, preview them and copy the CSS variables or a `themes` entry. Developers pick a starting theme with `theme: 'nature'`, add company themes with `themes: [...]`, keep separate presets by screen type with `appearanceGroup: 'input'`, or hide everything about the look with `appearanceSettings: false`. Until a user picks a theme, your own CSS variables stay in charge.
 
@@ -408,6 +409,29 @@ new CombGrid(el, { ...result, sortMode: 'client' })
 
 See `examples/pivot.html`.
 
+## Row groups and subtotals
+
+```js
+new CombGrid(el, {
+  rowKey: 'id', rows,
+  groupBy: ['kind', 'maker'],          // or 'kind'; up to 3 levels
+  groupCollapsed: false,               // start folded
+  columns: [
+    { key: 'kind', title: 'Kind', groupable: true },   // users may group by it (header ⋮ menu)
+    { key: 'maker', title: 'Maker', groupable: true },
+    { key: 'qty', title: 'Qty', editor: 'number', summary: 'sum' }, // also gives the subtotal
+  ],
+})
+```
+
+- Each group gets a **title row** with its value, row count and the totals of every column that has `summary`. Click it to fold; folded rows still count in totals and in the Excel file. Hiding the summary row also hides the subtotals.
+- **Order**: groups follow the current sort (the first row of a group decides its place). Pinned rows stay above the groups.
+- **Users' choice**: `groupable` columns get *Group by this column*, *Expand all groups* and *Collapse all groups* in the ⋮ menu. The columns are saved per user; which groups are folded is not.
+- **Paging**: local pages count the rows you see, a folded group counting as one, and a group that continues on the next page shows its title again. With `paging: { mode: 'server' }` only the rows of the loaded page are grouped, so counts and subtotals are for that page.
+- **Excel** has title rows with subtotals and the sheet outline, without filter buttons. **CSV** has the rows only, in group order. For server-made files `onExport(layout)` receives `layout.groupBy`.
+- `getGroupBy()`, `setGroupBy(keys)` (`[]` = no groups), `toggleGroup(path, expanded?)`, `expandAll()`, `collapseAll()`, `getRowGroups()`; events `groupChange` / `onGroupChange` and `groupToggle`.
+- Not used together with a tree. Row freezing pauses while rows are grouped.
+
 ## Languages
 
 Each language is **one file** holding everything for that language: screen texts and input messages, theme/color/font names, the `Intl` code used for number format and sorting, the default Excel font, and the yes/no words accepted when pasting. Korean (`ko`, default), English (`en`) and Simplified Chinese (`zh`) are built in.
@@ -418,7 +442,7 @@ CombGrid.addLocale({ code: 'ja', name: '日本語', intl: 'ja-JP', texts: { empt
 new CombGrid(el, { locale: 'en', texts: { empty: 'Nothing yet' } })  // one grid only (texts on top of the language file)
 ```
 
-Users can pick the language under **Language & settings** in the settings window; the choice applies to all tables and is saved with their presets (server too, with `appearanceStore`). Hide it with `localePicker: false`. If your site has its own language switcher, let it own the language:
+Users can pick the language under **General** in the settings window; the choice applies to all tables and is saved with their presets (server too, with `appearanceStore`). Hide it with `localePicker: false`. If your site has its own language switcher, let it own the language:
 
 ```js
 CombGrid.linkLocale(i18n.language, (code) => i18n.changeLanguage(code))  // picker in the settings window asks your site

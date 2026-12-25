@@ -6,6 +6,7 @@
  */
 import { decimalPlaces } from './edit.js'
 import { exportPath, type ExportCell, type ExportColumn, type ExportTable } from './export.js'
+import { toNumber } from './summary.js'
 import { getLocale } from '../i18n/index.js'
 
 // ------------------------------------------------------------------ XML 조각
@@ -33,15 +34,17 @@ export function columnName(index: number): string {
   return _name
 }
 
-/** 'YYYY-MM-DD[ HH:mm[:ss]]' → 엑셀 날짜 일련번호 (1900 날짜 체계) */
+/** 'YYYY-MM-DD[ HH:mm[:ss]]' → 엑셀 날짜 일련번호 (1900 날짜 체계). 없는 날짜와 엑셀이 못 담는 1900년 전은 null */
 export function excelDate(text: string): number | null {
-  const _match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text)
+  const _match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(:\d{2})?)?$/.exec(text)
   if (!_match) return null
-  const [, y, m, d, hh = '0', mm = '0', ss = '0'] = _match
-  const _utc = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss))
-  if (Number.isNaN(_utc)) return null
-  // 1899-12-30 기준 (엑셀의 1900 윤년 버그를 포함한 일반적인 계산)
-  return Math.round(((_utc - Date.UTC(1899, 11, 30)) / 86400000) * 1e8) / 1e8
+  const _iso = `${_match[1]}T${_match[2] ?? '00:00'}${_match[3] ?? ':00'}.000Z`
+  const _utc = Date.parse(_iso)
+  if (Number.isNaN(_utc) || new Date(_utc).toISOString() !== _iso) return null
+  const _days = Math.round(((_utc - Date.UTC(1899, 11, 30)) / 86400000) * 1e8) / 1e8
+  // 엑셀은 없는 날 1900-02-29를 60번으로 센다: 그 앞 날짜는 하루씩 당긴다
+  const _serial = _days < 61 ? _days - 1 : _days
+  return _serial < 1 ? null : _serial
 }
 
 /** '#3c4352', 'rgb(60, 67, 82)' → 'FF3C4352' (못 읽으면 null) */
@@ -131,6 +134,9 @@ function numberFormat(column: ExportColumn, value: number): string {
 
 // ------------------------------------------------------------------ 시트
 
+/** 거르기 단추를 넣을지: 병합한 칸이나 묶음 제목 줄이 있으면 엑셀 거르기와 잘 안 맞아 뺀다 */
+const hasFilter = (table: ExportTable): boolean => !table.merges.length && !table.groupRows?.length && table.body.length > 0 && table.columns.length > 0
+
 function sheetXml(table: ExportTable, styles: Styles): string {
   const _columns = table.columns
   const _headerRows = table.headerRows
@@ -176,15 +182,21 @@ function sheetXml(table: ExportTable, styles: Styles): string {
 
   // 본문·합계
   const _levels = table.rowLevels
-  const _maxLevel = Math.min(7, Math.max(0, ...(_levels ?? [0])))
+  const _maxLevel = Math.min(7, (_levels ?? []).reduce((max, n) => Math.max(max, n), 0)) // 행이 많을 수 있어 인자로 펼치지 않는다
+  const _groupRows = new Set(table.groupRows)
   const _write = (cells: ExportCell[][], offset: number, part: 'body' | 'foot') => {
     cells.forEach((rowCells, i) => {
       const _r = offset + i
+      const _isGroup = part === 'body' && _groupRows.has(i) // 묶음 제목 줄: 합계 줄과 같은 모양
       const _out = rowCells.map((cell, c) => {
         const _column = _columns[c]
         let _value: ExportCell = cell
         let _fmt: string | null = null
-        if (typeof cell.value === 'number') _fmt = numberFormat(_column, cell.value)
+        if (typeof cell.value === 'number') {
+          // 합계 칸은 화면에 보인 자릿수로 (평균 66.67이 66.6666666667로 나오지 않게)
+          const _shown = _isGroup || part === 'foot' ? toNumber(cell.text) : null
+          _fmt = numberFormat(_column, _shown !== null && Math.abs(_shown - cell.value) < 1 ? _shown : cell.value)
+        }
         else if (cell.date && typeof cell.value === 'string') {
           const _serial = excelDate(cell.value)
           if (_serial !== null) {
@@ -192,10 +204,11 @@ function sheetXml(table: ExportTable, styles: Styles): string {
             _fmt = cell.value.length > 10 ? (cell.value.length > 16 ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd hh:mm') : 'yyyy-mm-dd'
           }
         }
-        const _align = _alignOf(_column) ?? (cell.date ? 'center' : undefined)
-        const _wrap = typeof _value.value === 'string' && _value.value.includes('\n')
-        const _indent = part === 'body' && c === table.treeColumn ? Math.min(15, _levels?.[i] ?? 0) : 0
-        return _cell(_r, c, _value, styles.id({ numFmt: _fmt, part, align: _align, wrap: _wrap, ...(_indent ? { indent: _indent } : {}) }))
+        // 묶음 이름은 숫자 칸에 들어가도 왼쪽부터 (옆 빈 칸으로 넘쳐 보이게)
+        const _align = _isGroup && typeof cell.value === 'string' ? 'left' : _alignOf(_column) ?? (cell.date ? 'center' : undefined)
+        const _wrap = !_isGroup && typeof _value.value === 'string' && _value.value.includes('\n')
+        const _indent = (part === 'body' && c === table.treeColumn) || (_isGroup && typeof cell.value === 'string') ? Math.min(15, _levels?.[i] ?? 0) : 0
+        return _cell(_r, c, _value, styles.id({ numFmt: _fmt, part: _isGroup ? 'foot' : part,align: _align, wrap: _wrap, ...(_indent ? { indent: _indent } : {}) }))
       })
       // 트리: 자식 행을 엑셀 개요(행 묶기)로 — 왼쪽 [-]/[+]로 접고 펼침
       const _level = part === 'body' ? Math.min(7, _levels?.[i] ?? 0) : 0
@@ -217,8 +230,7 @@ function sheetXml(table: ExportTable, styles: Styles): string {
     `<selection pane="${_xSplit ? 'bottomRight' : 'bottomLeft'}" activeCell="${_ref(_ySplit, _xSplit)}" sqref="${_ref(_ySplit, _xSplit)}"/>`
   const _last = _headerRows + table.body.length + table.foot.length
   const _dimension = `A1:${_ref(Math.max(0, _last - 1), Math.max(0, _columns.length - 1))}`
-  // 거르기 단추: 본문에 병합이 없을 때만 (병합 칸과 엑셀 거르기는 잘 안 맞음)
-  const _filter = !table.merges.length && table.body.length && _columns.length ? `<autoFilter ref="${_ref(_headerRows - 1, 0)}:${_ref(_headerRows + table.body.length - 1, _columns.length - 1)}"/>` : ''
+  const _filter = hasFilter(table) ? `<autoFilter ref="${_ref(_headerRows - 1, 0)}:${_ref(_headerRows + table.body.length - 1, _columns.length - 1)}"/>` : ''
 
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -247,7 +259,7 @@ export function xlsxParts(table: ExportTable): Record<string, string> {
   const _styles = new Styles(argbOf(table.headerFill) ?? 'FFEEF1F5', argbOf(table.headerColor))
   const _sheet = sheetXml(table, _styles)
   const _sheetName = sheetNameOf(table.sheetName)
-  const _filterName = !table.merges.length && table.body.length && table.columns.length
+  const _filterName = hasFilter(table)
     ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xmlText(_sheetName.replace(/'/g, "''"))}'!$A$${table.headerRows}:$${columnName(table.columns.length - 1)}$${table.headerRows + table.body.length}</definedName></definedNames>`
     : ''
   return {

@@ -1,5 +1,7 @@
 import { groupPath, MAX_GROUP_DEPTH } from './columnOrder.js'
+import type { GridFilters } from './filter.js'
 import { normalizeTableAppearance } from './layers.js'
+import { MAX_ROW_GROUPS } from './rowGroup.js'
 import { isSelectColumn } from './selection.js'
 import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, ResolvedColumn } from './types.js'
 
@@ -124,6 +126,7 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   if (typeof _object.groupHeader === 'boolean') _result.groupHeader = _object.groupHeader
   if (typeof _object.headerRows === 'number' && [1, 2, 3].includes(_object.headerRows)) _result.headerRows = _object.headerRows
   if (_object.treeView === 'tree' || _object.treeView === 'flat') _result.treeView = _object.treeView
+  if (Array.isArray(_object.groupBy)) _result.groupBy = _object.groupBy.filter((k): k is string => typeof k === 'string').slice(0, MAX_ROW_GROUPS)
   if (typeof _object.merge === 'boolean') _result.merge = _object.merge
   if (typeof _object.summary === 'boolean') _result.summary = _object.summary
   if (_object.appearance && typeof _object.appearance === 'object') _result.appearance = normalizeTableAppearance(_object.appearance)
@@ -133,12 +136,14 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
     if (_strike.length) _result.marks = { strike: _strike }
   }
   if (_object.filters && typeof _object.filters === 'object' && !Array.isArray(_object.filters)) {
-    const _filters: Record<string, { text?: string; values?: string[] }> = {}
+    const _filters: GridFilters = {}
+    const _texts = (list: unknown[]) => list.filter((v): v is string => typeof v === 'string')
     for (const [key, raw] of Object.entries(_object.filters as Record<string, unknown>)) {
       if (!raw || typeof raw !== 'object') continue
       const _entry = raw as Record<string, unknown>
       if (typeof _entry.text === 'string' && _entry.text.trim()) _filters[key] = { text: _entry.text }
-      else if (Array.isArray(_entry.values)) _filters[key] = { values: _entry.values.filter((v): v is string => typeof v === 'string') }
+      else if (Array.isArray(_entry.values)) _filters[key] = { values: _texts(_entry.values) }
+      else if (Array.isArray(_entry.except)) _filters[key] = { except: _texts(_entry.except) }
     }
     if (Object.keys(_filters).length) _result.filters = _filters
   }

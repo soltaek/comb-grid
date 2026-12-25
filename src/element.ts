@@ -46,7 +46,7 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
     if (this.core) return
     // 컬럼이 아직 없어도 만든다 (나중에 columns를 넣으면 그린다)
     this.core = new CombGrid<R>(this, { ...this.readAttributes(), ...this.#options, columns: this.#columns, rows: this.#rows } as CombGridOptions<R>)
-    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'upload', 'imageError', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
+    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'upload', 'imageError', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'groupChange', 'groupToggle','cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
     for (const _name of _names) {
       this.core.on(_name, (detail) => {
         if (_name === 'rowsChange') this.#rows = (detail as CombGridEvents<R>['rowsChange']).rows
@@ -60,9 +60,11 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
     this.core = null
   }
 
-  attributeChangedCallback(): void {
-    // .options가 속성보다 앞선다 (붙을 때와 같은 순서). 안 그러면 속성 하나만 바꿔도 .options로 준 값이 풀린다
-    this.update({ ...this.readAttributes(), ...this.#options })
+  attributeChangedCallback(name: string): void {
+    // .options가 속성보다 앞선다 (붙을 때와 같은 순서). 안 그러면 속성 하나만 바꿔도 .options로 준 값이 풀린다.
+    // 속성을 지우면 그 옵션도 지운다 (sort-mode → sortMode)
+    const _option = name.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase())
+    this.update({ [_option]: undefined, ...this.readAttributes(), ...this.#options })
   }
 
   private update(patch: Partial<CombGridOptions<R>>): void {

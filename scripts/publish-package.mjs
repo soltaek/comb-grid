@@ -1,6 +1,6 @@
-// package/latest·package/debug를 npm에 올린다.
+// package/latest·package/debug를 npm 대기함(staged)에 올린다. npmjs.com의 Staged Packages에서 사람이 승인해야 공개된다.
 //   node scripts/publish-package.mjs            확인만 (--dry-run)
-//   node scripts/publish-package.mjs --publish  실제로 올림. GitHub Actions의 main에서만 된다 (출처 증명이 붙어야 하므로)
+//   node scripts/publish-package.mjs --publish  대기함에 올림. GitHub Actions의 main에서만 된다 (출처 증명이 붙어야 하므로)
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -28,13 +28,13 @@ const _published = [JSON.parse(execSync(`npm view ${NAME} versions --json`, { en
 // latest를 마지막에 올리므로, latest가 있으면 그 버전은 끝난 것이다. 옛 버전 번호로 지금 소스를 올리지 않게 멈춘다
 if (_isReal && _published.includes(VERSION)) stop(`${VERSION} is already on npm. Raise the version in package.json first.`)
 
-// debug를 먼저: 여기서 막히면 모두가 받는 latest는 그대로다. 하나만 올라간 채 멈췄으면 다시 실행할 때 나머지만 올린다
+// 대기 중인 버전은 위 목록에 안 나온다. 같은 버전이 대기함에 남아 있으면 npm이 거절하므로, 다시 올리려면 npmjs.com에서 먼저 Reject 한다
 for (const tag of ['debug', 'latest']) {
   const { version: _version } = JSON.parse(read(`package/${tag}/package.json`))
   if (_published.includes(_version)) {
     console.log(`${NAME}@${_version} is already on npm, skipped`)
     continue
   }
-  execSync(`npm publish ./package/${tag} --tag ${tag} --access public ${_isReal ? '--provenance' : '--dry-run'}`, { cwd: ROOT, stdio: 'inherit' })
-  console.log(`${NAME}@${_version} ${_isReal ? 'published' : 'checked (nothing was published)'}`)
+  execSync(`npm stage publish ./package/${tag} --tag ${tag} --access public ${_isReal ? '--provenance' : '--dry-run'}`, { cwd: ROOT, stdio: 'inherit' })
+  console.log(`${NAME}@${_version} ${_isReal ? 'staged: approve it on npmjs.com (Staged Packages)' : 'checked (nothing was uploaded)'}`)
 }

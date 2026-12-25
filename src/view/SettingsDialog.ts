@@ -14,7 +14,7 @@ import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/ty
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
 import { getLocale } from '../i18n/index.js'
 
-/** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 언어·설정 관리 */
+/** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 일반 */
 export type SettingsSection = 'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'
 /** 처음 열 묶음. 예전 이름 view(→ 모양)·paging·table·card(→ 페이지·합계·카드)도 받음 */
 export type SettingsTab = SettingsSection | 'view' | 'paging' | 'table' | 'card'
@@ -68,7 +68,7 @@ export interface SettingsTarget<R = AnyRow> {
     /** 개발자가 툴바에 적은 단추 (안 골랐을 때 보이는 것) */
     listedTools?: ToolbarItem[]
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
-    fallback: { striped: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
+    fallback: { striped: boolean; rowNumbers: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
     /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
     siteFontSize: number
     change(patch: Partial<Appearance>): void
@@ -165,11 +165,13 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _main = buildElement('div', { className: 'cg-set-main' })
   const _nav = buildElement('nav', { className: 'cg-set-nav', 'aria-label': _texts.settingsTitle })
   const _content = buildElement('div', { className: 'cg-set-content' })
+  /** 내용 머리: 지금 연 화면의 이름과 그 화면만 되돌리는 [초기화] */
+  const _contentHead = buildElement('div', { className: 'cg-set-content-head' })
   const _contentTitle = buildElement('h3', { className: 'cg-set-content-title' })
   const _panel = buildElement('div', { className: 'cg-set-panel', role: 'region' })
   const _foot = buildElement('div', { className: 'cg-chooser-foot' })
   const _search = buildElement('input', { type: 'search', className: 'cg-set-search', placeholder: _texts.settingsSearch, 'aria-label': _texts.settingsSearch, 'data-key': 'search' })
-  _content.append(_contentTitle, _panel)
+  _content.append(_contentHead, _panel)
   _main.append(...(_hasNav ? [_nav] : []), _content)
   _body.append(_head, _main, _foot)
   _dialog.append(_body)
@@ -219,7 +221,17 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _choice = <K extends AppearanceKey>(key: K, label: string, choices: { value: NonNullable<Appearance[K]> & (string | number | boolean); text: string }[], fallback: NonNullable<Appearance[K]>) =>
     _choiceRow(key, label, choices, _settingOf(key, fallback) as Setting<NonNullable<Appearance[K]> & (string | number | boolean)>, (value) => _change({ [key]: value } as Partial<Appearance>))
   const _onOffChoices = [{ value: true, text: _texts.valueOn }, { value: false, text: _texts.valueOff }]
-  const _onOff = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'askConfirm' | 'viewSwitch', label: string, fallback: boolean) => _choice(key, label, _onOffChoices, fallback)
+  const _onOff = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'askConfirm' | 'viewSwitch' | 'rowNumbers', label: string, fallback: boolean) => _choice(key, label, _onOffChoices, fallback)
+  const _rowNumbersRow = () => _onOff('rowNumbers', _texts.viewRowNumbers, _a!.fallback.rowNumbers)
+  /** 행 번호: 컬럼 화면이 있으면 그 화면의 체크 하나로, 없으면 스타일 화면의 줄로 */
+  const _numberCheck = _a && _columnPanel ? buildElement('input', { type: 'checkbox', 'data-key': 'rowNumbers' }) : null
+  if (_numberCheck) {
+    _numberCheck.addEventListener('change', () => {
+      const _base = _settingOf('rowNumbers', _a!.fallback.rowNumbers).base
+      _change({ rowNumbers: _numberCheck.checked === _base ? undefined : _numberCheck.checked })
+    })
+    _columnPanel!.addCheck(buildElement('label', { className: 'cg-set-check' }, [_numberCheck, ' ', _texts.viewRowNumbers]))
+  }
   const _tableOnOff = (key: 'tree' | 'merge' | 'summary', label: string): HTMLElement[] => {
     const _setting = _t?.get()[key]
     return _setting ? [_choiceRow(key, label, _onOffChoices, _setting, (value) => _setTable({ [key]: value }))] : []
@@ -228,7 +240,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
 
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
-    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
+    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', ...(_numberCheck ? [] : ['rowNumbers' as const]), 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
     text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
     page: ['pagingStyle', 'pagerPosition', 'summaryPosition', 'viewSwitch', 'cardSize'],
     action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'handleSize', 'enterMove', 'askConfirm'],
@@ -244,6 +256,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _resetSection = (section: SettingsSection) => {
     if (section === 'columns') {
       _columnPanel?.reset()
+      if (_numberCheck) _change({ rowNumbers: undefined })
       return
     }
     const _tableKeys = (_tableKeysOf[section] ?? []).filter((key) => _t?.get()[key]?.own !== undefined)
@@ -456,6 +469,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       ...(_now().gridLines !== 'none' ? [_choice('lineTone', _texts.viewLineTone, [{ value: 'light', text: _texts.toneLight }, { value: 'normal', text: _texts.toneNormal }, { value: 'strong', text: _texts.toneStrong }], 'normal')] : []),
       _sortColorRow(),
       _onOff('striped', _texts.viewStriped, _a.fallback.striped),
+      ...(_numberCheck ? [] : [_rowNumbersRow()]),
       _onOff('currentRow', _texts.viewCurrentRow, false),
       _choice('sortIndicator', _texts.viewSortAlways, [{ value: 'always', text: _texts.valueOn }, { value: 'active', text: _texts.valueOff }], _a.fallback.sortAlways ? 'always' : 'active'),
       ..._toolbarRows(),
@@ -547,7 +561,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     ]
   }
 
-  // ------------------------------------------------------------------ 언어·설정 관리
+  // ------------------------------------------------------------------ 일반
 
   const _languageRow = (): HTMLElement[] => {
     const _l = _a?.language
@@ -621,13 +635,13 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     more: () => [..._languageRow(), ..._mineRow(), ..._resetAllRow()],
   }
 
-  /** 설정 찾기: 컬럼·내 세팅 밖의 모든 줄에서 글자가 맞는 것만 (묶음 이름을 붙여 보임) */
+  /** 설정 찾기: 내 세팅과 컬럼 목록 밖의 모든 줄에서 글자가 맞는 것만 (묶음 이름을 붙여 보임) */
   const _searchResults = (): HTMLElement[] => {
     const _needle = _query.trim().toLowerCase()
     const _found: HTMLElement[] = []
     for (const section of _sections) {
-      if (section === 'columns' || section === 'preset') continue
-      const _rows = _build[section]().filter((part) => !part.classList.contains('cg-set-scope') && (part.textContent ?? '').toLowerCase().includes(_needle))
+      if (section === 'preset') continue
+      const _rows = (section === 'columns' ? (_numberCheck ? [_rowNumbersRow()] : []) : _build[section]()).filter((part) => !part.classList.contains('cg-set-scope') && (part.textContent ?? '').toLowerCase().includes(_needle))
       if (!_rows.length) continue
       _found.push(_button(`${_sectionLabel[section]} ›`, () => _go(section), 'cg-set-result-head', `go:${section}`), ..._rows)
     }
@@ -661,10 +675,10 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       buildElement('span', { className: 'cg-set-nav-arrow', 'aria-hidden': 'true', text: '›' }),
     ])
     // 휴대폰 목록 화면에서 찾으면 결과를 목록 자리에 (넓은 화면에서는 오른쪽 내용 자리에)
-    _nav.replaceChildren(
-      _search,
-      ...(searching && _isPhone() ? _searchResults() : _sections.map(_item)),
-    )
+    // 찾기 칸은 떼지 않고 그 아래만 바꾼다 (떼면 커서가 나가고 한글 조합이 끊긴다)
+    if (_search.parentNode !== _nav) _nav.replaceChildren(_search)
+    while (_search.nextSibling) _search.nextSibling.remove()
+    _nav.append(...(searching && _isPhone() ? _searchResults() : _sections.map(_item)))
   }
 
   const _draw = () => {
@@ -680,22 +694,32 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       buildElement('h2', { className: 'cg-chooser-title', text: !_hasNav && _section === 'columns' ? _texts.chooserTitle : _texts.settingsTitle }),
     )
     if (_hasNav) _drawNav(_searching)
+    if (_numberCheck) {
+      const _setting = _settingOf('rowNumbers', _a!.fallback.rowNumbers)
+      _numberCheck.checked = _setting.own ?? _setting.base
+    }
     const _showResults = _searching && !_isPhone()
     _contentTitle.textContent = _showResults ? `${_texts.settingsSearch}: ${_query.trim()}` : _sectionLabel[_section]
-    _contentTitle.hidden = !_hasNav
+    const _isListOnly = _atList && _isPhone()
+    const _canReset = !_searching && _section !== 'more' && _section !== 'preset' && !_isListOnly
+    const _resetButton = _canReset ? [_button(_section === 'columns' ? _texts.chooserReset : _texts.tabReset, () => _resetSection(_section), 'cg-chooser-reset', 'reset')] : []
+    // 화면이 하나뿐인 창은 창 제목이 곧 화면 이름이라, 내용 머리 없이 [초기화]를 발에 둔다
+    _contentHead.hidden = !_hasNav
+    if (_hasNav) {
+      _resetButton[0]?.setAttribute('aria-label', `${_resetButton[0].textContent}: ${_sectionLabel[_section]}`)
+      _contentHead.replaceChildren(_contentTitle, ..._resetButton)
+    }
     _panel.classList.toggle('cg-set-panel-columns', !_showResults && _section === 'columns')
     if (_showResults) _panel.replaceChildren(..._searchResults())
     else if (_section === 'columns') {
       if (_panel.firstChild !== _columnPanel!.element) _panel.replaceChildren(_columnPanel!.element)
     } else _panel.replaceChildren(..._build[_section]())
     if (_section !== 'columns' || _showResults) _panel.scrollTop = _scroll
-    // 발: 늘 보임 (스크롤 밖). 묶음 기본으로 · 취소 · 저장
-    const _isListOnly = _atList && _isPhone()
-    const _canReset = !_searching && _section !== 'more' && _section !== 'preset' && !_isListOnly
+    // 발: 늘 보임 (스크롤 밖). 창 전체의 취소 · 저장
     // 내 세팅에서 한 일은 바로 저장되므로 거기서는 안내를 빼 둔다
     const _hasHint = _hasNav && (_searching || _isListOnly || _section !== 'preset')
     _foot.replaceChildren(
-      ...(_canReset ? [_button(_section === 'columns' ? _texts.chooserReset : _texts.tabReset, () => _resetSection(_section), 'cg-chooser-reset', 'reset')] : []),
+      ...(_hasNav ? [] : _resetButton),
       _hasHint ? buildElement('p', { className: 'cg-set-save-hint', text: _texts.saveHint }) : buildElement('span', { className: 'cg-chooser-space' }),
       _button(_texts.chooserCancel, () => _close(false), undefined, 'cancel'),
       _button(_hasNav ? _texts.settingsSave : _texts.chooserApply, () => _close(true), 'cg-chooser-apply', 'save'),

@@ -443,19 +443,26 @@ test('설정 창 컬럼: 빼면 숨긴 컬럼으로, 누르면 자기 묶음 끝
   assert.deepEqual(saved.value.columns.map((c) => [c.key, c.visible]), [['no', true], ['day', true], ['who', false], ['name', true], ['price', true], ['state', true]])
 })
 
-test('설정 창 컬럼: 머리글은 맨 위에 남는 줄 이름으로 고른다', () => {
-  const _names = () => [...document.querySelectorAll('dialog [data-key^="header-rows:"]')].map((x) => x.textContent)
+test('설정 창 컬럼: 머리글 묶음 줄을 체크로 켜고 끈다', () => {
+  const _names = () => [...document.querySelectorAll('dialog .cg-chooser-options label')].map((x) => x.textContent.trim())
+  const _checks = () => [...document.querySelectorAll('dialog [data-key^="header-rows:"]')].map((x) => x.checked)
   const { host, saved } = openGrouped()
   const _heads = () => [...host.querySelectorAll('thead th')].map((x) => x.textContent.trim())
-  assert.deepEqual(_names(), ['대분류', '중분류', '분류'])
+  assert.deepEqual(_names(), ['대분류', '중분류'])
+  assert.deepEqual(_checks(), [true, true])
   press('header-rows:2')
+  assert.deepEqual(_checks(), [false, false])
+  press('header-rows:3')
+  assert.deepEqual(_checks(), [true, true])
+  press('header-rows:3')
+  assert.deepEqual(_checks(), [false, true])
   assert.equal(_heads().some((x) => x.startsWith('거래') && !x.startsWith('거래처')), false)
   assert.equal(_heads().some((x) => x.startsWith('주문')), true)
   press('save')
   assert.equal(saved.value.headerRows, 2)
   const _single = makeGrid({ grid: { columns: [{ key: 'id', title: '번호', group: '기본' }, { key: 'name', title: '이름' }] } })
   _single.grid.openSettings()
-  assert.deepEqual(_names(), ['대분류', '분류'])
+  assert.deepEqual(_names(), ['대분류'])
   press('cancel')
 })
 
@@ -646,6 +653,116 @@ test('설정 창: 저장 안내는 아래 단추 줄에, 바로 저장되는 내
   press('nav:look')
   assert.equal(_hint(), '[저장]을 눌러야 저장됩니다.')
   press('cancel')
+})
+
+test('설정 창: [초기화]는 화면 제목 옆에 있고 그 화면만 되돌린다', () => {
+  const { grid, saved } = makeGrid({ saved: { v: 1, appearance: { v: 1, fontSize: 'large', striped: false, dev: [] } } })
+  const _reset = () => document.querySelector('dialog .cg-set-content-head > [data-key="reset"]')
+  grid.openSettings('look')
+  assert.equal(document.querySelector('dialog .cg-set-content-title').textContent, '스타일')
+  assert.equal(_reset().textContent, '초기화')
+  assert.equal(_reset().getAttribute('aria-label'), '초기화: 스타일')
+  assert.equal(document.querySelector('dialog .cg-chooser-foot [data-key="reset"]'), null)
+  press('nav:columns')
+  assert.equal(_reset().textContent, '초기화')
+  for (const section of ['preset', 'more']) {
+    press(`nav:${section}`)
+    assert.equal(_reset(), null)
+  }
+  press('nav:look')
+  press('reset')
+  press('save')
+  assert.equal(saved.value.appearance.fontSize, 'large')
+  assert.equal(saved.value.appearance.striped, undefined)
+})
+
+/** 칸이 화면에서 한 번이라도 떼어지면 한글 조합이 끊긴다 */
+const watchRemoved = (el) => {
+  const _records = new window.MutationObserver(() => {})
+  _records.observe(document.body, { childList: true, subtree: true })
+  return () => _records.takeRecords().some((r) => [...r.removedNodes].some((n) => n === el || n.contains(el)))
+}
+
+test('설정 찾기: 글자를 치는 동안 찾기 칸을 떼지 않는다 (한글 조합·커서 유지)', () => {
+  const { grid } = makeGrid()
+  grid.openSettings('look')
+  const _search = document.querySelector('dialog .cg-set-search')
+  _search.focus()
+  const _wasRemoved = watchRemoved(_search)
+  for (const text of ['ㄴ', '나', '날', '날짜']) {
+    _search.value = text
+    _search.dispatchEvent(new window.Event('input', { bubbles: true }))
+    assert.equal(document.activeElement, _search)
+  }
+  assert.equal(_wasRemoved(), false)
+  assert.ok(document.querySelector('dialog .cg-set-results'))
+  press('cancel')
+})
+
+test('필터 칸: 치는 동안 행이 0이 되어 머리글을 다시 그려도 그 칸은 떼지 않는다', () => {
+  const { grid } = makeGrid({ grid: { filterRow: true } })
+  const _input = [...document.querySelectorAll('.cg-filter-input')].at(-1)
+  const _key = _input.dataset.filterKey
+  const _table = _input.closest('table')
+  _input.focus()
+  const _wasRemoved = watchRemoved(_input)
+  for (const text of ['없는값', '']) {
+    _input.value = text
+    grid.setFilters(text ? { [_key]: { text } } : {})
+    assert.equal(document.activeElement, _input)
+    assert.equal(_table.querySelectorAll('thead').length, 1)
+    assert.equal(_table.querySelectorAll('.cg-filter-row').length, 1)
+    assert.equal(_table.firstElementChild.tagName, 'THEAD')
+    assert.equal([..._table.tHead.rows].at(-1).className, 'cg-filter-row')
+  }
+  assert.equal(_wasRemoved(), false)
+})
+
+const numbersOf = (host) => [...host.querySelectorAll('tbody > tr.cg-row > .cg-num')].map((x) => Number(x.textContent))
+
+test('행 번호: 컬럼 화면의 체크로 켜고 끈다. 개발자가 켠 표에서도 끌 수 있다', () => {
+  const _check = () => document.querySelector('dialog .cg-chooser-tools input[data-key="rowNumbers"]')
+  const _a = makeGrid()
+  assert.equal(_a.host.querySelector('.cg-num'), null)
+  _a.grid.openSettings('columns')
+  assert.equal(_check().checked, false)
+  press('rowNumbers')
+  assert.equal(_check().checked, true)
+  assert.ok(numbersOf(_a.host).length > 1)
+  assert.deepEqual(numbersOf(_a.host), numbersOf(_a.host).map((_, i) => i + 1))
+  press('nav:look')
+  assert.equal(document.querySelector('dialog [data-key^="rowNumbers"]'), null)
+  press('save')
+  assert.equal(_a.saved.value.appearance.rowNumbers, true)
+  _a.grid.openSettings('columns')
+  assert.equal(_check().checked, true)
+  press('reset')
+  assert.equal(_check().checked, false)
+  assert.equal(_a.host.querySelector('.cg-num'), null)
+  press('cancel')
+  assert.ok(_a.host.querySelector('.cg-num'))
+  const _b = makeGrid({ grid: { rowNumbers: true } })
+  _b.grid.openSettings('columns')
+  assert.equal(_check().checked, true)
+  press('rowNumbers')
+  press('save')
+  assert.equal(_b.host.querySelector('.cg-num'), null)
+  assert.equal(_b.saved.value.appearance.rowNumbers, false)
+})
+
+test('행 번호: 설정 찾기에서도 나오고 켤 수 있다', () => {
+  const _a = makeGrid()
+  _a.grid.openSettings()
+  const _input = document.querySelector('dialog [data-key="search"]')
+  _input.value = '번호'
+  _input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  assert.ok(document.querySelector('dialog [data-key="go:columns"]'))
+  press('rowNumbers:true')
+  assert.ok(_a.host.querySelector('.cg-num'))
+  press('go:columns')
+  assert.equal(document.querySelector('dialog .cg-chooser-tools input[data-key="rowNumbers"]').checked, true)
+  press('cancel')
+  assert.equal(_a.host.querySelector('.cg-num'), null)
 })
 
 test('설정 창 모두 처음으로: 컬럼·모양은 지우고 필터·취소선은 남긴다, 취소하면 되돌아간다', () => {

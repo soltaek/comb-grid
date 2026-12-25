@@ -25,19 +25,25 @@ export function rangeSelect(selected: readonly string[], ordered: readonly strin
   const _keyIndex = ordered.indexOf(key)
   if (_anchorIndex < 0 || _keyIndex < 0) return toggleKey(selected, key, 'multi')
   const _range = ordered.slice(Math.min(_anchorIndex, _keyIndex), Math.max(_anchorIndex, _keyIndex) + 1)
-  if (shouldSelect) return [...selected, ..._range.filter((k) => !selected.includes(k))]
-  return selected.filter((k) => !_range.includes(k))
+  return shouldSelect ? union(selected, _range) : without(selected, _range)
+}
+
+// 수만 행도 고를 수 있어 배열 대신 Set으로 찾는다
+const union = (list: readonly string[], more: readonly string[]) => [...new Set([...list, ...more])]
+const without = (list: readonly string[], remove: readonly string[]) => {
+  const _remove = new Set(remove)
+  return list.filter((k) => !_remove.has(k))
 }
 
 /** 머리글 "전체 선택" 상태 */
 export function allState(selected: readonly string[], selectable: readonly string[]): 'none' | 'some' | 'all' {
   if (!selectable.length) return 'none'
-  const _selectedCount = selectable.filter((k) => selected.includes(k)).length
+  const _selected = new Set(selected)
+  const _selectedCount = selectable.filter((k) => _selected.has(k)).length
   return _selectedCount === 0 ? 'none' : _selectedCount === selectable.length ? 'all' : 'some'
 }
 
 /** 머리글 "전체 선택" 누름: 모두 켜져 있으면 이 목록만 끄고, 아니면 이 목록을 모두 켠다 (다른 페이지에서 고른 것은 그대로) */
 export function toggleAll(selected: readonly string[], selectable: readonly string[]): string[] {
-  if (allState(selected, selectable) === 'all') return selected.filter((k) => !selectable.includes(k))
-  return [...selected, ...selectable.filter((k) => !selected.includes(k))]
+  return allState(selected, selectable) === 'all' ? without(selected, selectable) : union(selected, selectable)
 }
