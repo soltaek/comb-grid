@@ -4,8 +4,13 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ## Unreleased
 
+### Check when upgrading
+
+- Headers are now centered by default. Before, a header followed the alignment of its cells. `headerAlign: 'cell'` on the grid brings that back.
+
 ### Fixed
 
+- `settings: false` still wrote the view settings (font size, theme, saved looks) to `localStorage`. Nothing is written now, and the settings window says that changes last until the page is closed. To keep only the view settings, give `appearanceStore`.
 - `validate()` skipped the required check on an existing row once all its editable cells were emptied, so the row could be saved blank. Now only rows that have not been filled in yet are skipped.
 - `setPage()` with a page that does not exist reported the requested number in `pageChange`. It now reports the page the grid moves to. With server paging this needs `total`.
 - `addChildRow()` wrote the parent key as text when `rowKey` is a function that returns a number.

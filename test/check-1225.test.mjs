@@ -378,3 +378,37 @@ test('Vue: 글자 옵션의 빈 글자는 그대로, 값 없는 속성은 true',
   assert.deepEqual([grid.options.emptyText, grid.options.readOnly], ['', true])
   app.unmount()
 })
+
+// ---- 머리글 정렬, 저장하지 않는 표
+
+const headOf = (grid, col) => grid.view.table.querySelector(`thead th[data-col="${col}"]`).style.textAlign
+
+test('머리글은 가운데가 기본이고 cell이면 칸 정렬을 따른다', () => {
+  const list = [{ key: 'name', title: '이름' }, { key: 'qty', title: '수량', editor: 'number' }, { key: 'memo', title: '메모', headerAlign: 'left' }]
+  const plain = make({ columns: list, rows: rowsOf(2) })
+  assert.deepEqual([0, 1, 2].map((c) => headOf(plain, c)), ['center', 'center', 'left'])
+  const cells = make({ columns: list, rows: rowsOf(2), headerAlign: 'cell' })
+  assert.deepEqual([0, 1, 2].map((c) => headOf(cells, c)), ['', 'right', 'left'])
+  plain.destroy(); cells.destroy()
+})
+
+test('settings: false면 보기 설정도 브라우저에 남기지 않는다', () => {
+  localStorage.clear()
+  const memory = make({ columns, rows: rowsOf(2) })
+  assert.ok(memory.savePreset('내 모양'))
+  assert.equal(memory.getPresets().presets.length, 1, '이 페이지에서는 쓸 수 있다')
+  assert.equal(localStorage.length, 0)
+  const dialog = memory.openSettings()
+  assert.match(document.querySelector('dialog[open]').textContent, /페이지를 닫으면 기본값으로/)
+  dialog.close(); memory.destroy()
+})
+
+test('appearanceStore를 주면 settings: false여도 보기 설정은 저장한다', () => {
+  localStorage.clear()
+  const saved = []
+  const grid = make({ columns, rows: rowsOf(2), appearanceGroup: 'kept', appearanceStore: { load: () => null, save: (id, value) => { saved.push([id, value]) } } })
+  grid.savePreset('내 모양')
+  assert.equal(saved.length, 1)
+  assert.equal(localStorage.length, 1)
+  grid.destroy(); localStorage.clear()
+})
