@@ -100,13 +100,14 @@ export function CombGrid<R = AnyRow>(props: CombGridProps<R>) {
   }, [])
 
   // props 객체는 부모가 다시 그릴 때만 바뀐다 (포털 state로 이 부품만 다시 그릴 때는 그대로)
-  const _first = useRef(true)
+  const _last = useRef<CombGridProps<R> | null>(null)
   useLayoutEffect(() => {
-    if (_first.current) {
-      _first.current = false
-      return
-    }
-    _gridRef.current?.setOptions(_toCore(props))
+    const _before = _last.current
+    _last.current = props
+    if (!_before) return
+    // 이번에 빠진 prop은 undefined로 넘겨 기본값으로 되돌린다
+    const _removed = Object.fromEntries(Object.keys(_before).filter((name) => !(name in props)).map((name) => [name, undefined]))
+    _gridRef.current?.setOptions({ ..._removed, ..._toCore(props) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props])
 

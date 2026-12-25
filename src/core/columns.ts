@@ -1,4 +1,5 @@
 import { groupPath, MAX_GROUP_DEPTH } from './columnOrder.js'
+import type { GridFilters } from './filter.js'
 import { normalizeTableAppearance } from './layers.js'
 import { MAX_ROW_GROUPS } from './rowGroup.js'
 import { isSelectColumn } from './selection.js'
@@ -144,12 +145,14 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
     if (_strike.length) _result.marks = { strike: _strike }
   }
   if (_object.filters && typeof _object.filters === 'object' && !Array.isArray(_object.filters)) {
-    const _filters: Record<string, { text?: string; values?: string[] }> = {}
+    const _filters: GridFilters = {}
+    const _texts = (list: unknown[]) => list.filter((v): v is string => typeof v === 'string')
     for (const [key, raw] of Object.entries(_object.filters as Record<string, unknown>)) {
       if (!raw || typeof raw !== 'object') continue
       const _entry = raw as Record<string, unknown>
       if (typeof _entry.text === 'string' && _entry.text.trim()) _filters[key] = { text: _entry.text }
-      else if (Array.isArray(_entry.values)) _filters[key] = { values: _entry.values.filter((v): v is string => typeof v === 'string') }
+      else if (Array.isArray(_entry.values)) _filters[key] = { values: _texts(_entry.values) }
+      else if (Array.isArray(_entry.except)) _filters[key] = { except: _texts(_entry.except) }
     }
     if (Object.keys(_filters).length) _result.filters = _filters
   }

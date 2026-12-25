@@ -12,22 +12,22 @@ import { imageCellValue, imageText } from './images.js'
  * 엑셀에서 복사한 글(탭 구분)을 행·칸으로 나눈다.
  * 엑셀은 칸 안에 줄바꿈(Alt+Enter)이나 큰따옴표가 있으면 그 칸을 "..."로 감싸고, 안의 "는 ""로 적는다.
  * 줄 단위로 자르면 그런 칸이 두 줄로 쪼개지므로 글자 단위로 읽는다.
+ * 칸 끝에 닫는 "가 없으면 감싼 칸이 아니라 "로 시작하는 보통 글자다(뒤 칸까지 삼키지 않게).
  */
 export function parseTsv(text: string): string[][] {
   const _rows: string[][] = []
   let _row: string[] = []
   let _cell = ''
-  let _quoted = false
   let _position = 0
+  const _wrapped = /"([^"]*(?:""[^"]*)*)"(?=[\t\n]|$)/y
   const _source = text.replace(/\r\n?/g, '\n')
   while (_position < _source.length) {
     const _char = _source[_position]
-    if (_quoted) {
-      if (_char === '"' && _source[_position + 1] === '"') { _cell += '"'; _position += 2; continue }
-      if (_char === '"') { _quoted = false; _position++; continue }
-      _cell += _char; _position++; continue
+    if (_char === '"' && _cell === '') { // 칸 첫 글자의 "만 감싸기 시작
+      _wrapped.lastIndex = _position
+      const _match = _wrapped.exec(_source)
+      if (_match) { _cell = _match[1].replace(/""/g, '"'); _position = _wrapped.lastIndex; continue }
     }
-    if (_char === '"' && _cell === '') { _quoted = true; _position++; continue } // 칸 첫 글자의 "만 감싸기 시작
     if (_char === '\t') { _row.push(_cell); _cell = ''; _position++; continue }
     if (_char === '\n') { _row.push(_cell); _rows.push(_row); _row = []; _cell = ''; _position++; continue }
     _cell += _char; _position++
@@ -178,7 +178,18 @@ export function formatValue(column: CombGridColumn<AnyRow>, value: unknown): str
   }
   if (column.editor === 'select') return optionLabel(column, value)
   if (column.editor === 'image') return imageText(value)
+  if (value instanceof Date) return dateText(value)
   return String(value)
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** Date → 현지 'YYYY-MM-DD' (시각이 0시가 아니면 ' HH:mm:ss'까지). 없는 날짜면 '' */
+export function dateText(date: Date): string {
+  if (Number.isNaN(date.getTime())) return ''
+  const _day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  const _hasTime = date.getHours() || date.getMinutes() || date.getSeconds()
+  return _hasTime ? `${_day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : _day
 }
 
 /** 사용자 보기 설정의 값 표시 (빈 값 표시·날짜 모양). 화면용 — 복사·엑셀은 원래 값 */
@@ -195,8 +206,8 @@ const isDateColumn = (column: CombGridColumn<AnyRow>) => column.editor === 'date
 /** 화면에 보일 글자: formatValue + 날짜 모양 + 빈 값 표시 */
 export function displayText(column: CombGridColumn<AnyRow>, value: unknown, display?: DisplayOptions): string {
   let _text = formatValue(column, value)
-  if (display?.date && typeof value === 'string' && isDateColumn(column)) {
-    const _match = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(value)
+  if (display?.date && (typeof value === 'string' || value instanceof Date) && isDateColumn(column)) {
+    const _match = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(_text)
     if (_match) {
       const [, _y, _m, _d, _rest] = _match
       _text = display.date === 'dot' ? `${_y}.${_m}.${_d}${_rest}` : display.date === 'slash' ? `${_y}/${_m}/${_d}${_rest}` : `${_y.slice(2)}.${_m}.${_d}${_rest}`
@@ -214,10 +225,10 @@ export const isBlank = (v: unknown) => v === null || v === undefined || (typeof 
 /** 값 검사: 형식 → 필수 → 컬럼 validate 순서. 문제가 없으면 undefined */
 export function checkValue<R>(column: CombGridColumn<R>, value: unknown, row: R, texts: EditTexts = DEFAULT_EDIT_TEXTS): string | undefined {
   const _edit = column.editor ?? 'text'
-  // 형식 검사: 이미 바뀐 값(숫자·참거짓)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
+  // 형식 검사: 이미 바뀐 값(숫자·참거짓·Date)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
   if (!isBlank(value) && !column.setValue && _edit !== 'text' && _edit !== 'image') {
     const _numeric = _edit === 'number' || _edit === 'money'
-    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean')
+    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean') || (_edit === 'date' && value instanceof Date && !Number.isNaN(value.getTime()))
     const _error = _typed
       ? _numeric ? findDecimalsError(column as CombGridColumn<AnyRow>, value as number, texts) : undefined
       : convertText(column as CombGridColumn<AnyRow>, String(value), texts).error

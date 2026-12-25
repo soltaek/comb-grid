@@ -6,6 +6,8 @@ import { openImageViewer, pickFiles, type ImageUploadView } from './images.js'
 
 /** 이미지 칸이 그리드에 묻고 시키는 것 */
 export interface ImageCellsHost<R> {
+  /** 열어 둔 창을 취소로 닫는 함수를 넣어 둘 곳 */
+  windows: Set<() => void>
   texts(): CombGridTexts
   findRow(rowKey: string): R | undefined
   canEdit(row: R, column: CombGridColumn<R>): boolean
@@ -64,6 +66,16 @@ export class ImageCells<R> {
     this.uploads.clear()
   }
 
+  /** 행 키가 바뀜: 올리던 것을 새 키로 옮긴다 (안 옮기면 다 올린 그림을 넣을 행을 못 찾는다) */
+  moveKeys(keyOf: (rowKey: string) => string): void {
+    const _list = [...this.uploads.values()]
+    this.uploads.clear()
+    for (const _upload of _list) {
+      _upload.rowKey = keyOf(_upload.rowKey)
+      this.uploads.set(idOf(_upload.rowKey, _upload.column.key), _upload)
+    }
+  }
+
   destroy(): void {
     this.isDestroyed = true
     this.clear()
@@ -116,40 +128,43 @@ export class ImageCells<R> {
     })
   }
 
-  private async run(rowKey: string, column: CombGridColumn<R>, files: File[]): Promise<void> {
-    const _id = idOf(rowKey, column.key)
-    const _upload: Upload<R> = { rowKey, column, files, state: 'busy', preview: URL.createObjectURL(files[0]), controller: new AbortController() }
-    this.uploads.set(_id, _upload)
+  private async run(startKey: string, column: CombGridColumn<R>, files: File[]): Promise<void> {
+    const _upload: Upload<R> = { rowKey: startKey, column, files, state: 'busy', preview: URL.createObjectURL(files[0]), controller: new AbortController() }
+    // 올리는 동안 행 키가 바뀔 수 있다 (moveKeys)
+    const _id = () => idOf(_upload.rowKey, column.key)
+    this.uploads.set(_id(), _upload)
     this.host.render()
     const _done: { file: File; value: ImageValue; elapsed: number }[] = []
     let _failure: { file: File; message: string; elapsed: number } | null = null
     for (const _file of files) {
       const _start = Date.now()
       try {
+        const { rowKey } = _upload
         const _row = this.host.findRow(rowKey)
         if (_row === undefined) break
         this.host.notify({ rowKey, colKey: column.key, state: 'start', file: _file })
         const _result = await column.image!.upload!(_file, { row: _row, rowKey, column, signal: _upload.controller.signal })
         // 그만두었거나 그리드가 없어졌다
-        if (this.uploads.get(_id) !== _upload) return
+        if (this.uploads.get(_id()) !== _upload) return
         const _value = imageValuesOf(_result)[0]
         if (!_value) throw new Error('')
         _done.push({ file: _file, value: _value, elapsed: Date.now() - _start })
       } catch (error) {
-        if (this.uploads.get(_id) !== _upload) return
+        if (this.uploads.get(_id()) !== _upload) return
         _failure = { file: _file, message: (error instanceof Error && error.message) || this.host.texts().imageFailed, elapsed: Date.now() - _start }
         break
       }
     }
-    this.uploads.delete(_id)
+    this.uploads.delete(_id())
     this.release(_upload)
+    const { rowKey } = _upload
     const _row = this.host.findRow(rowKey)
     const _notify = (state: UploadEvent['state'], x: { file: File; elapsed: number }, message?: string) =>
       this.host.notify({ rowKey, colKey: column.key, state, file: x.file, elapsed: x.elapsed, ...(message ? { message } : {}) })
     if (_failure && _row !== undefined) {
       // 못 올린 파일부터 남겨 두고 다시 올릴 수 있게 한다
       const _rest = files.slice(_done.length)
-      this.uploads.set(_id, { rowKey, column, files: _rest, state: 'failed', message: _failure.message, preview: URL.createObjectURL(_rest[0]), controller: new AbortController() })
+      this.uploads.set(_id(), { rowKey, column, files: _rest, state: 'failed', message: _failure.message, preview: URL.createObjectURL(_rest[0]), controller: new AbortController() })
     }
     if (_done.length && _row !== undefined) {
       const _before = maxImagesOf(column) > 1 ? imageValuesOf(cellValue(column, _row)) : []
@@ -168,7 +183,7 @@ export class ImageCells<R> {
     const _isBusy = upload.state === 'busy'
     const _answer = await openChoice(_isBusy ? _texts.imageBusy : upload.message || _texts.imageFailed, _isBusy
       ? [{ value: 'stop', text: _texts.imageStop }]
-      : [{ value: 'stop', text: _texts.imageDiscard }, { value: 'retry', text: _texts.imageRetry }], _texts.detailClose)
+      : [{ value: 'stop', text: _texts.imageDiscard }, { value: 'retry', text: _texts.imageRetry }], _texts.detailClose, this.host.windows)
     if (this.isDestroyed) return
     const _id = idOf(upload.rowKey, upload.column.key)
     // 묻는 동안 끝났으면 할 일이 없다

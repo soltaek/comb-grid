@@ -60,9 +60,11 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
     this.core = null
   }
 
-  attributeChangedCallback(): void {
-    // .options가 속성보다 앞선다 (붙을 때와 같은 순서). 안 그러면 속성 하나만 바꿔도 .options로 준 값이 풀린다
-    this.update({ ...this.readAttributes(), ...this.#options })
+  attributeChangedCallback(name: string): void {
+    // .options가 속성보다 앞선다 (붙을 때와 같은 순서). 안 그러면 속성 하나만 바꿔도 .options로 준 값이 풀린다.
+    // 속성을 지우면 그 옵션도 지운다 (sort-mode → sortMode)
+    const _option = name.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase())
+    this.update({ [_option]: undefined, ...this.readAttributes(), ...this.#options })
   }
 
   private update(patch: Partial<CombGridOptions<R>>): void {
