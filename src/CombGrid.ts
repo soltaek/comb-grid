@@ -1,7 +1,7 @@
 import { cellValue, groupOf, isTableColumn, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
 import { checkValue, convertText, displayText, isBlank, optionLabel, parseTsv, planPaste, toTsv, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
-import { loadSettings, pickStore } from './core/settings.js'
+import { loadSettings, noSettingsStore, pickStore } from './core/settings.js'
 import { allState, isSelectColumn, rangeSelect, selectionModeOf, toggleAll, toggleKey } from './core/selection.js'
 import { isSortable, nextSort, sortRows, sortValueOf } from './core/sort.js'
 import { formatSummary, numberOf, summarize, sumOf } from './core/summary.js'
@@ -264,7 +264,7 @@ export class CombGrid<R = AnyRow> {
       if (this.isDestroyed) return
       applyUserLocale(value.locale)
       this.render()
-    }, this.options.appearanceStore)
+    }, this.appearanceStore())
     this.sharedAppearance = _appearance.value
     // 사용자가 설정 창에서 고른 언어 (사이트가 주인이면 안 씀)
     applyUserLocale(_appearance.value.locale)
@@ -303,6 +303,16 @@ export class CombGrid<R = AnyRow> {
   /** 사용자의 기본값과 세팅 목록 (그 사용자의 모든 그리드가 같이 씀, appearanceGroup이면 그 묶음) */
   private sharedAppearance: SharedAppearance = { v: 1 }
   private unsubscribeAppearance: (() => void) | null = null
+
+  /** 보기 설정 저장소: 안 주었으면 표 설정을 저장하지 않는 표는 보기 설정도 저장하지 않는다 */
+  private appearanceStore(): SettingsStore | undefined {
+    return this.options.appearanceStore ?? (this.store === noSettingsStore ? noSettingsStore : undefined)
+  }
+
+  /** 사용자의 기본 보기 설정 바꾸기 */
+  private saveShared(value: SharedAppearance): void {
+    this.sharedAppearance = saveAppearance(this.options.appearanceGroup ?? '', value, this.appearanceStore() !== noSettingsStore)
+  }
   private unsubscribeLocale: (() => void) | null = null
   /** 겹친 결과 (셋 중 하나가 바뀔 때만 다시 만듦) */
   private layered: { table: unknown; shared: unknown; developer: unknown; value: Appearance } | null = null
@@ -355,7 +365,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   private savePresets(presets: AppearancePreset[], star: string | undefined): void {
-    this.sharedAppearance = saveAppearance(this.options.appearanceGroup ?? '', sharedFrom(presets, star, this.sharedAppearance.locale))
+    this.saveShared(sharedFrom(presets, star, this.sharedAppearance.locale))
     this.render()
   }
 
@@ -1269,13 +1279,13 @@ export class CombGrid<R = AnyRow> {
               if (!this.isDestroyed) this.openSettings('more')
             })
             pickLocale(code, (c) => {
-              this.sharedAppearance = saveAppearance(this.options.appearanceGroup ?? '', { ...this.sharedAppearance, locale: c })
+              this.saveShared({ ...this.sharedAppearance, locale: c })
             })
           },
         }
       : undefined
     _handle = openSettingsDialog<R>({
-      texts: this.texts,
+      texts: this.store === noSettingsStore ? { ...this.texts, saveHint: this.texts.saveHintMemory } : this.texts,
       start,
       columns: {
         // 선택 컬럼(체크·라디오)은 개인 설정 대상이 아니다

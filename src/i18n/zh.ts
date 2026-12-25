@@ -119,6 +119,7 @@ export const zh: CombGridLocale = {
     changedMark: "有更改",
     tableNote: "仅保存到本表。",
     saveHint: "按[保存]才会保存。",
+    saveHintMemory: "保存后，关闭页面即恢复默认值。",
     viewRowFreeze: `冻结行（向下拖动 ❄）`,
     viewScroll: `滚动`,
     scrollPage: `整页`,

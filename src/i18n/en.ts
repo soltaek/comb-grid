@@ -119,6 +119,7 @@ export const en: CombGridLocale = {
     changedMark: "Has changes",
     tableNote: "Saved for this table only.",
     saveHint: "Press Save to keep your changes.",
+    saveHintMemory: "Saved changes last until you close this page.",
     viewRowFreeze: `Freeze rows (drag ❄ down)`,
     viewScroll: `Scrolling`,
     scrollPage: `Whole page`,

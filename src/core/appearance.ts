@@ -6,6 +6,7 @@ import { isKnownFont } from '../i18n/index.js'
  * 기본 저장소는 localStorage, 개발자가 서버 저장소를 주면 서버가 원본 + localStorage는 빠른 사본(열 때 깜빡임 없게).
  * DOM 없음(localStorage만 있으면 씀).
  */
+import { noSettingsStore } from './settings.js'
 import type { PagingStyle, SettingsStore, ToolbarItem } from './types.js'
 
 /** site = 표를 넣은 자리의 글자 크기 그대로 (아무것도 안 골랐을 때와 같음) */
@@ -521,7 +522,7 @@ export function subscribeAppearance(group: string, listener: Listener, server?: 
   }
   const _shared = _entry
   _shared.listeners.add(listener)
-  if (server && !_shared.server) _shared.server = server
+  if (server && server !== noSettingsStore && !_shared.server) _shared.server = server
   if (_shared.server && !_shared.loaded) {
     _shared.loaded = true
     try {
@@ -544,9 +545,10 @@ export function subscribeAppearance(group: string, listener: Listener, server?: 
 
 /**
  * 사용자 기본값 바꾸기 (null = 세팅 목록까지 모두 지움). 사본·서버에 저장하고 이 화면의 모든 그리드에 알린다.
- * presets를 안 주면 목록은 그대로 두고, 기본값으로 쓰는 세팅의 값만 같이 바꾼다
+ * presets를 안 주면 목록은 그대로 두고, 기본값으로 쓰는 세팅의 값만 같이 바꾼다.
+ * isKept가 false면 이 페이지에서만 바꾸고 사본·서버에는 쓰지 않는다
  */
-export function saveAppearance(group: string, value: SharedAppearance | null): SharedAppearance {
+export function saveAppearance(group: string, value: SharedAppearance | null, isKept = true): SharedAppearance {
   const _value = normalizeSharedAppearance(value ?? { v: 1 })
   let _shared = shared.get(group)
   const _before = _shared?.value ?? readLocal(group)
@@ -562,8 +564,8 @@ export function saveAppearance(group: string, value: SharedAppearance | null): S
   }
   _shared.value = _value
   _shared.touched = true
-  writeLocal(group, _value)
-  if (_shared.server) {
+  if (isKept) writeLocal(group, _value)
+  if (isKept && _shared.server) {
     try {
       void Promise.resolve(_shared.server.save(serverId(group), Object.keys(_value).length > 1 ? (_value as never) : null)).catch(() => {})
     } catch {

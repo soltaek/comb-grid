@@ -119,6 +119,7 @@ export const ko: CombGridLocale = {
     changedMark: "바꾼 설정이 있음",
     tableNote: "이 표에만 저장됩니다.",
     saveHint: "[저장]을 눌러야 저장됩니다.",
+    saveHintMemory: "저장해도 페이지를 닫으면 기본값으로 돌아갑니다.",
     viewRowFreeze: `행 고정 (❄ 아래로 드래그)`,
     viewScroll: `스크롤`,
     scrollPage: `페이지`,

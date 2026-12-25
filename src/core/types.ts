@@ -183,8 +183,8 @@ export interface CombGridColumn<R = AnyRow> {
   summaryFormat?: (value: unknown) => string
   /** 칸 가로 정렬. 없으면 그리드 align → 숫자·금액은 오른쪽 */
   align?: Align
-  /** 머리글 가로 정렬. 없으면 그리드 headerAlign → 칸 정렬(align)을 따른다 */
-  headerAlign?: Align
+  /** 머리글 가로 정렬. 없으면 그리드 headerAlign → 가운데. 'cell' = 칸 정렬(align)을 따른다 */
+  headerAlign?: Align | 'cell'
   /** 칸 세로 정렬 (기본 middle). 없으면 그리드 valign */
   valign?: VerticalAlign
   /** 머리글 세로 정렬 (기본 middle). 없으면 그리드 headerValign */
@@ -811,6 +811,8 @@ export interface CombGridTexts {
   changedMark: string
   tableNote: string
   saveHint: string
+  /** 설정을 저장하지 않는 표(settings: false)의 안내 */
+  saveHintMemory: string
   /** 동작 묶음: 행 고정·스크롤 */
   viewRowFreeze: string
   viewScroll: string
@@ -1101,8 +1103,8 @@ export interface CombGridOptions<R = AnyRow> {
   rowNumbers?: boolean
   /** 모든 칸의 기본 가로 정렬 (컬럼 align이 이긴다) */
   align?: Align
-  /** 모든 머리글의 기본 가로 정렬 (컬럼 headerAlign이 이긴다). 없으면 각 칸 정렬을 따른다 */
-  headerAlign?: Align
+  /** 모든 머리글의 기본 가로 정렬 (컬럼 headerAlign이 이긴다). 기본 가운데. 'cell' = 각 칸 정렬을 따른다 */
+  headerAlign?: Align | 'cell'
   /** 모든 칸의 기본 세로 정렬 (기본 middle) */
   valign?: VerticalAlign
   /** 모든 머리글의 기본 세로 정렬 (기본 middle) */
@@ -1152,7 +1154,10 @@ export interface CombGridOptions<R = AnyRow> {
    * 성격이 다른 화면(입력 화면은 선명하게 등)을 나눌 때만 준다
    */
   appearanceGroup?: string
-  /** 사용자의 기본값과 세팅 목록을 둘 서버 저장소 (없으면 이 브라우저 localStorage만). 있으면 서버가 원본, localStorage는 빠른 사본 */
+  /**
+   * 사용자의 기본값과 세팅 목록을 둘 서버 저장소 (없으면 이 브라우저 localStorage만). 있으면 서버가 원본, localStorage는 빠른 사본.
+   * noSettingsStore = 저장하지 않음 (이 페이지에서만). settings가 false거나 noSettingsStore면 이것이 기본
+   */
   appearanceStore?: SettingsStore
   /** 설정 창의 보기 탭을 보일지 (기본 true) */
   appearanceSettings?: boolean

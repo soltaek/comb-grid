@@ -176,7 +176,7 @@ export interface ViewState<R = AnyRow> {
   /** 지금 보는 행 옅게 칠하기 */
   currentRow: boolean
   /** 그리드 기본 정렬 (컬럼 값이 이긴다) */
-  aligns: { align?: Align; headerAlign?: Align; valign?: VerticalAlign; headerValign?: VerticalAlign; /** 여러 행을 합친 칸은 가운데 대신 첫 행의 글자 높이에 */ mergedTop?: boolean }
+  aligns: { align?: Align; headerAlign?: Align | 'cell'; valign?: VerticalAlign; headerValign?: VerticalAlign; /** 여러 행을 합친 칸은 가운데 대신 첫 행의 글자 높이에 */ mergedTop?: boolean }
   selection: ViewSelection<R>
   /** 카드 보기: 그리드 폭이 이 값(px)보다 좁으면 카드로 (0 = 끔) */
   cardView: number
@@ -3220,6 +3220,12 @@ export class TableView<R = AnyRow> implements View<R> {
     this.lastRender = null
   }
 
+  /** 머리글 정렬: 컬럼 → 그리드 → 가운데. 'cell'이면 undefined (칸 정렬을 따른다) */
+  private headAlign(state: ViewState<R>, column?: CombGridColumn<R>): Align | undefined {
+    const _align = column?.headerAlign ?? state.aligns.headerAlign ?? 'center'
+    return _align === 'cell' ? undefined : _align
+  }
+
   /** 칸 가로 정렬: 컬럼 → 그리드 → 숫자·금액은 오른쪽 */
   private cellAlign(state: ViewState<R>, column: CombGridColumn<R>): Align | undefined {
     return column.align ?? state.aligns.align ?? alignOf(column)
@@ -3261,7 +3267,7 @@ export class TableView<R = AnyRow> implements View<R> {
         _group.dataset.level = String(level)
         if (_last < visible.length - 1) _group.classList.add('cg-inner-end')
         _group.textContent = _path[level]
-        _group.style.textAlign = state.aligns.headerAlign ?? 'center'
+        _group.style.textAlign = this.headAlign(state) ?? 'center'
         if (state.aligns.headerValign) _group.style.verticalAlign = state.aligns.headerValign
         // 끌기: 화면에서 숨긴 바깥 단계만큼 더해 진짜 단계로
         const _realLevel = level + (groupOf(visible[index]).length - _path.length)
@@ -3282,7 +3288,7 @@ export class TableView<R = AnyRow> implements View<R> {
       if (width !== undefined) _th.style.width = toCssSize(width)!
       // 숫자 너비는 줄지 않게: 칸이 모자라면 표가 옆으로 스크롤된다 (좁혀서 글자가 꺾이는 대신)
       if (typeof width === 'number') _th.style.minWidth = `${width}px`
-      const _align = column.headerAlign ?? state.aligns.headerAlign ?? this.cellAlign(state, column)
+      const _align = this.headAlign(state, column) ?? this.cellAlign(state, column)
       if (_align) _th.style.textAlign = _align
       const _valign = column.headerValign ?? state.aligns.headerValign
       if (_valign) _th.style.verticalAlign = _valign
