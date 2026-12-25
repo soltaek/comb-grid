@@ -4,11 +4,34 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ## Unreleased
 
+### Added
+
+- **Slicers** (`comb-grid/slicer`): boxes of buttons that filter one or more grids. `SlicerSet` holds the rows and the selection, `Slicer` is one box. `debugSlicer()` in `comb-grid/debug` records changes. Options may still change.
+
+### Check when upgrading
+
+- Headers are now centered by default. Before, a header followed the alignment of its cells. `headerAlign: 'cell'` on the grid brings that back.
+
 ### Fixed
 
+- `settings: false` still wrote the view settings (font size, theme, saved looks) to `localStorage`. Nothing is written now, and the settings window says that changes last until the page is closed. To keep only the view settings, give `appearanceStore`.
 - `validate()` skipped the required check on an existing row once all its editable cells were emptied, so the row could be saved blank. Now only rows that have not been filled in yet are skipped.
 - `setPage()` with a page that does not exist reported the requested number in `pageChange`. It now reports the page the grid moves to. With server paging this needs `total`.
 - `addChildRow()` wrote the parent key as text when `rowKey` is a function that returns a number.
+- Editing the `rowKey` cell lost what the grid remembers by key: the active cell, the selection, cell errors, open tree rows and images being uploaded. They now follow the new key, and `cellEditEnd` is sent for that edit too.
+- `focusCell()`, `validate()` and `setErrors()` could not reach a cell on another page (local paging) or inside a closed tree row. The grid now moves to that page, which sends `pageChange`, and opens the parents.
+- After undo and redo, red cells did not match the values: a fixed cell could stay red and a wrong one could stay unmarked.
+- `destroy()` left open windows and header menus on the page, and an open window kept blocking it.
+- `resetSettings()` changed the page size, sort, row groups or tree view without sending `pageChange`, `sortChange`, `groupChange` or `treeViewChange`.
+- Pasting: a cell that begins with a quotation mark but is not a quoted cell swallowed the cells after it.
+- Copying a row did not quote cells that contain line breaks, so they pasted as several rows.
+- Excel: dates in January and February 1900 were a day late, and dates that do not exist (2026-02-31) became another day. They are now correct, or kept as text. The number of frozen columns no longer counts the checkbox column, merged cells in a `readOnly` grid stay merged, and totals show the same decimals as on screen.
+- *Select all* and Shift selection were slow with many thousands of rows.
+- Saved filters that use *all except* were not restored.
+- Changing only `rowClassName` or `isSelectable` did not redraw the rows.
+- `Date` values were shown as `Fri Dec 25 2026 00:00:00 GMT+0900` and failed the check of the date editor. They are now shown as `2026-12-25`, with the time if there is one.
+- Pasting thousands of new rows was slow.
+- React: removing a prop, and web component: removing an attribute, kept the old value. Vue: an empty string for a text option was read as `true`.
 
 ## 0.3.0 (2026-12-24)
 

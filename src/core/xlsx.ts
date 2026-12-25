@@ -6,6 +6,7 @@
  */
 import { decimalPlaces } from './edit.js'
 import { exportPath, type ExportCell, type ExportColumn, type ExportTable } from './export.js'
+import { toNumber } from './summary.js'
 import { getLocale } from '../i18n/index.js'
 
 // ------------------------------------------------------------------ XML 조각
@@ -33,15 +34,17 @@ export function columnName(index: number): string {
   return _name
 }
 
-/** 'YYYY-MM-DD[ HH:mm[:ss]]' → 엑셀 날짜 일련번호 (1900 날짜 체계) */
+/** 'YYYY-MM-DD[ HH:mm[:ss]]' → 엑셀 날짜 일련번호 (1900 날짜 체계). 없는 날짜와 엑셀이 못 담는 1900년 전은 null */
 export function excelDate(text: string): number | null {
-  const _match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text)
+  const _match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(:\d{2})?)?$/.exec(text)
   if (!_match) return null
-  const [, y, m, d, hh = '0', mm = '0', ss = '0'] = _match
-  const _utc = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss))
-  if (Number.isNaN(_utc)) return null
-  // 1899-12-30 기준 (엑셀의 1900 윤년 버그를 포함한 일반적인 계산)
-  return Math.round(((_utc - Date.UTC(1899, 11, 30)) / 86400000) * 1e8) / 1e8
+  const _iso = `${_match[1]}T${_match[2] ?? '00:00'}${_match[3] ?? ':00'}.000Z`
+  const _utc = Date.parse(_iso)
+  if (Number.isNaN(_utc) || new Date(_utc).toISOString() !== _iso) return null
+  const _days = Math.round(((_utc - Date.UTC(1899, 11, 30)) / 86400000) * 1e8) / 1e8
+  // 엑셀은 없는 날 1900-02-29를 60번으로 센다: 그 앞 날짜는 하루씩 당긴다
+  const _serial = _days < 61 ? _days - 1 : _days
+  return _serial < 1 ? null : _serial
 }
 
 /** '#3c4352', 'rgb(60, 67, 82)' → 'FF3C4352' (못 읽으면 null) */
@@ -189,7 +192,11 @@ function sheetXml(table: ExportTable, styles: Styles): string {
         const _column = _columns[c]
         let _value: ExportCell = cell
         let _fmt: string | null = null
-        if (typeof cell.value === 'number') _fmt = numberFormat(_column, cell.value)
+        if (typeof cell.value === 'number') {
+          // 합계 칸은 화면에 보인 자릿수로 (평균 66.67이 66.6666666667로 나오지 않게)
+          const _shown = _isGroup || part === 'foot' ? toNumber(cell.text) : null
+          _fmt = numberFormat(_column, _shown !== null && Math.abs(_shown - cell.value) < 1 ? _shown : cell.value)
+        }
         else if (cell.date && typeof cell.value === 'string') {
           const _serial = excelDate(cell.value)
           if (_serial !== null) {

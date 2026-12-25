@@ -4,7 +4,7 @@
  * 서버에서 만들 때는 모양(ExportLayout)만 서버로 보내면 된다(JSON 그대로 보낼 수 있음).
  */
 import { cellValue } from './columns.js'
-import { optionLabel } from './edit.js'
+import { dateText, optionLabel } from './edit.js'
 import { imageText } from './images.js'
 import type { Align, AnyRow, CombGridColumn, SortItem, SummaryKind } from './types.js'
 
@@ -133,13 +133,6 @@ export function exportCellOf<R>(column: CombGridColumn<R>, row: R): ExportCell {
   }
   if (DATE_RE.test(_text)) return { value: _text, text: _text, date: true }
   return { value: _text, text: _text }
-}
-
-const pad = (n: number) => String(n).padStart(2, '0')
-function dateText(date: Date): string {
-  const _day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  const _time = date.getHours() || date.getMinutes() || date.getSeconds() ? ` ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : ''
-  return _day + _time
 }
 
 /** 저장할 칸인지: 선택(체크·라디오)·단추 칸과 exportable: false는 뺀다 */
