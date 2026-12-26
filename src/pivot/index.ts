@@ -187,8 +187,12 @@ class Cell {
   private numbers = 0
   private sum = 0
   private places = 0
-  private min: unknown = null
-  private max: unknown = null
+  /** 숫자의 최소·최대 */
+  private low = Infinity
+  private high = -Infinity
+  /** 글자(날짜 등)의 최소·최대. 숫자가 하나도 없을 때만 쓴다 */
+  private first: string | null = null
+  private last: string | null = null
 
   add(raw: unknown, number: number | null, places: number): void {
     if (isBlank(raw)) return
@@ -197,10 +201,17 @@ class Cell {
       this.numbers++
       this.sum += number
       if (places > this.places) this.places = places
+      this.low = Math.min(this.low, number)
+      this.high = Math.max(this.high, number)
+      return
     }
-    const _value = number ?? plainText(raw)
-    if (this.min === null || defaultCompare(_value, this.min) < 0) this.min = _value
-    if (this.max === null || defaultCompare(_value, this.max) > 0) this.max = _value
+    const _text = plainText(raw)
+    this.addTexts(_text, _text)
+  }
+
+  private addTexts(first: string | null, last: string | null): void {
+    if (first !== null && (this.first === null || defaultCompare(first, this.first) < 0)) this.first = first
+    if (last !== null && (this.last === null || defaultCompare(last, this.last) > 0)) this.last = last
   }
 
   merge(other: Cell): void {
@@ -208,14 +219,15 @@ class Cell {
     this.numbers += other.numbers
     this.sum += other.sum
     this.places = Math.max(this.places, other.places)
-    if (other.min !== null && (this.min === null || defaultCompare(other.min, this.min) < 0)) this.min = other.min
-    if (other.max !== null && (this.max === null || defaultCompare(other.max, this.max) > 0)) this.max = other.max
+    this.low = Math.min(this.low, other.low)
+    this.high = Math.max(this.high, other.high)
+    this.addTexts(other.first, other.last)
   }
 
   result(kind: SummaryKind): unknown {
     if (kind === 'count') return this.count
-    if (kind === 'min') return this.min
-    if (kind === 'max') return this.max
+    if (kind === 'min') return this.numbers ? this.low : this.first
+    if (kind === 'max') return this.numbers ? this.high : this.last
     if (!this.numbers) return null
     const _sum = roundTo(this.sum, this.places)
     return kind === 'avg' ? _sum / this.numbers : _sum

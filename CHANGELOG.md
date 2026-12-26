@@ -13,6 +13,11 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - `toolbar: ['expand']`: a button that opens or closes every tree row.
 - `isLast`: rows that stay at the bottom whatever the sort.
 
+### Fixed
+
+- Pivot: `min` and `max` mixed text such as "TBD" with numbers. Text now counts only when a cell has no numbers (dates, for example).
+- Pivot level buttons: with a screen that applies options later (React), new rows did not open to the chosen level.
+
 ## Unreleased
 
 ### Check when upgrading

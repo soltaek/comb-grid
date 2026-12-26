@@ -294,3 +294,17 @@ test('pivotFilters: 기타는 고르는 컬럼이면 나머지 빼기', () => {
   const cell = press({ rows: [{ key: 'dept', top: 1 }] }, '기타 (2)', '*')
   assert.deepEqual(pivotFilters(cell, buys, buyColumns), { filters: { dept: { except: ['기획'] } }, exact: true })
 })
+
+test('최소와 최대: 숫자가 있으면 "미정" 같은 글자를 빼고, 숫자가 없으면 글자(날짜)로 본다', () => {
+  const rows = [['a', 5], ['a', '-'], ['a', '미정'], ['a', '1,000'], ['b', '미정'], ['c', '2026-12-25'], ['c', '2026-01-05']].map(([k, v]) => ({ k, v }))
+  const of = (summary, columns) => {
+    const p = pivot(rows.map((r, i) => ({ ...r, half: i % 2 })), { rows: ['k'], columns, values: [{ key: 'v', summary }] })
+    const key = p.columns.at(-1).key
+    return p.rows.map((r) => r[key])
+  }
+  assert.deepEqual(of('min', []), [5, '미정', '2026-01-05'])
+  assert.deepEqual(of('max', []), [1000, '미정', '2026-12-25'])
+  // 열을 나누면 묶음을 합쳐 합계 열을 만든다: 같은 답이어야 한다
+  assert.deepEqual(of('min', ['half']), [5, '미정', '2026-01-05'])
+  assert.deepEqual(of('max', ['half']), [1000, '미정', '2026-12-25'])
+})
