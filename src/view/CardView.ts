@@ -1,6 +1,7 @@
 import { cellValue, groupOf } from '../core/columns.js'
 import { addSheetGrip } from './SheetGrip.js'
-import { formatValue, displayText, isNumeric, type DisplayOptions } from '../core/edit.js'
+import { closeOnBackdrop } from './popup.js'
+import { boolOf, formatValue, displayText, isNumeric, type DisplayOptions } from '../core/edit.js'
 import type { AnyRow, CombGridColumn } from '../core/types.js'
 import type { ViewState } from './TableView.js'
 import { buildGroupCard } from './rowGroups.js'
@@ -175,6 +176,8 @@ function isInline<R>(state: ViewState<R>, row: R, column: CombGridColumn<R>): bo
   return state.edit.canEdit(row, column)
 }
 
+const isChecked = <R>(column: CombGridColumn<R>, row: R) => boolOf(column as CombGridColumn<AnyRow>, cellValue(column, row)) === true
+
 /** 카드 안 입력칸 (바뀌면 TableView가 change 이벤트로 받아 고친다) */
 function buildInlineInput<R>(state: ViewState<R>, row: R, column: CombGridColumn<R>): HTMLInputElement {
   const _input = document.createElement('input')
@@ -183,7 +186,7 @@ function buildInlineInput<R>(state: ViewState<R>, row: R, column: CombGridColumn
   _input.setAttribute('aria-label', column.title)
   if (column.editor === 'checkbox') {
     _input.type = 'checkbox'
-    _input.checked = cellValue(column, row) === true
+    _input.checked = isChecked(column, row)
   } else {
     _input.type = 'text'
     setupInput(_input, column)
@@ -242,7 +245,7 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
     } else if (_column.editor === 'checkbox') {
       const _box = document.createElement('input')
       _box.type = 'checkbox'
-      _box.checked = cellValue(_column, row) === true
+      _box.checked = isChecked(_column, row)
       _node = _box
       _label.classList.add('cg-sheet-check')
     } else {
@@ -262,7 +265,7 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
       _label.appendChild(_span)
     }
     _form.appendChild(_label)
-    _fields.push({ col: _column, el: _node, start: _column.editor === 'checkbox' ? String(cellValue(_column, row) === true) : _start })
+    _fields.push({ col: _column, el: _node, start: _column.editor === 'checkbox' ? String(isChecked(_column, row)) : _start })
   }
   const _valueOf = (field: (typeof _fields)[number]) => (field.el instanceof HTMLInputElement && field.el.type === 'checkbox' ? String(field.el.checked) : field.el.value)
   const _conditional = _fields.filter((f) => typeof f.col.editable === 'function')
@@ -294,7 +297,7 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
   addSheetGrip(_dialog, _close)
   _cancel.addEventListener('click', _close)
   _dialog.addEventListener('cancel', (event) => { event.preventDefault(); _close() })
-  _dialog.addEventListener('click', (event) => { if (event.target === _dialog) _close() }) // 바깥(배경) 누름
+  closeOnBackdrop(_dialog, _close)
   _form.addEventListener('submit', (event) => {
     event.preventDefault()
     const _changes: Record<string, string> = {}
@@ -325,7 +328,9 @@ export function buildDetail<R>(state: ViewState<R>, row: R, rowKey: string, rowI
     const _column = _resolved.column
     if (_column.type === 'check' || _column.type === 'radio' || _column.type === 'button' || _column.card === 'actions') continue
     const _value = document.createElement('dd')
-    if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, rowKey, _column, 'detail')
+    const _treeSum = _column.treeSum && !_column.render ? state.tree?.sumOf(row, _column) : undefined
+    if (_treeSum !== undefined) _value.textContent = formatValue(_column as CombGridColumn<AnyRow>, _treeSum) // 트리 합계 (자식이 있는 행)
+    else if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, rowKey, _column, 'detail')
     else fillCell(_value, row, rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
     if (!_value.textContent?.trim() && !_value.querySelector('img,svg,input')) continue
     const _group = groupOf(_resolved)
@@ -354,7 +359,7 @@ export function openDetailSheet<R>(state: ViewState<R>, row: R, rowKey: string, 
   addSheetGrip(_dialog, _end)
   _form.addEventListener('submit', (event) => { event.preventDefault(); _end() })
   _dialog.addEventListener('cancel', (event) => { event.preventDefault(); _end() })
-  _dialog.addEventListener('click', (event) => { if (event.target === _dialog) _end() })
+  closeOnBackdrop(_dialog, _end)
   document.body.appendChild(_dialog)
   _dialog.showModal()
   _close.focus()

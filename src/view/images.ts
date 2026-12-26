@@ -3,6 +3,7 @@ import { imageName, imagesOf, safeImageUrl, type ImageItem } from '../core/image
 import type { ColumnTypeDefinition, CombGridColumn, CombGridTexts } from '../core/types.js'
 import { icon } from '../icons.js'
 import { addSheetGrip } from './SheetGrip.js'
+import { closeOnBackdrop } from './popup.js'
 import type { ViewState } from './TableView.js'
 
 /** 칸에 보일 올리기 상태 */
@@ -211,7 +212,7 @@ export function openImageViewer(items: ImageItem[], options: ImageViewerOptions)
   addSheetGrip(_dialog, _close)
   _form.addEventListener('submit', (event) => { event.preventDefault(); _close() })
   _dialog.addEventListener('cancel', (event) => { event.preventDefault(); _close() })
-  _dialog.addEventListener('click', (event) => { if (event.target === _dialog) _close() })
+  closeOnBackdrop(_dialog, _close)
   _dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()

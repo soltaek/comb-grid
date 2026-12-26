@@ -1,3 +1,5 @@
+import { popupLayer } from './popup.js'
+
 /**
  * 클립보드에 글 쓰기.
  * navigator.clipboard는 보안 주소(https·localhost)에서만 된다 → http 주소는
@@ -25,7 +27,12 @@ function copyWithTextarea(text: string): boolean {
   _box.value = text
   _box.setAttribute('readonly', '')
   _box.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none'
-  document.body.appendChild(_box)
+  // 열린 창의 바깥은 포커스를 받지 못해 복사되지 않는다: 포커스를 받는 곳에 붙인다 (메뉴에서 고르면 포커스가 이미 사라져 있다)
+  for (const _layer of [popupLayer(_active), ...Array.from(document.querySelectorAll<HTMLElement>('dialog[open]')).reverse()]) {
+    _layer.appendChild(_box)
+    _box.focus({ preventScroll: true })
+    if (document.activeElement === _box) break
+  }
   _box.select()
   let _ok = false
   try {
