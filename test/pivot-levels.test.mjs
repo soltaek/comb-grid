@@ -178,3 +178,24 @@ test('apply를 주면 옵션을 그쪽에 넘긴다', () => {
   assert.equal(given.length, 1)
   assert.equal(given[0].rows.length, 12)
 })
+
+test('apply가 옵션을 늦게 넣는 화면(React 등)에서도 새 행이 들어간 뒤에 그 단계로 펼친다', () => {
+  let given = null
+  const t = setup({ apply: (options) => { given = options } })
+  const flush = () => { if (given) { const options = given; given = null; t.grid.setOptions(options) } }
+  flush()
+  t.step('소')
+  t.levels.update({ rows: SALES.map((r) => ({ ...r, large: r.large && `${r.large}류` })) })
+  flush()
+  assert.deepEqual(t.steps(), ['대', '중', '[소]'])
+  assert.equal(t.labels().length, 12)
+  t.press('문구류')
+  flush()
+  assert.deepEqual([t.labels(), t.steps()], [['종이', '필기'], ['[중]', '소']])
+  // 넣기 전에 단추를 눌러도 새 행에 적용된다
+  t.crumb('전체')
+  t.step('중')
+  flush()
+  assert.deepEqual(t.steps(), ['대', '[중]', '소'])
+  assert.deepEqual(t.labels(), ['문구류', '종이', '필기', '생활류', '주방', '(빈 값)', '기타'])
+})

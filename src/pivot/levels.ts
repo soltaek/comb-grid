@@ -47,6 +47,8 @@ export class PivotLevels<R = AnyRow> {
   private readonly pathEl = document.createElement('nav')
   private path: Step<R>[] = []
   private shown: PivotRow[] = []
+  /** 새로 만든 행이 그리드에 들어가면 펼칠 단계 */
+  private wanted: number | undefined
   private readonly stops: (() => void)[]
 
   constructor(host: HTMLElement, options: PivotLevelsOptions<R>) {
@@ -61,7 +63,10 @@ export class PivotLevels<R = AnyRow> {
     this.build()
     this.stops = [
       options.grid.on('cellClick', ({ row, column }) => this.onCell(row as PivotRow, column.key)),
-      options.grid.on('render', () => this.markLevel()),
+      options.grid.on('render', () => {
+        this.expandShown()
+        this.markLevel()
+      }),
       onLocaleChange(() => this.build(this.level ?? undefined)),
     ]
   }
@@ -78,7 +83,8 @@ export class PivotLevels<R = AnyRow> {
 
   /** 그 단계까지 펼친다 (0 = 지금 보이는 맨 위 단계만) */
   showLevel(level: number): void {
-    this.options.grid.expandToLevel(level)
+    this.wanted = level
+    this.expandShown()
     this.note(`단계 ${level + 1}/${this.names.length}`)
   }
 
@@ -93,7 +99,7 @@ export class PivotLevels<R = AnyRow> {
   /** 원본이나 모양을 바꾼다. 펼친 단계는 유지하고, 들어간 자리는 행 항목이 그대로일 때만 유지한다 */
   update(next: { rows?: readonly R[]; pivot?: PivotOptions<R> }): void {
     const _before = this.fieldKeys().join('\n')
-    const _level = this.level
+    const _level = this.wanted ?? this.level
     const _isDeepest = _level === this.names.length - 1
     this.options = { ...this.options, ...next }
     if (this.fieldKeys().join('\n') !== _before) this.path = []
@@ -129,10 +135,21 @@ export class PivotLevels<R = AnyRow> {
     this.shown = _result.rows
     this.drawBar()
     const _options = { ..._result, columns: [{ ..._label, cellClassName: 'cg-pivot-drill' }, ..._numbers] }
+    this.wanted = level
     if (this.options.apply) this.options.apply(_options)
     else _grid.setOptions(_options)
-    if (level !== undefined) _grid.expandToLevel(level)
+    this.expandShown()
     this.markLevel()
+  }
+
+  /** 정한 단계까지 펼친다. apply로 넣는 화면은 늦게 그리므로 새 행이 그리드에 들어간 뒤에 한다 */
+  private expandShown(): void {
+    const { grid: _grid } = this.options
+    const _level = this.wanted
+    if (_level === undefined) return
+    if (this.shown.length && !this.shown.includes(_grid.getRows()[0])) return
+    this.wanted = undefined
+    _grid.expandToLevel(_level)
   }
 
   private drawBar(): void {
