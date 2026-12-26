@@ -125,9 +125,9 @@ export function exportCellOf<R>(column: CombGridColumn<R>, row: R): ExportCell {
     const _comma = _kind === 'money' || (_kind === 'number' && column.comma !== false)
     return { value: _value, text: _comma ? formatNumber(_value, { maximumFractionDigits: column.decimals ?? 10 }) : String(_value) }
   }
-  if (_value instanceof Date && !Number.isNaN(_value.getTime())) {
+  if (_value instanceof Date) {
     const _text = dateText(_value)
-    return { value: _text, text: _text, date: true }
+    return _text ? { value: _text, text: _text, date: true } : { value: null, text: '' } // 없는 날짜는 화면처럼 빈 칸
   }
   // number·money 칸인데 글자로 온 값(쉼표 포함)은 숫자로
   const _text = String(_value)

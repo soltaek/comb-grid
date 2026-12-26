@@ -1,3 +1,5 @@
+import { placePopup, showPopup } from './popup.js'
+
 /**
  * 머리글 ⋮ 메뉴 (columnSelect 등). 단추 아래에 작은 목록을 띄운다.
  * 바깥을 누르거나 Esc·Tab이면 닫힌다. ↑↓로 고르고 Enter·Space로 실행. 나중에 정렬·숨기기·고정 같은 항목도 여기에 붙인다.
@@ -38,19 +40,8 @@ export function openHeaderMenu(button: HTMLElement, items: HeaderMenuItem[], lab
     return _item
   })
   _menu.append(..._buttons)
-  document.body.appendChild(_menu)
-
-  // 자리: 단추 아래 오른쪽 끝 맞춤, 화면 밖으로 나가면 안으로
-  const _rect = button.getBoundingClientRect()
-  const _width = _menu.offsetWidth
-  const _height = _menu.offsetHeight
-  let _left = _rect.right - _width
-  let _top = _rect.bottom + 4
-  if (_left < 4) _left = 4
-  if (_left + _width > window.innerWidth - 4) _left = window.innerWidth - 4 - _width
-  if (_top + _height > window.innerHeight - 4) _top = Math.max(4, _rect.top - 4 - _height)
-  _menu.style.left = `${_left + window.scrollX}px`
-  _menu.style.top = `${_top + window.scrollY}px`
+  showPopup(_menu, button)
+  placePopup(_menu, button, 'right')
   button.setAttribute('aria-expanded', 'true')
 
   const _onDown = (event: PointerEvent) => {
@@ -58,7 +49,8 @@ export function openHeaderMenu(button: HTMLElement, items: HeaderMenuItem[], lab
   }
   const _onKey = (event: KeyboardEvent) => {
     const _index = _buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (event.key === 'Escape') { event.preventDefault(); _close(); button.focus() }
+    // Esc는 메뉴만 닫는다 (표가 든 사이트 창까지 닫히지 않게)
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); _close(); button.focus() }
     else if (event.key === 'ArrowDown') { event.preventDefault(); _buttons[(_index + 1) % _buttons.length]?.focus() }
     else if (event.key === 'ArrowUp') { event.preventDefault(); _buttons[(_index - 1 + _buttons.length) % _buttons.length]?.focus() }
     else if (event.key === 'Tab') _close()

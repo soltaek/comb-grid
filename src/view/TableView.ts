@@ -1,5 +1,5 @@
 import { cellValue, groupOf, isTableColumn } from '../core/columns.js'
-import { alignOf, formatValue, optionLabel, displayText, isBlank, isNumeric } from '../core/edit.js'
+import { alignOf, boolOf, formatValue, optionLabel, displayText, isBlank, isNumeric } from '../core/edit.js'
 import { sortKeyOf } from '../core/sort.js'
 import { writeClipboard } from './clipboard.js'
 import { openHeaderMenu } from './HeaderMenu.js'
@@ -317,6 +317,8 @@ export interface ViewHandlers<R = AnyRow> {
 /** 그리기 층 인터페이스: <table> 그리기, 나중에 div 그리드(가상 스크롤·고정 컬럼)를 같은 자리에 */
 export interface View<R = AnyRow> {
   render(state: ViewState<R>): void
+  /** 그려 둔 행을 다음 그리기에서 모두 새로 만든다 (행 객체가 같아도 안의 값이 바뀌었을 때) */
+  forgetRows(): void
   focusActive(): void
   /** 화면 읽기 알림 */
   announce(text: string): void
@@ -697,7 +699,11 @@ export class TableView<R = AnyRow> implements View<R> {
     const _headHeight = this.isCardMode ? 0 : (this.table.tHead?.offsetHeight ?? 0)
     this.loadingBox.style.top = `${this.scroll.offsetTop + _headHeight}px`
     this.loadingBox.style.height = `${Math.max(0, this.scroll.offsetHeight - _headHeight)}px`
-    if (_wasOn) return
+    const _old = _wasOn ? this.loadingBox.firstElementChild : null
+    if (_old) {
+      if (_old.textContent !== state.loadingText) _old.lastChild!.textContent = state.loadingText
+      return
+    }
     const _mark = document.createElement('div')
     _mark.className = 'cg-loading-mark'
     _mark.append(Object.assign(document.createElement('span'), { className: 'cg-loading-spin', ariaHidden: 'true' }), state.loadingText)
@@ -869,9 +875,11 @@ export class TableView<R = AnyRow> implements View<R> {
 
   /** 표를 옆으로 스크롤하면 떠 있는 스크롤바도 */
   private syncFloatBar(): void {
-    if (this.floatBar.hidden || this.floatBar.scrollLeft === this.scroll.scrollLeft) return
-    this.isSyncingFloat = true
+    const _before = this.floatBar.scrollLeft
+    if (this.floatBar.hidden || _before === this.scroll.scrollLeft) return
     this.floatBar.scrollLeft = this.scroll.scrollLeft
+    // 이미 끝이라 움직이지 않으면 scroll 이벤트가 오지 않는다. 그때 켜 두면 사용자가 끈 것을 한 번 놓친다
+    if (this.floatBar.scrollLeft !== _before) this.isSyncingFloat = true
   }
 
   /** 표 아래 쪽 넘김 줄 */
@@ -1009,6 +1017,12 @@ export class TableView<R = AnyRow> implements View<R> {
     this.sortPick.value = _value
   }
 
+  private isRowsStale = false
+
+  forgetRows(): void {
+    this.isRowsStale = true
+  }
+
   render(state: ViewState<R>): void {
     const _visible = state.columns.filter((c) => c.visible && isTableColumn(c.column))
     const _table = this.table
@@ -1025,6 +1039,7 @@ export class TableView<R = AnyRow> implements View<R> {
     // 넓은 화면: 보기 설정에서 단추를 켠 사용자만 카드로 볼 수 있다 (좁은 화면 선택과 따로 저장)
     const _view: GridView = _narrow ? state.view : state.wideSwitch ? state.wideView : 'table'
     const _cardMode = _view !== 'table'
+    const _wasCard = this.isCardMode
     this.isNarrow = _narrow
     this.isCardMode = _cardMode
     this.wrap.classList.toggle('cg-card-view', _cardMode)
@@ -1056,6 +1071,10 @@ export class TableView<R = AnyRow> implements View<R> {
     } else {
       this.cards.replaceChildren()
       this.drawTable(state, _visible)
+      if (_wasCard) {
+        this.syncTableHidden()
+        this.syncToolbarStyle(state)
+      }
     }
     if (state.rows.length) this.lastRowCount = state.rows.length
     this.drawLoading(state)
@@ -1125,8 +1144,8 @@ export class TableView<R = AnyRow> implements View<R> {
       state.filter?.shown ? JSON.stringify(state.filter.kinds) : '', state.groupLevels,
       state.groupBy.join('\n'), state.canGroup, state.rowNumbers?.digits ?? '', state.texts.rowNumber,
       !!state.display.fit, state.display.clip, JSON.stringify(state.display.lines),
-      // 언어가 바뀌면 머리글 안내 문구와 직접 그리는 칸도 다시
-      state.locale, state.texts.pageSortHint, state.texts.resizeHint, state.texts.selectAll, state.texts.freezeHint, state.texts.freezeRowsHint, state.texts.headMenu, state.texts.treeExpand,
+      // 언어나 문구가 바뀌면 머리글 안내, 행 안의 이름(체크박스 등), 직접 그리는 칸도 다시
+      state.locale, Object.values(state.texts).join('\n'),
     ].join('|')
   }
 
@@ -1321,16 +1340,16 @@ export class TableView<R = AnyRow> implements View<R> {
     this.readLines(state)
     const _lineCount = this.lineCount(state)
     this.virtualWindow.isOn = state.virtual > 0 && _lineCount >= state.virtual && this.scroll.classList.contains('cg-scroll-y')
-    // 가상 스크롤이면 화면 읽기에 전체 행 수를 알린다 (그린 행은 aria-rowindex)
-    if (this.virtualWindow.isOn) _table.setAttribute('aria-rowcount', String(_lineCount + 1))
-    else _table.removeAttribute('aria-rowcount')
     if (!_reuse) {
       this.rowCache.clear()
       this.groupCache.clear()
       const _body = this.buildBody(state, _columns)
       this.replaceHeadAndBody(state, visible, _body)
-      if (isBlankTable(state)) return
     }
+    // 가상 스크롤이면 화면 읽기에 전체 줄 수를 알린다: 머리글, 행과 묶음 제목, 합계 (그린 줄은 aria-rowindex)
+    if (this.virtualWindow.isOn) _table.setAttribute('aria-rowcount', String(this.headRowCount + _lineCount + state.summaryRows.length))
+    else _table.removeAttribute('aria-rowcount')
+    if (isBlankTable(state)) return
     const _body = _table.tBodies[0]
     const [_start, _end] = this.computeWindow(_lineCount)
     this.virtualWindow.start = _start
@@ -1352,7 +1371,7 @@ export class TableView<R = AnyRow> implements View<R> {
       const _row = state.rows[i]
       const _key = state.rowKeyOf(_row)
       const _signature = `${this.signatureOfRow(state, _row, _key, _columns)}|${line - i}`
-      const _cached = this.rowCache.get(_key)
+      const _cached = this.isRowsStale ? undefined : this.rowCache.get(_key)
       const _tr = _cached && _cached.row === _row && _cached.index === i && _cached.sig === _signature ? _cached.tr : this.buildRow(state, _columns, _row, i)
       _next.set(_key, { row: _row, index: i, sig: _signature, tr: _tr })
       _trs.push(_tr)
@@ -1360,6 +1379,7 @@ export class TableView<R = AnyRow> implements View<R> {
     }
     this.rowCache = _next
     this.groupCache = _nextGroups
+    this.isRowsStale = false
     // 가상 스크롤: 위·아래 빈 줄로 안 그린 행 자리를 채운다 (스크롤 막대 길이가 맞게)
     const _want: HTMLTableRowElement[] = []
     if (this.virtualWindow.isOn && _start > 0) _want.push(this.buildPad('top', _start, _columns.length + this.lead))
@@ -1376,13 +1396,16 @@ export class TableView<R = AnyRow> implements View<R> {
    * 정렬은 본문 칸과 같게. 표 안 세로 스크롤이면 아래에 붙는다(layoutFootRows)
    */
   private drawFoot(state: ViewState<R>, columns: CombGridColumn<R>[]): void {
+    const _bottoms = [...(this.table.tFoot?.rows ?? [])].map((row) => row.cells[0]?.style.bottom ?? '')
     this.table.tFoot?.remove()
+    this.isFootPlaced = false
     if (!state.summaryRows.length || isBlankTable(state)) return
     const _foot = this.table.createTFoot()
     const _labelIndex = columns.findIndex((c) => c.type !== 'check' && c.type !== 'radio')
     for (const _summary of state.summaryRows) {
       const _tr = _foot.insertRow()
       _tr.className = 'cg-summary-row'
+      _tr.setAttribute('aria-rowindex', String(this.headRowCount + this.lineCount(state) + _foot.rows.length))
       if (this.lead) _tr.appendChild(this.buildNumberCell('td', 'cg-summary-cell'))
       columns.forEach((column, index) => {
         const _td = _tr.insertCell()
@@ -1399,19 +1422,33 @@ export class TableView<R = AnyRow> implements View<R> {
         }
       })
     }
+    // 앞에 그린 합계 행의 자리를 이어 쓴다: 다시 잴 때까지 표 밖으로 나가 깜빡이지 않게
+    if (_bottoms[0] && _bottoms.length === _foot.rows.length && this.isFootSticky(state)) {
+      ;[..._foot.rows].forEach((row, i) => { for (const _cell of row.cells) _cell.style.bottom = _bottoms[i] })
+      this.isFootPlaced = true
+    }
+  }
+
+  /** 합계 행의 자리(bottom)를 정했는지 */
+  private isFootPlaced = false
+
+  /** 합계 행을 표 아래에 붙이는지: 표 안 스크롤이고 사용자가 "아래에 고정"일 때 ("표 맨 끝"이면 같이 스크롤) */
+  private isFootSticky(state: ViewState<R>): boolean {
+    return this.scroll.classList.contains('cg-scroll-y') && state.display.summaryStick !== false
   }
 
   /** 합계 행을 표 안 세로 스크롤의 아래에 붙인다: 아래 행부터 높이를 쌓아 bottom을 정함 */
   private layoutFootRows(): void {
     const _foot = this.table.tFoot
-    if (!_foot) return
-    // 표 안 스크롤이고 사용자가 "아래에 고정"이면 붙임 ("표 맨 끝"이면 같이 스크롤)
-    const _sticky = this.scroll.classList.contains('cg-scroll-y') && this.lastRender?.state.display.summaryStick !== false
+    const _state = this.lastRender?.state
+    if (!_foot || !_state) return
+    const _sticky = this.isFootSticky(_state)
     let _bottom = 0
     for (const _row of [..._foot.rows].reverse()) {
       for (const _cell of _row.cells) _cell.style.bottom = _sticky ? `${_bottom}px` : ''
-      _bottom += _row.offsetHeight
+      if (_sticky) _bottom += _row.offsetHeight
     }
+    this.isFootPlaced = true
   }
 
   /** 카드 보기의 합계: 카드 목록 맨 아래 상자 하나 ("합계 · 수량 120 · 금액 1,234,000") */
@@ -2240,7 +2277,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _rowCol = this.rowColOf(td)
     const _cell = this.addressOf(td)
     if (!_rowCol || !_cell) return
-    this.handlers.edit(_cell, cellValue(_rowCol.col, _rowCol.row) === true ? 'false' : 'true')
+    this.handlers.edit(_cell, boolOf(_rowCol.col as CombGridColumn<AnyRow>, cellValue(_rowCol.col, _rowCol.row)) ? 'false' : 'true')
   }
 
   /**
@@ -2604,6 +2641,7 @@ export class TableView<R = AnyRow> implements View<R> {
         this.handlers.refresh()
         return
       }
+      this.syncTableHidden()
       if (this.lastRender) this.syncToolbarStyle(this.lastRender.state)
       if (this.lastRender?.state.height === 'fill') {
         const _height = this.fillHeight()
@@ -2783,6 +2821,19 @@ export class TableView<R = AnyRow> implements View<R> {
     return this.lead ? this.table.tHead?.querySelector('.cg-num')?.getBoundingClientRect().width ?? 0 : 0
   }
 
+  /** 표 모양으로 보이는지 다시 본다 (카드 보기이거나 표가 숨어 있으면 아님). 도구 줄 모양과 손잡이가 이것을 따른다 */
+  private syncTableHidden(): boolean {
+    const _heads = this.getHeadCells()
+    const _isShown = _heads.length > 0 && _heads[0].offsetWidth > 0
+    this.wrap.classList.toggle('cg-table-hidden', !_isShown)
+    return _isShown
+  }
+
+  /** 아이콘뿐인 고정 손잡이의 이름: "칸 고정 (고정한 수)" */
+  private nameFreezeHandle(count: number): void {
+    this.freezeHandle.setAttribute('aria-label', `${this.lastRender?.state.texts.freezeLabel ?? ''} (${count})`)
+  }
+
   /**
    * 고정 컬럼 배치: 앞 n개 칸에 position:sticky + left(앞 칸 너비 합)를 준다.
    * - 표가 카드 모양(머리글이 안 보임, 휴대폰)이면 고정하지 않고 아이콘도 숨긴다
@@ -2797,11 +2848,12 @@ export class TableView<R = AnyRow> implements View<R> {
       this.freezeHandle.style.left = `${this.leadWidth}px`
       this.scroll.style.scrollPaddingLeft = `${this.leadWidth}px`
       this.freezeTrack.style.width = '0px'
+      this.nameFreezeHandle(0)
+      if (!this.isFootPlaced) this.layoutFootRows()
       return
     }
     const _heads = this.getHeadCells()
-    const _tableMode = _heads.length > 0 && _heads[0].offsetWidth > 0
-    this.wrap.classList.toggle('cg-table-hidden', !_tableMode)
+    const _tableMode = this.syncTableHidden()
     const _widths = _heads.map((th) => th.getBoundingClientRect().width)
     let _freezeCount = _tableMode ? this.freezeWanted : 0
     // 행 번호 칸은 늘 붙어 있다: 고정 컬럼은 그 오른쪽부터
@@ -2852,8 +2904,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.freezeHandle.classList.toggle('cg-on', _freezeCount > 0)
     this.freezeHandle.style.left = `${_left}px` // 손잡이 가운데가 경계선에 걸친다 (CSS translate -50%)
     this.freezeTrack.style.width = `${_freezeCount > 0 ? _left : 0}px`
-    const _label = this.lastRender?.state.texts.freezeLabel ?? ''
-    this.freezeHandle.setAttribute('aria-label', `${_label} (${_freezeCount})`)
+    this.nameFreezeHandle(_freezeCount)
   }
 
   /** 데이터 행 (빈 목록 줄·가상 스크롤 여백 줄 빼고) */
@@ -3740,6 +3791,7 @@ export class TableView<R = AnyRow> implements View<R> {
       // (누르자마자 표 폭을 바꾸면 칸이 밀려 손잡이가 마우스 아래에서 비켜 가고, 손떨림 2px이 너비 변경으로 저장돼 더블클릭이 안 됐다)
       let _dragging = false
       const _restore: [HTMLTableCellElement, string, string][] = []
+      const _own = [th.style.width, th.style.minWidth]
       const _startDrag = () => {
         _dragging = true
         // 한쪽으로만: 왼쪽 칸은 지금 폭으로 붙잡는다. 오른쪽에 폭 없는 칸이 있으면 그 칸이 늘고 줄고, 없으면 표 폭이 바뀐다(넘치면 가로 스크롤)
@@ -3777,9 +3829,12 @@ export class TableView<R = AnyRow> implements View<R> {
         if (_dragging) {
           _release()
           _lastTap = 0
-          if (Math.abs(_width - _startW) >= 2) {
+          if (upEvent.type === 'pointerup' && Math.abs(_width - _startW) >= 2) {
             this.fitted.dragged.add(column.key)
             this.handlers.resizeEnd(column, _width, _others)
+          } else {
+            // 제자리에 놓았거나 끌기가 끊김: 처음 폭으로
+            ;[th.style.width, th.style.minWidth] = _own
           }
           return
         }

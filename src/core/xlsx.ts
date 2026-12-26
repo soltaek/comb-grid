@@ -11,11 +11,15 @@ import { getLocale } from '../i18n/index.js'
 
 // ------------------------------------------------------------------ XML 조각
 
-/** XML에 넣을 글자: 특수 문자 바꾸고, XML이 못 받는 제어 문자는 뺀다. 엑셀 칸 최대 32,767자 */
+/**
+ * XML에 넣을 글자: 특수 문자 바꾸고, XML이 못 받는 제어 문자는 뺀다. 엑셀 칸 최대 32,767자.
+ * 엑셀은 '_x0041_' 꼴을 글자 코드로 읽어 'A'로 바꾼다: 앞의 밑줄을 '_x005F_'로 적어 글자 그대로 보이게 한다
+ */
 function xmlText(text: string): string {
   return text
     .slice(0, 32767)
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -248,9 +252,9 @@ function sheetXml(table: ExportTable, styles: Styles): string {
   )
 }
 
-/** 시트 이름: 엑셀이 못 받는 글자 빼고 31자 */
+/** 시트 이름: 엑셀이 못 받는 글자 빼고 31자. 작은따옴표로 시작하거나 끝나면 엑셀이 파일을 열지 못한다 */
 function sheetNameOf(name: string): string {
-  const _clean = name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31)
+  const _clean = name.replace(/[\\/?*[\]:]/g, ' ').replace(/^['\s]+/, '').slice(0, 31).replace(/['\s]+$/, '')
   return _clean || 'Sheet1'
 }
 

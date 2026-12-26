@@ -1,5 +1,5 @@
 import { cellValue, groupOf, isTableColumn, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
-import { checkValue, convertText, displayText, isBlank, optionLabel, parseTsv, planPaste, toTsv, type EditTexts } from './core/edit.js'
+import { checkValue, convertText, displayText, isBlank, isDateColumn, optionLabel, parseTsv, planPaste, toTsv, valueText, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
 import { loadSettings, noSettingsStore, pickStore } from './core/settings.js'
 import { allState, isSelectColumn, rangeSelect, selectionModeOf, toggleAll, toggleKey } from './core/selection.js'
@@ -432,6 +432,7 @@ export class CombGrid<R = AnyRow> {
     this.pendingReset = false
     // 부모가 다시 그리며 같은 배열을 또 넘긴 것 (React): 새 검색 결과가 아니므로 보던 페이지와 되돌리기 기록을 둔다
     const _again = 'rows' in patch && patch.rows === this.options.rows && !this.pendingRows
+    if (this.pendingRows) this.forgetRows()
     this.pendingRows = false
     this.options = { ...this.options, ...patch }
     this.options.columns = _columnsChanged ? this.expand(_source) : _expanded
@@ -688,14 +689,17 @@ export class CombGrid<R = AnyRow> {
       _now.delete(key)
       if (_on) _now.add(key) // 다시 넣어 가장 최근으로 (500개 넘으면 오래된 것부터 빠짐)
     }
-    const _strike = [..._now].slice(-500)
-    const { marks: _old, ...rest } = this.settings ?? { v: 1 as const }
-    const _next: GridSettings = { ...rest, v: 1, ...(_strike.length ? { marks: { strike: _strike } } : {}) }
-    this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
     this.view.showToast((_on ? this.texts.struck : this.texts.unstruck).replace('{n}', String(_keys.length)))
-    this.events.emit('markChange', { strike: [..._strike] })
-    this.options.onMarkChange?.([..._strike])
+    this.saveStrike([..._now].slice(-500))
     this.render()
+  }
+
+  private saveStrike(strike: string[]): void {
+    const { marks: _old, ...rest } = this.settings ?? { v: 1 as const }
+    const _next: GridSettings = { ...rest, v: 1, ...(strike.length ? { marks: { strike } } : {}) }
+    this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
+    this.events.emit('markChange', { strike: [...strike] })
+    this.options.onMarkChange?.([...strike])
   }
 
   // ------------------------------------------------------------------ 같은 값 합치기 켜고 끄기
@@ -1039,6 +1043,13 @@ export class CombGrid<R = AnyRow> {
     return { values: _values, texts: _texts }
   }
 
+  /** 화면에 보일 합계 글자: 날짜 컬럼은 칸과 같은 날짜 모양으로 (엑셀에는 원래 모양 그대로) */
+  private shownSummary(column: CombGridColumn<R>, text: string): string {
+    const _date = this.appearance.dateFormat
+    if (!_date || _date === 'iso' || column.summaryFormat || !isDateColumn(column)) return text
+    return displayText(column as CombGridColumn<AnyRow>, text, { empty: '', date: _date })
+  }
+
   /** 화면에 그릴 제목 줄. 합계는 그 줄을 그릴 때 계산한다 (묶음이 많은 표를 스크롤로 볼 때) */
   private groupViews(): RowGroupView[] | null {
     const _grouped = this.grouped
@@ -1056,7 +1067,12 @@ export class CombGrid<R = AnyRow> {
         name: _column.title,
         label: this.groupLabel(group, _column),
         count: this.texts.groupCount.replace('{n}', formatNumber(group.rows.length)),
-        sums: () => (_sums ??= this.groupSums(group, _columns).texts),
+        sums: () => {
+          if (_sums) return _sums
+          _sums = this.groupSums(group, _columns).texts
+          for (const c of _columns) if (_sums[c.key]) _sums[c.key] = this.shownSummary(c, _sums[c.key])
+          return _sums
+        },
       }
     })
   }
@@ -1417,13 +1433,13 @@ export class CombGrid<R = AnyRow> {
       const _cells: Record<string, string> = {}
       for (const _column of _columns) {
         if (!_column.summary) continue
-        _cells[_column.key] = formatSummary(_column, summarize(_column, _rows), typeof _column.summary === 'string' ? _column.summary : 'custom')
+        _cells[_column.key] = this.shownSummary(_column, formatSummary(_column, summarize(_column, _rows), typeof _column.summary === 'string' ? _column.summary : 'custom'))
       }
       _result.push({ label: this.texts.summaryLabel, cells: _cells })
     }
     for (const _row of this.options.summaryRows ?? []) {
       const _cells: Record<string, string> = {}
-      for (const _column of _columns) if (_row.values[_column.key] !== undefined) _cells[_column.key] = formatSummary(_column, _row.values[_column.key])
+      for (const _column of _columns) if (_row.values[_column.key] !== undefined) _cells[_column.key] = this.shownSummary(_column, formatSummary(_column, _row.values[_column.key]))
       _result.push({ label: _row.label, cells: _cells })
     }
     return _result
@@ -1941,12 +1957,15 @@ export class CombGrid<R = AnyRow> {
     this.render()
   }
 
-  /** 지금 표시된 칸 오류 (화면 순서) */
+  /** 지금 칸 오류 모두 (화면 순서). 다른 페이지나 접은 행의 오류도 들어 있다 */
   getErrors(): CellError[] {
     const _result: CellError[] = []
+    if (!this.errors.size) return _result
     const _columns = this.getVisibleDataColumns()
-    for (const _row of this.displayedRows) {
+    const _keys = new Set([...this.errors.keys()].map((id) => id.split('\u0000')[0]))
+    for (const _row of this.rowsInOrder()) {
       const _rowKey = this.rowKeyOf(_row)
+      if (!_keys.has(_rowKey)) continue
       for (const _column of [..._columns, ...this.options.columns.filter((x) => !_columns.includes(x))]) {
         const _message = this.errors.get(cellId(_rowKey, _column.key))
         if (_message) _result.push({ rowKey: _rowKey, colKey: _column.key, message: _message })
@@ -2093,9 +2112,17 @@ export class CombGrid<R = AnyRow> {
     openPastePreview(_cells, _plan, (k) => this.findColumn(k) as CombGridColumn<AnyRow> | undefined, this.texts, () => this.pasteText(text), () => this.view.focusActive(), this.openWindows)
   }
 
-  /** 다시 그리기 */
+  /** 다시 그리기. 행 안의 값이나, 칸 함수(render·editable 등)가 보는 바깥 값을 직접 바꾼 뒤에 부른다 */
   refresh(): void {
+    this.forgetRows()
     this.render()
+  }
+
+  /** 행 객체가 같아도 안의 값이 바뀌었을 수 있다: 그려 둔 행, 트리 순서, 재어 둔 폭을 버린다 */
+  private forgetRows(): void {
+    this.treeCache = null
+    this.fitEpoch = { ...this.fitEpoch, rows: null }
+    this.view.forgetRows()
   }
 
   destroy(): void {
@@ -2215,8 +2242,7 @@ export class CombGrid<R = AnyRow> {
   /** 편집창 글자 */
   private textOf(row: R, column: CombGridColumn<R>): string {
     if (column.editText) return column.editText(row)
-    const _value = cellValue(column, row)
-    return _value === null || _value === undefined ? '' : String(_value)
+    return valueText(cellValue(column, row))
   }
 
   /** 복사 글 (화면에 보이는 모양: 선택 목록은 이름, 체크는 Y/N) */
@@ -2230,7 +2256,7 @@ export class CombGrid<R = AnyRow> {
     if (isImageColumn(column)) return imageText(_value)
     if (column.spark) return sparkText(_value)
     if (column.editText) return column.editText(row)
-    return _value === null || _value === undefined ? '' : String(_value)
+    return valueText(_value)
   }
 
   /** 글자 → 새 행 (형식 변환·검사). 컬럼 key가 곧 필드 이름이고, 아니면 setValue를 쓴다 */
@@ -2283,8 +2309,15 @@ export class CombGrid<R = AnyRow> {
   /** 모든 행 다시 검사 */
   private revalidateAll(): CellError[] {
     this.errors.clear()
-    const _rows = this.options.rows ?? []
-    return this.checkRows(this.displayedRows.length === _rows.length ? this.displayedRows : _rows)
+    return this.checkRows(this.rowsInOrder())
+  }
+
+  /** 가진 행 모두를 화면 순서로 (다른 페이지와 접은 행도). 필터에 걸려 빠진 행은 맨 뒤 */
+  private rowsInOrder(): R[] {
+    const _left = new Set(this.options.rows ?? [])
+    // 그리기 전이면 화면 순서에 고치기 전 행이 섞여 있다: 지금 가진 행만 쓴다
+    const _shown = this.exportRowsDefault().filter((row) => _left.delete(row))
+    return [..._shown, ..._left]
   }
 
   /** 되돌리기·다시 하기 뒤: 값이 달라진 칸과, 그 값 때문에 났던 검사 오류를 다시 본다 (손대지 않은 칸의 서버 오류는 그대로) */
@@ -2322,7 +2355,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   /**
-   * 키 칸을 고쳐 행 키가 바뀌었으면, 키로 기억하던 것(오류·활성 칸·선택·펼침·올리는 이미지)을 새 키로 옮긴다.
+   * 키 칸을 고쳐 행 키가 바뀌었으면, 키로 기억하던 것(오류·활성 칸·선택·펼침·취소선·올리는 이미지)을 새 키로 옮긴다.
    * before와 next는 같은 자리끼리 같은 행. 다른 행과 겹치는 키로 바꾼 것은 오류만 옮긴다 (활성 칸이 다른 행으로 넘어가지 않게).
    * 키를 한 줄씩 밀어 붙이면(A,B,C → B,C,D) 옛 키가 다음 행의 새 키이므로, 하나씩 옮기지 않고 한꺼번에 바꾼다
    */
@@ -2352,6 +2385,7 @@ export class CombGrid<R = AnyRow> {
     this.treeToggled = new Set([...this.treeToggled].map(_keyOf))
     this.images.moveKeys(_keyOf)
     if (this.options.selected === undefined && this.ownSelected.some((k) => _moved.has(k))) this.commitSelection(this.ownSelected.map(_keyOf), false)
+    if (this.options.marks !== false && this.getStruck().some((k) => _moved.has(k))) this.saveStrike(this.getStruck().map(_keyOf))
   }
 
   private resetBaseline(): void {

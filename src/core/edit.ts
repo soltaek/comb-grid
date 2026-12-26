@@ -178,8 +178,7 @@ export function formatValue(column: CombGridColumn<AnyRow>, value: unknown): str
   }
   if (column.editor === 'select') return optionLabel(column, value)
   if (column.editor === 'image') return imageText(value)
-  if (value instanceof Date) return dateText(value)
-  return String(value)
+  return valueText(value)
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -192,6 +191,20 @@ export function dateText(date: Date): string {
   return _hasTime ? `${_day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : _day
 }
 
+/** 값 → 글자 (복사·편집창·필터·합계 공통). 빈 값과 없는 날짜는 '', Date는 dateText */
+export function valueText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  return value instanceof Date ? dateText(value) : String(value)
+}
+
+/** 참거짓 칸의 값. 'Y'·'N'·1·0처럼 글자나 숫자로 온 값도 읽는다. 참거짓이 아니면 null */
+export function boolOf(column: CombGridColumn<AnyRow>, value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value
+  if (value === null || value === undefined) return null
+  const _value = convertText({ ...column, editor: 'checkbox' }, String(value)).value
+  return typeof _value === 'boolean' ? _value : null
+}
+
 /** 사용자 보기 설정의 값 표시 (빈 값 표시·날짜 모양). 화면용 — 복사·엑셀은 원래 값 */
 export interface DisplayOptions {
   /** 빈 값 자리에 보일 글자 (표에서만) */
@@ -201,7 +214,7 @@ export interface DisplayOptions {
 }
 
 /** 날짜 칸인지 (편집기가 date이거나 거르기가 date) */
-const isDateColumn = (column: CombGridColumn<AnyRow>) => column.editor === 'date' || column.filter === 'date'
+export const isDateColumn = (column: CombGridColumn<any>) => column.editor === 'date' || column.filter === 'date'
 
 /** 화면에 보일 글자: formatValue + 날짜 모양 + 빈 값 표시 */
 export function displayText(column: CombGridColumn<AnyRow>, value: unknown, display?: DisplayOptions): string {

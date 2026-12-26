@@ -12,6 +12,7 @@ import { ownValue } from '../core/layers.js'
 import type { PickableTool, ToolbarStyle } from '../core/appearance.js'
 import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/types.js'
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
+import { closeOnBackdrop } from './popup.js'
 import { getLocale } from '../i18n/index.js'
 
 /** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 일반 */
@@ -731,9 +732,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   }
 
   // 바깥(배경)을 누르면 취소
-  _dialog.addEventListener('click', (event) => {
-    if (event.target === _dialog) _close(false)
-  })
+  closeOnBackdrop(_dialog, () => _close(false))
   // Esc: 찾는 중이면 찾기만 지움, 아니면 취소
   _dialog.addEventListener('cancel', (event) => {
     if (_query) {

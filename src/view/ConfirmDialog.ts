@@ -1,4 +1,5 @@
 import { addSheetGrip } from './SheetGrip.js'
+import { closeOnBackdrop } from './popup.js'
 /**
  * 단추 확인 대화창 (브라우저 confirm 대신): 그리드 편집창(cg-sheet)과 같은 모양, 휴대폰에서는 아래에서 올라온다.
  * Esc·[취소] = 아니오, [확인]·Enter = 예. 확인 단추에 포커스(브라우저 confirm과 같게).
@@ -35,7 +36,7 @@ export function openConfirm(text: string, options: { ok: string; cancel: string;
     _dialog.addEventListener('cancel', (event) => { event.preventDefault(); _dismiss() })
     _form.addEventListener('submit', (event) => { event.preventDefault(); _close(true) })
     // 바깥(배경)을 누르면 아니오
-    _dialog.addEventListener('click', (event) => { if (event.target === _dialog) _dismiss() })
+    closeOnBackdrop(_dialog, _dismiss)
     document.body.appendChild(_dialog)
     _dialog.showModal()
     _ok.focus()
@@ -80,7 +81,7 @@ export function openChoice(text: string, choices: { value: string; text: string;
     _dialog.appendChild(_form)
     addSheetGrip(_dialog, _dismiss)
     _dialog.addEventListener('cancel', (event) => { event.preventDefault(); _dismiss() })
-    _dialog.addEventListener('click', (event) => { if (event.target === _dialog) _dismiss() })
+    closeOnBackdrop(_dialog, _dismiss)
     document.body.appendChild(_dialog)
     _dialog.showModal()
     _buttons[_buttons.length - 1]?.focus()

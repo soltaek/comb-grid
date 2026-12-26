@@ -64,6 +64,19 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - Changing only `rowClassName` or `isSelectable` did not redraw the rows.
 - `Date` values were shown as `Fri Dec 25 2026 00:00:00 GMT+0900` and failed the check of the date editor. They are now shown as `2026-12-25`, with the time if there is one.
 - Pasting thousands of new rows was slow.
+- A grid inside a site's `<dialog>`: the filter list and the header menu opened behind the dialog and could not be used, and copying on `http` pages did nothing. Esc in those lists now closes only the list, not the dialog.
+- Pressing the mouse inside a window and releasing it outside, as when selecting text, closed the window.
+- Excel: a sheet name that begins or ends with `'` made a file that Excel could not open. Text like `_x0041_` was read by Excel as `A`. A `Date` that is not valid was saved as `Invalid Date`; the cell is now empty.
+- `Date` values are also `2026-12-25` when copied, edited, filtered, summed up (`min`, `max`) and used as row group names. The total row follows the date style that the user picked, and totals of `20261225` are dates, not numbers.
+- Sorting: `NaN` and invalid dates broke the order of the other rows, numbers sent as text were sorted as text in number columns, and a date column was sorted wrongly after a cell was edited. Number range filters no longer let `NaN` through.
+- Checkbox columns: a value sent as `'Y'` or `1` needed two clicks to turn off.
+- `refresh()` and `setRows()` did not redraw a row that was changed in place, or a cell whose function reads something outside the row. A tree did not show rows added to the same array.
+- Changing the texts did not update the words inside rows and on the freeze handle, and replaced the loading mark.
+- `getErrors()` left out errors on other pages, in closed tree rows and in rows hidden by a filter. Errors now come in screen order.
+- Editing the `rowKey` cell also moves the strikethrough to the new key and sends `markChange`.
+- With scrolling inside the grid, the total row lost its place after a redraw, and so did the toolbar after switching from cards to the table. The row count for screen readers left out the header and total rows.
+- A column kept a new width when the drag was cancelled or ended where it began.
+- The card detail window did not show tree totals the way the card does.
 - React: removing a prop, and web component: removing an attribute, kept the old value. Vue: an empty string for a text option was read as `true`.
 
 ## 0.3.0 (2026-12-24)

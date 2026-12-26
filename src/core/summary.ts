@@ -1,5 +1,5 @@
 import { cellValue } from './columns.js'
-import { decimalPlaces, isBlank } from './edit.js'
+import { decimalPlaces, isBlank, isDateColumn, valueText } from './edit.js'
 import type { AnyRow, CombGridColumn, SummaryKind } from './types.js'
 import { formatNumber } from '../i18n/index.js'
 
@@ -32,11 +32,13 @@ export function summarize<R = AnyRow>(column: CombGridColumn<R>, rows: R[]): unk
   if (!_kind) return null
   if (typeof _kind === 'function') return _kind(rows)
   if (_kind === 'count') return rows.filter((r) => !isBlank(cellValue(column, r))).length
-  const _numbers = rows.map((r) => numberOf(column, r)).filter((n): n is number => n !== null)
-  if (_kind === 'min' || _kind === 'max') {
+  const _isRange = _kind === 'min' || _kind === 'max'
+  // 날짜 칸은 "20261225"처럼 숫자로 읽히는 글자라도 날짜로 본다
+  const _numbers = _isRange && isDateColumn(column) ? [] : rows.map((r) => numberOf(column, r)).filter((n): n is number => n !== null)
+  if (_isRange) {
     if (_numbers.length) return _numbers.reduce((a, b) => (_kind === 'min' ? Math.min(a, b) : Math.max(a, b)))
     // 날짜처럼 글자로 크기를 비교하는 칸 (YYYY-MM-DD)
-    const _texts = rows.map((r) => cellValue(column, r)).filter((v) => !isBlank(v)).map(String).sort()
+    const _texts = rows.map((r) => valueText(cellValue(column, r))).filter((t) => t.trim() !== '').sort()
     return _texts.length ? (_kind === 'min' ? _texts[0] : _texts[_texts.length - 1]) : null
   }
   if (!_numbers.length) return null
@@ -70,5 +72,5 @@ export function formatSummary<R = AnyRow>(column: CombGridColumn<R>, value: unkn
     const _decimals = column.decimals ?? (column.editor === 'money' ? 0 : kind === 'avg' ? 2 : 10)
     return formatNumber(value, { maximumFractionDigits: _decimals })
   }
-  return String(value)
+  return valueText(value)
 }

@@ -6,7 +6,7 @@
  * - select: 고른 값 중 하나 (값 목록은 칸 options 또는 행에서 자동)
  */
 import { cellValue } from './columns.js'
-import { convertText, optionLabel } from './edit.js'
+import { boolOf, dateText, optionLabel, valueText } from './edit.js'
 import { imageText } from './images.js'
 import { sparkText } from './cellCharts.js'
 import type { AnyRow, CombGridColumn } from './types.js'
@@ -67,10 +67,10 @@ export function filterTextOf<R>(column: CombGridColumn<R>, row: R): string {
   if (typeof _value === 'boolean') return _value ? 'Y' : 'N'
   // 참거짓 칸 값이 1/0·'Y'/'N' 같은 글이어도 목록(Y·N)과 맞게
   if (column.editor === 'checkbox') {
-    const _bool = convertText(column as CombGridColumn<AnyRow>, String(_value)).value
-    if (typeof _bool === 'boolean') return _bool ? 'Y' : 'N'
+    const _bool = boolOf(column as CombGridColumn<AnyRow>, _value)
+    if (_bool !== null) return _bool ? 'Y' : 'N'
   }
-  return String(_value)
+  return valueText(_value)
 }
 
 /** 숫자 값: 원래 값이 숫자면 그것, 아니면 글에서 쉼표를 빼고 */
@@ -97,13 +97,6 @@ export function normalizeDateText(text: string): string {
     return _parts[3] ? `${_parts[1]}-${_month}-${_parts[3].padStart(2, '0')}${_rest}` : `${_parts[1]}-${_month}`
   }
   return _text
-}
-
-/** Date → 현지 날짜 'YYYY-MM-DD' (시각이 0시가 아니면 ' HH:MM'까지) */
-function localDateText(date: Date): string {
-  const _pad = (n: number) => String(n).padStart(2, '0')
-  const _day = `${date.getFullYear()}-${_pad(date.getMonth() + 1)}-${_pad(date.getDate())}`
-  return date.getHours() || date.getMinutes() ? `${_day} ${_pad(date.getHours())}:${_pad(date.getMinutes())}` : _day
 }
 
 /** 범위 글 → { min, max, minOpen, maxOpen } (못 읽으면 null) */
@@ -184,7 +177,7 @@ export function compileFilter<R>(column: CombGridColumn<R>, filter: ColumnFilter
     if (!_range) return null
     return (row) => {
       const _value = numberOf(column, row)
-      if (_value === null) return false
+      if (_value === null || Number.isNaN(_value)) return false
       if (_range.equal !== undefined) return _value === _range.equal
       if (_range.min !== undefined && (_range.minOpen ? _value <= _range.min : _value < _range.min)) return false
       if (_range.max !== undefined && (_range.maxOpen ? _value >= _range.max : _value > _range.max)) return false
@@ -196,9 +189,9 @@ export function compileFilter<R>(column: CombGridColumn<R>, filter: ColumnFilter
     if (!_range) return null
     return (row) => {
       const _raw = cellValue(column, row)
-      if (_raw === null || _raw === undefined || _raw === '') return false
       // Date는 현지 날짜로 (toISOString은 UTC라 한국 시간에서 하루 어긋난다)
-      const _value = _raw instanceof Date ? localDateText(_raw) : normalizeDateText(String(_raw))
+      const _value = _raw instanceof Date ? dateText(_raw) : normalizeDateText(valueText(_raw))
+      if (!_value) return false
       if (_range.equal !== undefined) return _value.startsWith(_range.equal)
       // 달·연 단위 끝 값은 그 기간 끝까지 들어간다 ("~2025-03" = 3월 31일까지)
       if (_range.min !== undefined && (_range.minOpen ? !(_value > _range.min + '\uffff') : _value < _range.min)) return false

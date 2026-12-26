@@ -1,6 +1,8 @@
 import { cellValue } from './columns.js'
 import { imageText } from './images.js'
 import type { AnyRow, CombGridColumn, SortItem, SortMode } from './types.js'
+import { isNumeric, valueText } from './edit.js'
+import { numberOf, toNumber } from './summary.js'
 import { compareText } from '../i18n/index.js'
 
 /** 컬럼의 정렬 키 */
@@ -40,25 +42,29 @@ export function isSortable(column: CombGridColumn<AnyRow>, mode: SortMode, gridS
 
 /**
  * 정렬에 쓰는 값: 칸 값(value)으로 꾸몄어도("1,234", "12,000원") 원래 값 row[key]가 숫자·날짜·참거짓이면 그 값으로 비교한다.
- * 그래야 금액·수량이 글자 순서(1, 10, 2)가 아니라 크기 순서로 정렬된다. 그 밖에는 칸 값.
+ * 그래야 금액·수량이 글자 순서(1, 10, 2)가 아니라 크기 순서로 정렬된다. 숫자 형식(number·money) 칸은 "1,234" 같은 글자도 숫자로 읽는다.
+ * 그 밖에는 칸 값. compare를 준 칸은 그 함수가 칸 값을 그대로 받는다.
  */
 export function sortValueOf<R = AnyRow>(column: CombGridColumn<R>, row: R): unknown {
   if (column.value) {
     const _raw = (row as Record<string, unknown> | null)?.[column.key]
     if (typeof _raw === 'number' || typeof _raw === 'boolean' || _raw instanceof Date) return _raw
   }
-  return column.editor === 'image' ? imageText(cellValue(column, row)) : cellValue(column, row)
+  const _value = cellValue(column, row)
+  if (typeof _value === 'string' && !column.compare && isNumeric(column as CombGridColumn<AnyRow>)) return toNumber(_value) ?? numberOf(column, row) ?? _value
+  return column.editor === 'image' ? imageText(_value) : _value
 }
 
-const isEmpty = (v: unknown) => v === null || v === undefined || v === ''
+/** 크기를 견줄 수 없는 값: 빈 값, NaN, 없는 날짜 */
+const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (typeof v === 'number' && Number.isNaN(v)) || (v instanceof Date && Number.isNaN(v.getTime()))
 
-/** 기본 비교: 빈 값은 뒤, 숫자·날짜는 크기, 나머지는 지금 언어의 글자 순서(한글 가나다)·숫자 자연 정렬 */
+/** 기본 비교: 빈 값(NaN·없는 날짜 포함)은 뒤, 숫자·날짜는 크기, 나머지는 지금 언어의 글자 순서(한글 가나다)·숫자 자연 정렬 */
 export function defaultCompare(a: unknown, b: unknown): number {
   if (isEmpty(a) || isEmpty(b)) return isEmpty(a) === isEmpty(b) ? 0 : isEmpty(a) ? 1 : -1
   if (typeof a === 'number' && typeof b === 'number') return a - b
   if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime()
   if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b)
-  return compareText(String(a), String(b))
+  return compareText(valueText(a), valueText(b))
 }
 
 /**

@@ -1,3 +1,5 @@
+import { placePopup, showPopup } from './popup.js'
+
 /**
  * 목록 거르기 고르기 창: 거르기 줄의 [전체 ▾] 단추 아래에 값 체크 목록.
  * 고르는 즉시 거른다(따로 확인 단추 없음). 값이 많으면 위에 찾기 칸. 바깥 누름·Esc로 닫힘.
@@ -89,21 +91,9 @@ export function openFilterPopup(button: HTMLElement, options: FilterPopupOptions
     for (const item of _items) item.label.hidden = !!_word && !item.value.toLowerCase().includes(_word)
   })
   _syncAll()
-  document.body.appendChild(_pop)
+  showPopup(_pop, button)
 
-  const _place = () => {
-    if (!button.isConnected) return
-    const _rect = button.getBoundingClientRect()
-    const _width = _pop.offsetWidth
-    const _height = _pop.offsetHeight
-    let _left = _rect.left
-    let _top = _rect.bottom + 4
-    if (_left + _width > window.innerWidth - 4) _left = window.innerWidth - 4 - _width
-    if (_left < 4) _left = 4
-    if (_top + _height > window.innerHeight - 4) _top = Math.max(4, _rect.top - 4 - _height)
-    _pop.style.left = `${_left + window.scrollX}px`
-    _pop.style.top = `${_top + window.scrollY}px`
-  }
+  const _place = () => { if (button.isConnected) placePopup(_pop, button, 'left') }
   _place()
   button.setAttribute('aria-expanded', 'true')
 
