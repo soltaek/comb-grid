@@ -11,13 +11,13 @@ import type { PagingStyle, SettingsStore, ToolbarItem } from './types.js'
 
 /** site = 표를 넣은 자리의 글자 크기 그대로 (아무것도 안 골랐을 때와 같음) */
 export type FontSize = 'site' | 'small' | 'normal' | 'large' | 'xlarge' | 'xxlarge' | 'huge'
-/** 고정 손잡이(❄) 크기 */
+/** 고정 손잡이 크기 */
 export type HandleSize = 'small' | 'normal' | 'large'
 /** 툴바 모양: bar = 표와 한 상자, icons = 표 위 작은 아이콘, buttons = 표 밖 글자 단추 */
-export type ToolbarStyle = 'bar' | 'icons' | 'buttons'
-/** 사용자가 보이고 숨길 수 있는 단추 (보기 설정 단추는 숨기면 되돌릴 길이 없어 뺌) */
-export type PickableTool = Exclude<ToolbarItem, 'settings'>
-export const PICKABLE_TOOLS: PickableTool[] = ['filter', 'oneLine', 'columns', 'excel', 'csv']
+export type ToolbarStyle = 'bar' | 'icons' | 'buttons' | 'none'
+/** 사용자가 보이고 숨길 수 있는 것: 단추와 결과 내 검색 칸 (보기 설정 단추는 숨기면 되돌릴 길이 없어 뺌) */
+export type PickableTool = Exclude<ToolbarItem, 'settings'> | 'search'
+export const PICKABLE_TOOLS: PickableTool[] = ['search', 'filter', 'oneLine', 'expand', 'columns', 'goRow', 'excel', 'csv']
 export type Density = 'compact' | 'normal' | 'comfortable'
 /** 색 항목: 머리글·두 번째 줄(줄무늬)·마우스 올림·지금 행·선택 행 */
 export type ColorItem = 'head' | 'even' | 'hover' | 'current' | 'selected'
@@ -29,7 +29,7 @@ export interface Appearance {
   theme?: string
   /** 항목별 색 (테마 위에 덮음) */
   colors?: Partial<Record<ColorItem, string>>
-  fontSize?: FontSize
+  fontSize?: FontSize | number
   /** 글꼴 CSS 값 ('' = 사이트 글꼴) */
   font?: string
   density?: Density
@@ -38,9 +38,11 @@ export interface Appearance {
   striped?: boolean
   sortIndicator?: 'active' | 'always'
   floatingHeader?: boolean
-  /** 칸 고정 사용 (끄면 ❄ 좌우 손잡이가 사라지고 고정이 풀림, 고정 칸 수는 남겨 둠). 없으면 씀 */
+  /** 칸 고정 사용 (끄면 좌우 손잡이가 사라지고 고정이 풀림, 고정 칸 수는 남겨 둠). 없으면 씀 */
   freezable?: boolean
-  /** 행 고정 사용 (❄ 아래로 끌기, 표 안 스크롤일 때만). 없으면 안 씀 (개발자 defaultFreezeRows가 있으면 씀) */
+  /** 오른쪽 고정을 쓰는지 (끄면 메뉴와 핀이 사라진다) */
+  rightFreeze?: boolean
+  /** 행 고정 사용 (손잡이를 아래로 끌기, 표 안 스크롤일 때만). 없으면 안 씀 (개발자 defaultFreezeRows가 있으면 씀) */
   rowFreeze?: boolean
   /** 고정 손잡이 크기 (없으면 보통). 손가락 화면에서는 작게를 골라도 누를 수 있는 크기까지만 작아진다 */
   handleSize?: HandleSize
@@ -55,7 +57,13 @@ export interface Appearance {
   /** 지금 보는 행(마지막에 누른 행)을 옅게 칠함 */
   currentRow?: boolean
   /** 칸 선: rows = 가로선만, none = 선 없음 (없으면 모두) */
-  gridLines?: 'all' | 'rows' | 'none'
+  gridLines?: 'all' | 'inner' | 'ticks' | 'rows' | 'none'
+  /** 표 모서리: 0 = 각지게, 4 = 기본, 8 = 둥글게 */
+  radius?: 0 | 4 | 8
+  /** 정렬 표시 모양 */
+  sortIcon?: 'arrow' | 'tri' | 'both'
+  /** 행 번호 모양: 번호만, 번호와 체크 표시, 번호와 네모 */
+  rowMark?: 'plain' | 'check' | 'box'
   /** 선 진하기 (없으면 보통) */
   lineTone?: 'light' | 'normal' | 'strong'
   /** 긴 글자: clip = 한 줄로 자르고 … (없으면 칸 안에서 줄바꿈) */
@@ -66,6 +74,12 @@ export interface Appearance {
   fitMax?: number
   /** 머리글 글자 굵기 (normal = 보통, 없으면 굵게) */
   headWeight?: 'bold' | 'normal'
+  /** 머리글 글자 크기. same = 목록과 같게 */
+  headFontSize?: 'same' | number
+  /** 머리글 글꼴. same = 목록과 같게, 빈 글자 = 사이트 글꼴 */
+  headFont?: string
+  /** 목록 글자 굵기 */
+  bodyWeight?: 'bold' | 'normal'
   /** 긴 머리글 줄바꿈 (없으면 한 줄) */
   headWrap?: boolean
   /** 음수 숫자는 빨간색 */
@@ -84,6 +98,8 @@ export interface Appearance {
   pagingStyle?: PagingStyle
   /** 카드 폭: narrow 260px · wide 420px (없으면 320px). 넓은 화면에서 여러 장 깔 때 */
   cardSize?: 'narrow' | 'normal' | 'wide'
+  /** 카드의 값 앞에 컬럼 이름 (기본 켬). label을 적은 컬럼은 꺼도 보이고, label을 빈 글자로 두면 늘 안 보인다 */
+  cardLabel?: boolean
   /** 정렬 표시(▲▼) 색 (없으면 머리글 글자색) */
   sortColor?: SortColor
   /** 넓은 화면(PC)에서도 [카드로 보기] 단추 보이기 (기본 끔, cardView를 켠 표에서만) */
@@ -127,6 +143,8 @@ export type SortColorName =
   | 'ochre' | 'orange' | 'red' | 'pink' | 'purple' | 'brown' | 'gray' | 'black'
 /** 미리 정한 색 이름 또는 직접 고른 색('#rrggbb') */
 export type SortColor = SortColorName | `#${string}`
+/** 고르기에 보이는 색. 나머지는 전에 고른 사람에게만 보인다 */
+export const SORT_COLOR_CHOICES: SortColorName[] = ['text', 'gray', 'blue', 'green', 'orange', 'red', 'purple']
 export const SORT_COLORS: { name: SortColorName; value: string }[] = [
   { name: 'text', value: '' },
   { name: 'accent', value: 'var(--cg-accent, #4a7cf7)' },
@@ -325,6 +343,11 @@ export const THEMES: GridTheme[] = [
 ]
 
 /** 글자 크기 px */
+/** 고를 수 있는 글자 크기(px). 이름으로 저장한 예전 값도 읽는다 */
+export const FONT_SIZE_CHOICES = Array.from({ length: 12 }, (_, i) => i + 9)
+const isFontPx = (value: unknown): value is number => typeof value === 'number' && FONT_SIZE_CHOICES.includes(value)
+/** 글자 크기 값 → px (사이트 크기면 undefined) */
+export const fontSizePx = (size: Appearance['fontSize']): number | undefined => (typeof size === 'number' ? size : size && size !== 'site' ? FONT_SIZES[size] : undefined)
 export const FONT_SIZES: Record<Exclude<FontSize, 'site'>, number> = { small: 12, normal: 13, large: 14, xlarge: 16, xxlarge: 18, huge: 20 }
 
 /** 글꼴 고르기 후보는 언어 파일(i18n/*.ts의 fonts)에 있다 */
@@ -336,7 +359,7 @@ export const DENSITY_PADDING: Record<Density, string> = { compact: '4px 8px', no
 export const ROW_HEIGHT_CHOICES = [0, 28, 32, 36, 40, 48, 60]
 
 /** 고정 손잡이 지름 px */
-export const HANDLE_SIZES: Record<HandleSize, number> = { small: 12, normal: 18, large: 24 }
+export const HANDLE_SIZES: Record<HandleSize, number> = { small: 18, normal: 24, large: 30 }
 
 /** 최대 폭 고르기 후보 px */
 export const FIT_MAX_CHOICES = [300, 400, 600, 800]
@@ -355,20 +378,27 @@ export function normalizeAppearance(raw: unknown): Appearance {
     }
     if (Object.keys(_colors).length) _result.colors = _colors
   }
+  if (isFontPx(_object.fontSize)) _result.fontSize = _object.fontSize
+  if (_object.headFontSize === 'same' || isFontPx(_object.headFontSize)) _result.headFontSize = _object.headFontSize
   if (typeof _object.fontSize === 'string' && (_object.fontSize === 'site' || Object.keys(FONT_SIZES).includes(_object.fontSize))) _result.fontSize = _object.fontSize as FontSize
   if (Number.isInteger(_object.rowHeight) && (_object.rowHeight === 0 || ((_object.rowHeight as number) >= 20 && (_object.rowHeight as number) <= 200))) _result.rowHeight = _object.rowHeight as number
   if (typeof _object.font === 'string' && (_object.font === '' || isKnownFont(_object.font))) _result.font = _object.font
+  if (typeof _object.headFont === 'string' && (['', 'same'].includes(_object.headFont) || isKnownFont(_object.headFont))) _result.headFont = _object.headFont
   if (_object.density === 'compact' || _object.density === 'normal' || _object.density === 'comfortable') _result.density = _object.density
-  for (const key of ['striped', 'floatingHeader', 'freezable', 'rowFreeze', 'currentRow', 'viewSwitch', 'rowNumbers'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
+  for (const key of ['striped', 'floatingHeader', 'freezable', 'rightFreeze', 'rowFreeze', 'currentRow', 'viewSwitch', 'rowNumbers'] as const) if (typeof _object[key] === 'boolean') _result[key] = _object[key] as boolean
   if (_object.sortIndicator === 'active' || _object.sortIndicator === 'always') _result.sortIndicator = _object.sortIndicator
   if (typeof _object.sortColor === 'string' && (/^#[0-9a-f]{6}$/i.test(_object.sortColor) || SORT_COLORS.some((c) => c.name === _object.sortColor))) _result.sortColor = _object.sortColor as SortColor
   const _pick = <K extends keyof Appearance>(key: K, allowed: readonly unknown[]) => { if (allowed.includes(_object[key])) (_result as unknown as Record<string, unknown>)[key] = _object[key] }
-  _pick('gridLines', ['all', 'rows', 'none'])
+  _pick('gridLines', ['all', 'inner', 'ticks', 'rows', 'none'])
+  _pick('radius', [0, 4, 8])
+  _pick('sortIcon', ['arrow', 'tri', 'both'])
+  _pick('rowMark', ['plain', 'check', 'box'])
   _pick('lineTone', ['light', 'normal', 'strong'])
   _pick('cellText', ['wrap', 'clip'])
   _pick('oneLine', [true, false])
   _pick('fitMax', FIT_MAX_CHOICES)
   _pick('headWeight', ['bold', 'normal'])
+  _pick('bodyWeight', ['bold', 'normal'])
   _pick('headWrap', [true, false])
   _pick('negativeRed', [true, false])
   _pick('emptyMark', ['blank', 'dash', 'none'])
@@ -378,13 +408,14 @@ export function normalizeAppearance(raw: unknown): Appearance {
   _pick('pagerPosition', ['bottom', 'top'])
   _pick('pagingStyle', ['block', 'slide', 'ellipsis'])
   _pick('handleSize', ['small', 'normal', 'large'])
-  _pick('toolbarStyle', ['bar', 'icons', 'buttons'])
+  _pick('toolbarStyle', ['bar', 'icons', 'buttons', 'none'])
   if (_object.tools && typeof _object.tools === 'object') {
     const _tools = _object.tools as Record<string, unknown>
     const _known = PICKABLE_TOOLS.filter((item) => typeof _tools[item] === 'boolean')
     if (_known.length) _result.tools = Object.fromEntries(_known.map((item) => [item, _tools[item]])) as Appearance['tools']
   }
   _pick('cardSize', ['narrow', 'normal', 'wide'])
+  _pick('cardLabel', [true, false])
   _pick('scrollMode', ['page', 'inner'])
   _pick('summaryPosition', ['stick', 'end'])
   if (typeof _object.locale === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(_object.locale)) _result.locale = _object.locale
@@ -460,18 +491,22 @@ export function appearanceVars(appearance: Appearance, developerTheme: string | 
     }
   }
   // 칸 선 진하기·보이기
-  if (appearance.lineTone === 'light') Object.assign(_vars, { '--cg-line': '#f4f6f8', '--cg-line-v': '#f7f8fa' })
-  if (appearance.lineTone === 'strong') Object.assign(_vars, { '--cg-line': '#d3d9e1', '--cg-line-v': '#dfe3e9' })
-  if (appearance.gridLines === 'rows' || appearance.gridLines === 'none') _vars['--cg-line-v'] = 'transparent'
+  if (appearance.lineTone === 'light') Object.assign(_vars, { '--cg-line': '#f4f6f8', '--cg-line-v': '#f1f3f6', '--cg-line-tick': '#dde1e7' })
+  if (appearance.lineTone === 'strong') Object.assign(_vars, { '--cg-line': '#d3d9e1', '--cg-line-v': '#d3d9e1', '--cg-line-tick': '#98a1ae' })
+  if (appearance.radius !== undefined) _vars['--cg-radius'] = `${appearance.radius}px`
+  if (appearance.gridLines === 'rows' || appearance.gridLines === 'ticks' || appearance.gridLines === 'none') _vars['--cg-line-v'] = 'transparent'
   if (appearance.gridLines === 'none') _vars['--cg-line'] = 'transparent'
+  if (appearance.headFontSize && appearance.headFontSize !== 'same') _vars['--cg-head-font-size'] = `${appearance.headFontSize}px`
+  if (appearance.bodyWeight === 'bold') _vars['--cg-body-weight'] = '600'
   if (appearance.headWeight === 'normal') _vars['--cg-head-weight'] = '400'
   if (appearance.cardSize && appearance.cardSize !== 'normal') _vars['--cg-card-min'] = appearance.cardSize === 'narrow' ? '260px' : '420px'
   const _sortColor = sortColorValue(appearance.sortColor)
   if (_sortColor) _vars['--cg-sort-color'] = _sortColor
-  if (appearance.fontSize && appearance.fontSize !== 'site') _vars['--cg-font-size'] = `${FONT_SIZES[appearance.fontSize]}px`
+  if (fontSizePx(appearance.fontSize)) _vars['--cg-font-size'] = `${fontSizePx(appearance.fontSize)}px`
   if (appearance.rowHeight) _vars['--cg-row-height'] = `${appearance.rowHeight}px`
   if (appearance.handleSize) _vars['--cg-handle-size'] = `${HANDLE_SIZES[appearance.handleSize]}px`
   if (appearance.font) _vars['--cg-font-family'] = appearance.font
+  if (appearance.headFont !== undefined && appearance.headFont !== 'same') _vars['--cg-head-font-family'] = appearance.headFont || 'inherit'
   if (appearance.density && appearance.density !== 'normal') _vars['--cg-cell-padding'] = DENSITY_PADDING[appearance.density]
   return _vars
 }

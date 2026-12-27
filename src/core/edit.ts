@@ -166,15 +166,29 @@ function findDecimalsError(column: CombGridColumn<AnyRow>, value: number, texts:
 }
 
 /**
+ * 숫자 형식 컬럼의 값을 숫자로. 글자로 온 숫자('9000')도 읽는다. 숫자가 아니면 null.
+ * 0으로 시작하는 코드('007')와 숫자로 바꾸면 값이 달라지는 긴 글자는 그대로 두게 null
+ */
+export function numberIn(column: CombGridColumn<AnyRow>, value: unknown): number | null {
+  if (!isNumeric(column)) return null
+  if (typeof value === 'number') return value
+  if (typeof value !== 'string') return null
+  const _text = value.trim()
+  if (!/^-?(0|[1-9]\d*)(\.\d+)?$/.test(_text) || _text.replace(/\D/g, '').length > 15) return null
+  return Number(_text)
+}
+
+/**
  * 화면에 보일 글자 (표·카드 같은 규칙). 체크박스는 따로 그린다.
- * - number: 천 단위 쉼표(comma가 false가 아니면), money: 늘 쉼표
+ * - number·money: 천 단위 쉼표(comma가 false가 아니면)
  * - select: 값 대신 이름
  */
 export function formatValue(column: CombGridColumn<AnyRow>, value: unknown): string {
   if (value === null || value === undefined) return ''
-  if (typeof value === 'number' && isNumeric(column)) {
+  const _number = numberIn(column, value)
+  if (_number !== null) {
     if (column.editor === 'number' && column.comma === false) return String(value)
-    return formatNumber(value, { maximumFractionDigits: column.decimals ?? 10 })
+    return formatNumber(_number, { maximumFractionDigits: column.decimals ?? 10, useGrouping: column.comma !== false })
   }
   if (column.editor === 'select') return optionLabel(column, value)
   if (column.editor === 'image') return imageText(value)
@@ -203,6 +217,20 @@ export function boolOf(column: CombGridColumn<AnyRow>, value: unknown): boolean 
   if (value === null || value === undefined) return null
   const _value = convertText({ ...column, editor: 'checkbox' }, String(value)).value
   return typeof _value === 'boolean' ? _value : null
+}
+
+const BOOL_PAIRS: [string, string][] = [['Y', 'N'], ['1', '0'], ['true', 'false'], ['T', 'F'], ['yes', 'no'], ['O', 'X'], ['on', 'off'], ['예', '아니오']]
+
+/** 참거짓을 sample과 같은 모양으로: 'Y' → 'Y'·'N', 1 → 1·0. sample이 참거짓이거나 모르는 모양이면 true·false */
+export function boolLike(sample: unknown, on: boolean): unknown {
+  if (typeof sample === 'number') return on ? 1 : 0
+  if (typeof sample !== 'string') return on
+  const _sample = sample.trim()
+  const _pair = BOOL_PAIRS.find((pair) => pair.some((word) => word.toLowerCase() === _sample.toLowerCase()))
+  if (!_pair) return on
+  const _word = _pair[on ? 0 : 1]
+  if (_sample === _sample.toLowerCase()) return _word.toLowerCase()
+  return _sample === _sample.toUpperCase() ? _word.toUpperCase() : _word[0].toUpperCase() + _word.slice(1).toLowerCase()
 }
 
 /** 사용자 보기 설정의 값 표시 (빈 값 표시·날짜 모양). 화면용 — 복사·엑셀은 원래 값 */

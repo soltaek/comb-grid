@@ -117,12 +117,12 @@ test('숫자 범위 필터는 숫자가 아닌 값(NaN)을 넣지 않는다', ()
   assert.deepEqual(filterRows([{ n: 50 }, { n: NaN }, { n: 150 }], [_column], { n: { text: '>=100' } }).map((r) => r.n), [150])
 })
 
-test("체크박스 컬럼: 'Y', 1처럼 온 값도 한 번 누르면 꺼진다", () => {
+test("체크박스 컬럼: 'Y', 1처럼 온 값도 한 번 누르면 온 모양대로 꺼진다", () => {
   const _rows = () => [{ id: 1, yes: 'Y' }, { id: 2, yes: 'N' }, { id: 3, yes: 1 }, { id: 4, yes: true }]
   const _columns = [{ ...id, card: 'title' }, { key: 'yes', title: '여부', editor: 'checkbox', editable: true, cardInline: true }]
   const _grid = make({ columns: _columns, rows: _rows() })
   for (const key of ['1', '2', '3', '4']) _grid.view.toggleBool(tdOf(_grid, key, 1))
-  assert.deepEqual(_grid.getRows().map((r) => r.yes), [false, true, false, false])
+  assert.deepEqual(_grid.getRows().map((r) => r.yes), ['N', 'Y', 0, false])
   _grid.destroy()
   hostWidth = 400
   const _cards = make({ columns: _columns, rows: _rows(), cardView: true, defaultView: 'card' })

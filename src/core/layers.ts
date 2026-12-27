@@ -7,10 +7,10 @@ import { normalizeAppearance, PRESET_LIMIT, PRESET_NAME_LIMIT, type Appearance, 
 
 /** 겹치는 항목 전부 */
 export const APPEARANCE_KEYS: AppearanceKey[] = [
-  'theme', 'colors', 'fontSize', 'font', 'density', 'striped', 'sortIndicator', 'floatingHeader', 'freezable', 'rowFreeze',
-  'scrollMode', 'summaryPosition', 'currentRow', 'gridLines', 'lineTone', 'cellText', 'oneLine', 'fitMax', 'headWeight', 'headWrap',
-  'negativeRed', 'emptyMark', 'dateFormat', 'enterMove', 'askConfirm', 'pagerPosition', 'pagingStyle', 'cardSize', 'sortColor', 'viewSwitch',
-  'rowHeight', 'handleSize', 'toolbarStyle', 'tools', 'rowNumbers',
+  'theme', 'colors', 'fontSize', 'font', 'density', 'striped', 'sortIndicator', 'floatingHeader', 'freezable', 'rightFreeze', 'rowFreeze',
+  'scrollMode', 'summaryPosition', 'currentRow', 'gridLines', 'lineTone', 'cellText', 'oneLine', 'fitMax', 'headWeight', 'headFontSize', 'headFont', 'bodyWeight', 'headWrap',
+  'negativeRed', 'emptyMark', 'dateFormat', 'enterMove', 'askConfirm', 'pagerPosition', 'pagingStyle', 'cardSize', 'cardLabel', 'sortColor', 'viewSwitch',
+  'rowHeight', 'handleSize', 'toolbarStyle', 'tools', 'rowNumbers', 'radius', 'sortIcon', 'rowMark',
 ]
 
 type Values = Record<string, unknown>

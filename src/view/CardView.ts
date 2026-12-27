@@ -1,13 +1,16 @@
+import { wrapLink } from './link.js'
 import { cellValue, groupOf } from '../core/columns.js'
 import { addSheetGrip } from './SheetGrip.js'
 import { closeOnBackdrop } from './popup.js'
-import { boolOf, formatValue, displayText, isNumeric, type DisplayOptions } from '../core/edit.js'
-import type { AnyRow, CombGridColumn } from '../core/types.js'
+import { paintFormat } from '../core/columnFormat.js'
+import { boolOf, formatValue, displayText, numberIn, type DisplayOptions } from '../core/edit.js'
+import type { AnyRow, CombGridColumn, GridView } from '../core/types.js'
 import type { ViewState } from './TableView.js'
 import { buildGroupCard } from './rowGroups.js'
 import { iconHtml } from '../icons.js'
 import { isImageColumn } from '../core/images.js'
 import { fillImages } from './images.js'
+import { fillSpark } from './cellCharts.js'
 
 /**
  * 카드 보기 (휴대폰). 표 대신 행 하나 = 카드 한 장.
@@ -16,7 +19,7 @@ import { fillImages } from './images.js'
  * 사용자가 숨긴 컬럼은 카드에서도 숨긴다.
  */
 
-export type CardPlace = 'title' | 'lead' | 'meta' | 'actions' | 'image'
+export type CardPlace = 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'text'
 
 /** 고치기 창에서 글자로 고칠 수 있는 칸인지 (이미지는 카드의 그림을 눌러 고친다) */
 export const canEditText = <R>(edit: NonNullable<ViewState<R>['edit']>, row: R, column: CombGridColumn<R>): boolean => !isImageColumn(column) && edit.canEdit(row, column)
@@ -30,7 +33,7 @@ export function getCardLayout<R>(state: ViewState<R>): { column: CombGridColumn<
   const _placeOf = (c: CombGridColumn<R>): CardPlace => {
     if (c === _title) return 'title'
     // 제목·그림 자리는 한 컬럼만
-    return c.card === 'lead' || c.card === 'actions' || (c.card === 'image' && c === _image) ? c.card : 'meta'
+    return c.card === 'lead' || c.card === 'actions' || c.card === 'text' || (c.card === 'image' && c === _image) ? c.card : 'meta'
   }
   return _columns.map((c) => ({ column: c, place: _placeOf(c) }))
 }
@@ -43,23 +46,28 @@ export function setupInput(input: HTMLInputElement, column: CombGridColumn<any>)
 }
 
 /** 칸 내용 채우기 (표의 td와 같은 규칙: render → 형식별 표시) */
-export function fillCell<R>(node: HTMLElement, row: R, rowKey: string, rowIndex: number, column: CombGridColumn<R>, rowLabel?: () => string, display?: DisplayOptions): void {
+export function fillCell<R>(state: ViewState<R>, node: HTMLElement, row: R, rowKey: string, rowIndex: number, column: CombGridColumn<R>): void {
+  const _display: DisplayOptions = { date: state.display.date }
   if (column.render) {
-    const _rendered = column.render({ row, rowKey, rowIndex, column: column, cell: node, rowLabel })
+    const _rendered = column.render({ row, rowKey, rowIndex, column: column, cell: node, rowLabel: () => state.rowLabelOf?.(row) ?? '', locale: state.locale })
     if (typeof _rendered === 'string') node.textContent = _rendered
     else if (_rendered instanceof Node) node.appendChild(_rendered)
     return
   }
   const _value = cellValue(column, row)
-  if (column.editor === 'checkbox' && typeof _value === 'boolean') node.textContent = _value ? '✓' : ''
-  else node.textContent = displayText(column as CombGridColumn<AnyRow>, _value, display)
-  if (typeof _value === 'number' && _value < 0 && isNumeric(column as CombGridColumn<AnyRow>)) node.classList.add('cg-negative')
+  if (column.spark) return fillSpark(node, _value, column.spark)
+  const _bool = column.editor === 'checkbox' ? boolOf(column as CombGridColumn<AnyRow>, _value) : null
+  if (_bool !== null) node.textContent = _bool ? '✓' : ''
+  else node.textContent = displayText(column as CombGridColumn<AnyRow>, _value, _display)
+  if ((numberIn(column as CombGridColumn<AnyRow>, _value) ?? 0) < 0) node.classList.add('cg-negative')
+  if (column.link) wrapLink(node, column, row)
 }
 
-export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
+/** from ~ to 번째 행의 카드만 만든다 (행 묶음이 있으면 늘 모두) */
+export function renderCards<R>(state: ViewState<R>, view: GridView = 'card', from = 0, to = Infinity): HTMLElement[] {
   const _hasGroups = !!state.groups?.length
   if (!state.rows.length && !_hasGroups && state.loading) {
-    return Array.from({ length: 4 }, () => {
+    return Array.from({ length: view === 'gallery' ? 8 : 4 }, () => {
       const _card = Object.assign(document.createElement('div'), { className: 'cg-card cg-skeleton', ariaHidden: 'true' })
       const _body = Object.assign(document.createElement('div'), { className: 'cg-card-body' })
       for (let i = 0; i < 2; i++) _body.appendChild(Object.assign(document.createElement('span'), { className: 'cg-skeleton-bar' }))
@@ -75,7 +83,11 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
   }
   const _layout = getCardLayout(state)
   const _selectCol = state.columns.find((c) => c.column.type === 'check' || c.column.type === 'radio')?.column
-  const _cards = state.rows.map((row, rowIndex) => {
+  // 갤러리: 그림이 없는 행도 같은 높이의 빈 자리를 둔다
+  const _needsImage = view === 'gallery' && _layout.some((x) => x.place === 'image')
+  const _start = _hasGroups ? 0 : from
+  const _cards = (_hasGroups ? state.rows : state.rows.slice(from, to)).map((row, index) => {
+    const rowIndex = _start + index
     const _rowKey = state.rowKeyOf(row)
     const _selected = state.selection.mode !== 'none' && state.selection.isSelected(_rowKey)
     const _status = state.edit?.statusOf(_rowKey, row)
@@ -103,11 +115,12 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
     }
     const _body = document.createElement('div')
     _body.className = 'cg-card-body'
-    const _lines: Record<CardPlace, HTMLElement | null> = { lead: null, title: null, meta: null, actions: null, image: null }
+    const _lines: Record<CardPlace, HTMLElement | null> = { lead: null, title: null, text: null, meta: null, actions: null, image: null }
     for (const { column: _column, place: _place } of _layout) {
       const _part = document.createElement('span')
       _part.className = ['cg-card-part', _column.cellClassName].filter(Boolean).join(' ')
       _part.dataset.colKey = _column.key
+      paintFormat(_part, _column)
       if (_column.action) _part.classList.add('cg-action')
       if (state.edit?.errorOf(_rowKey, _column.key)) {
         _part.classList.add('cg-invalid')
@@ -128,9 +141,10 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
         _value.textContent = formatValue(_column as CombGridColumn<AnyRow>, _treeSum) // 트리 합계 (자식이 있는 행)
         _part.classList.add('cg-tree-sum')
       } else if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, _rowKey, _column, 'card')
-      else fillCell(_value, row, _rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
+      else fillCell(state, _value, row, _rowKey, rowIndex, _column)
       if (!_value.childNodes.length && !_column.render) continue // 빈 값은 카드에서 뺀다
-      if (_column.label && _place === 'meta' && _column.type !== 'button') _part.appendChild(Object.assign(document.createElement('span'), { className: 'cg-card-label', textContent: `${_column.label} ` }))
+      const _name = _column.label ?? (state.display.cardLabel ? _column.title : '')
+      if (_name && _place === 'meta' && _column.type !== 'button') _part.appendChild(Object.assign(document.createElement('span'), { className: 'cg-card-label', textContent: `${_name} ` }))
       _part.appendChild(_value)
       _lines[_place] ??= Object.assign(document.createElement('div'), { className: `cg-card-${_place}` })
       _lines[_place]!.appendChild(_part)
@@ -141,7 +155,7 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
       _lines.lead ??= Object.assign(document.createElement('div'), { className: 'cg-card-lead' })
       _lines.lead.prepend(Object.assign(document.createElement('span'), { className: 'cg-tree-parent', textContent: `↳ ${_parentLabel}` }), ' ')
     }
-    for (const _place of ['lead', 'title', 'meta', 'actions'] as CardPlace[]) if (_lines[_place]) _body.appendChild(_lines[_place]!)
+    for (const _place of ['lead', 'title', 'text', 'meta', 'actions'] as CardPlace[]) if (_lines[_place]) _body.appendChild(_lines[_place]!)
     // 트리 보기: 자식이 있는 카드 아래 [▾ n개] 펼치기·접기
     const _kids = _tree && !_tree.flat ? _tree.childCount(_rowKey) : 0
     if (_kids) {
@@ -152,6 +166,10 @@ export function renderCards<R>(state: ViewState<R>): HTMLElement[] {
       _toggle.setAttribute('aria-expanded', String(_open))
       _toggle.setAttribute('aria-label', `${_open ? state.texts.treeCollapse : state.texts.treeExpand} (${_count})`)
       _body.appendChild(Object.assign(document.createElement('div'), { className: 'cg-card-tree' })).appendChild(_toggle)
+    }
+    if (!_lines.image && _needsImage) {
+      _lines.image = Object.assign(document.createElement('div'), { className: 'cg-card-image' })
+      _lines.image.appendChild(Object.assign(document.createElement('span'), { className: 'cg-image cg-image-blank', innerHTML: iconHtml('gallery') }))
     }
     if (_lines.image) _card.appendChild(_lines.image)
     _card.appendChild(_body)
@@ -331,7 +349,7 @@ export function buildDetail<R>(state: ViewState<R>, row: R, rowKey: string, rowI
     const _treeSum = _column.treeSum && !_column.render ? state.tree?.sumOf(row, _column) : undefined
     if (_treeSum !== undefined) _value.textContent = formatValue(_column as CombGridColumn<AnyRow>, _treeSum) // 트리 합계 (자식이 있는 행)
     else if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, rowKey, _column, 'detail')
-    else fillCell(_value, row, rowKey, rowIndex, _column, () => state.rowLabelOf?.(row) ?? '', { date: state.display.date })
+    else fillCell(state, _value, row, rowKey, rowIndex, _column)
     if (!_value.textContent?.trim() && !_value.querySelector('img,svg,input')) continue
     const _group = groupOf(_resolved)
     const _term = Object.assign(document.createElement('dt'), { textContent: _column.label ?? _column.title })

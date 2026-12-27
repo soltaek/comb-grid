@@ -1,7 +1,8 @@
 import { groupOf, resolveColumns } from '../core/columns.js'
 import { arrangeShown, groupPath, groupRuns, joinPosition, moveItem, moveRun, shownPosition, type GroupRun } from '../core/columnOrder.js'
-import type { AnyRow, ColumnSetting, CombGridColumn, CombGridTexts, ResolvedColumn } from '../core/types.js'
+import type { Align, AnyRow, ColumnFormat, ColumnSetting, CombGridColumn, CombGridTexts, ResolvedColumn } from '../core/types.js'
 import { icon } from '../icons.js'
+import { buildFormatControls } from './FormatControls.js'
 
 /** 고르기 창이 그리드에서 받는 것 (그리드 본체에 묶이지 않게 좁게) */
 export interface ChooserTarget<R = AnyRow> {
@@ -26,6 +27,8 @@ export interface ChooserTarget<R = AnyRow> {
   fit?(key: string): number | null
   /** 긴 글자를 자르는 중인지 (줄 수 "기본"이 뜻하는 것) */
   clip?(): boolean
+  /** 컬럼마다 표시(굵게·글자색·합계 줄 등)를 바꿀 수 있을 때만. align = 표의 기본 글자 위치, hasSummary = 합계 줄을 고를 수 있는 컬럼인지 */
+  format?: { align?: Align; locale?: string; hasSummary(column: CombGridColumn<R>): boolean }
   /** 미리 보기: 바꿀 때마다 뒤의 표를 바로 바꿈. cancelPreview = 원래대로 */
   preview?(columns: ColumnSetting[] | null, extra: { freeze?: number; headerRows?: number }): void
   cancelPreview?(): void
@@ -48,6 +51,10 @@ interface Item {
   /** 사용자가 정한 줄 수 (없으면 기본), 줄 수를 고를 수 있는 컬럼인지 */
   lines?: number
   hasLines: boolean
+  /** 사용자가 정한 오른쪽 고정 (이 창에서는 바꾸지 않고 그대로 저장한다) */
+  pinRight?: boolean
+  /** 사용자가 바꾼 표시 */
+  format?: ColumnFormat
   /** 설정한 뒤에 새로 생긴 칸 */
   isNew?: boolean
 }
@@ -77,7 +84,8 @@ const isTextColumn = <R>(column: CombGridColumn<R>): boolean =>
   && column.filter !== 'number' && column.filter !== 'date'
   && column.align !== 'right'
 
-const toItems = <R>(list: ResolvedColumn<R>[]): Item[] =>
+/** definitions = 개발자가 정한 컬럼: list의 컬럼에는 사용자 표시가 덮여 있을 수 있다 */
+const toItems = <R>(list: ResolvedColumn<R>[], definitions: Map<string, CombGridColumn<R>>): Item[] =>
   list.map((resolved) => ({
     key: resolved.column.key,
     title: resolved.column.title,
@@ -91,7 +99,9 @@ const toItems = <R>(list: ResolvedColumn<R>[]): Item[] =>
     resizable: resolved.column.resizable !== false,
     lines: resolved.lines,
     // 이미 줄 수를 정한 컬럼은 되돌릴 수 있게 늘 보인다
-    hasLines: resolved.lines !== undefined || isTextColumn(resolved.column),
+    hasLines: resolved.lines !== undefined || isTextColumn(definitions.get(resolved.column.key) ?? resolved.column),
+    pinRight: resolved.pinRight,
+    format: resolved.format,
     isNew: resolved.isNew,
   }))
 
@@ -133,7 +143,8 @@ export interface ColumnPanel {
 export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPanel {
   const _texts = target.texts
   const _free = target.groupMove === 'free'
-  let _items = toItems(target.current)
+  const _definitions = new Map(target.definitions.map((c) => [c.key, c]))
+  let _items = toItems(target.current, _definitions)
   let _isDefault = false
   let _isDirty = false
   let _freeze = target.freeze?.count
@@ -189,6 +200,8 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
   const _settings = (): ColumnSetting[] | null => (_isDefault ? null : _items.map((it) => ({
     key: it.key, visible: isShown(it), ...(it.width ? { width: it.width } : {}), ...(it.lines !== undefined ? { lines: it.lines } : {}),
     ...(pathKey(it.group) !== pathKey(it.baseGroup) ? { group: it.group } : {}),
+    ...(it.pinRight !== undefined ? { pinRight: it.pinRight } : {}),
+    ...it.format,
   })))
   const _extra = () => ({ ...(_freeze !== undefined ? { freeze: _freeze } : {}), ...(_headerRows !== undefined ? { headerRows: _headerRows } : {}) })
   /** 바꿀 때마다: 다시 그리고 뒤의 표에 미리 보기 */
@@ -305,7 +318,12 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       })
     }
     _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [_moveButton(-1), _moveButton(1)]))
-    return buildElement('div', { className: 'cg-chooser-set-panel' }, _tools)
+    const _column = _definitions.get(item.key)
+    const _controls = target.format && _column ? buildFormatControls({
+      column: _column, format: item.format, texts: _texts, locale: target.format.locale, align: target.format.align, hasSummary: target.format.hasSummary(_column),
+      change: (format) => _patchItem(item.key, { format }),
+    }) : null
+    return buildElement('div', { className: 'cg-chooser-set-panel' }, _controls ? [..._tools, _controls] : _tools)
   }
 
   const _removeButton = (name: string, members: Item[], key: string) => buildElement('button', {
@@ -370,7 +388,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     ]
   }
 
-  const _freezeLine = () => buildElement('li', { className: 'cg-chooser-line', role: 'separator', title: _texts.chooserMoveHint }, [buildElement('span', { text: `❄ ${_texts.chooserPin}` })])
+  const _freezeLine = () => buildElement('li', { className: 'cg-chooser-line', role: 'separator', title: _texts.chooserMoveHint }, [buildElement('span', { text: _texts.chooserPin })])
 
   /** 보이는 컬럼 start..end를 level 단계로 나눠 그린다. 고정선은 그 자리가 묶음 경계이면 바깥에, 묶음 가운데면 안쪽에 */
   const _drawRange = (shown: Item[], start: number, end: number, path: string[] = []): HTMLElement[] => {
@@ -664,7 +682,7 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       _isDirty = false
     },
     reset: () => {
-      _items = toItems(resolveColumns(target.definitions, null))
+      _items = toItems(resolveColumns(target.definitions, null), _definitions)
       _isDefault = true
       if (_freeze !== undefined) _freeze = target.freeze?.default ?? 0
       _lastFrozen = _frozen() || 1

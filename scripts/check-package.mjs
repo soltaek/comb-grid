@@ -58,6 +58,11 @@ const vueBox = host()
 createApp({ render: () => h(VueGrid, { rowKey: 'id', rows: rows(), columns, settings: false }) }).mount(vueBox)
 assert.equal(cells(vueBox), '1,2')
 
+// 슬라이서 부품의 SlicerSet은 따로 불러온 것과 같은 클래스
+const { SlicerSet } = await import('comb-grid/slicer')
+assert.equal((await import('comb-grid/slicer/react')).SlicerSet, SlicerSet)
+assert.equal((await import('comb-grid/slicer/vue')).SlicerSet, SlicerSet)
+
 // 스크립트 태그용 파일
 dom.window.ResizeObserver = globalThis.ResizeObserver
 dom.window.eval(readFileSync(new URL('./node_modules/comb-grid/dist/comb-grid.iife.min.js', import.meta.url), 'utf8'))
@@ -109,7 +114,7 @@ for (const name of ['latest', 'debug']) {
     const _map = JSON.parse(readFileSync(join(_installed, 'dist/CombGrid.js.map'), 'utf8'))
     assert.ok(existsSync(join(_installed, 'dist', _map.sourceRoot ?? '', _map.sources[0])), '소스맵이 가리키는 원본')
   } else {
-    assert.ok(_info.size < 330 * 1024, `기본 판이 너무 큼: ${_info.size}`)
+    assert.ok(_info.size < 480 * 1024, `기본 판이 너무 큼: ${_info.size}`)
     // 줄여도 단추 규칙의 우선순위가 그대로인지
     assert.match(readFileSync(join(_installed, 'dist/comb-grid.css'), 'utf8'), /:not\(\.cg-x\.cg-x\.cg-x\)/)
     // react·vue가 섞여 들어가지 않았는지

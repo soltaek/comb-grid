@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 피벗 예제</title>
+  <link rel="stylesheet" href="../dist/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    @media (max-width: 600px) { body { margin: 14px; } }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    .bar { display: flex; gap: 8px 14px; align-items: end; margin: 12px 0; flex-wrap: wrap; }
+    .bar label { display: grid; gap: 3px; font-size: 12px; color: #5f6368; }
+    .bar select, .bar button { font: inherit; font-size: 14px; min-height: 36px; padding: 4px 8px; }
+    .muted { color: #5f6368; font-size: 13px; margin: 0; }
+  </style>
+</head>
+<body>
+<main>
+  <!-- comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 -->
+  <h1>피벗: 판매 내역 2,000건 (가짜 자료)</h1>
+  <p class="muted">행·열·값을 고르면 표가 바로 바뀝니다. 머리글을 누르면 같은 묶음 안에서 정렬합니다. 분류 이름을 누르면 그 안만 보이고, 숫자를 누르면 그 숫자를 만든 판매 내역이 아래에 나옵니다.</p>
+  <div class="bar">
+    <label>행 (바깥)<select id="row1"></select></label>
+    <label>행 (가운데)<select id="row2"></select></label>
+    <label>행 (안쪽)<select id="row3"></select></label>
+    <label>열 (바깥)<select id="col1"></select></label>
+    <label>열 (안쪽)<select id="col2"></select></label>
+    <label>값<select id="value"></select></label>
+    <label>계산<select id="kind"></select></label>
+    <label>보기<select id="percent"></select></label>
+    <label>바깥 행 개수<select id="top"></select></label>
+    <button id="swap">행·열 맞바꾸기</button>
+  </div>
+  <div id="levels"></div>
+  <div id="grid"></div>
+  <h2 id="source-title" style="font-size:16px;margin:18px 0 6px" hidden></h2>
+  <div id="source"></div>
+</main>
+<script type="module">
+    import { CombGrid } from '../dist/index.js'
+    import { PivotLevels } from '../dist/pivot/levels.js'
+    import { debug } from '../dist/debug/index.js'
+
+    // 늘 같은 가짜 자료
+    let seed = 7
+    const pick = (n) => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) % n
+    }
+    const STORES = { 서울: ['강남점', '종로점', '마포점'], 부산: ['해운대점', '서면점'], 대전: ['둔산점'], 온라인: ['자체몰', '오픈마켓'] }
+    const ITEMS = { 문구: ['볼펜', '노트', '테이프'], 생활: ['머그컵', '수건'], 전자: ['키보드', '마우스', '충전기'] }
+    const sales = Array.from({ length: 2000 }, () => {
+      const region = Object.keys(STORES)[pick(4)]
+      const category = Object.keys(ITEMS)[pick(3)]
+      const qty = 1 + pick(9)
+      return {
+        region, store: STORES[region][pick(STORES[region].length)], category, item: ITEMS[category][pick(ITEMS[category].length)],
+        day: `${2025 + pick(2)}-${String(1 + pick(12)).padStart(2, '0')}-${String(1 + pick(28)).padStart(2, '0')}`,
+        qty, amount: qty * (1 + pick(30)) * 500,
+      }
+    })
+
+    const FIELDS = {
+      region: { key: 'region', title: '지역' },
+      store: { key: 'store', title: '매장' },
+      category: { key: 'category', title: '분류' },
+      item: { key: 'item', title: '품목' },
+      year: { key: 'year', title: '연도', value: (r) => r.day.slice(0, 4), text: (v) => `${v}년` },
+      quarter: { key: 'quarter', title: '분기', value: (r) => Math.ceil(Number(r.day.slice(5, 7)) / 3), text: (v) => `${v}분기` },
+      month: { key: 'month', title: '월', value: (r) => Number(r.day.slice(5, 7)), text: (v) => `${v}월` },
+    }
+    const VALUES = { amount: '금액', qty: '수량', both: '금액과 수량' }
+    const KINDS = { sum: '합계', avg: '평균', count: '건수', min: '최소', max: '최대' }
+    const $ = (id) => document.getElementById(id)
+    const fill = (id, items, first, none) => $(id).append(...[...(none ? [['', '(없음)']] : []), ...items].map(([value, text]) => Object.assign(document.createElement('option'), { value, textContent: text, selected: value === first })))
+    const fields = Object.values(FIELDS).map((f) => [f.key, f.title])
+    fill('row1', fields, 'region'); fill('row2', fields, 'store', true); fill('row3', fields, 'category', true)
+    fill('col1', fields, 'year', true); fill('col2', fields, 'quarter', true)
+    fill('value', Object.entries(VALUES), 'amount'); fill('kind', Object.entries(KINDS), 'sum')
+    fill('percent', [['total', '전체의 %'], ['column', '열 합계의 %'], ['row', '줄 합계의 %']], '', true); $('percent').options[0].textContent = '숫자 그대로'
+    fill('top', [['2', '상위 2개 + 기타'], ['3', '상위 3개 + 기타']], '', true); $('top').options[0].textContent = '모두'
+
+    /** 고른 것 → pivot 옵션 */
+    function shape() {
+      const chosen = (...ids) => [...new Set(ids.map((id) => $(id).value).filter(Boolean))].map((key) => FIELDS[key])
+      const keys = $('value').value === 'both' ? ['amount', 'qty'] : [$('value').value]
+      // 비율은 합계·건수에서만 뜻이 있다
+      const canPercent = ['sum', 'count'].includes($('kind').value)
+      $('percent').disabled = !canPercent
+      const [first, ...others] = chosen('row1', 'row2', 'row3')
+      return {
+        rows: [$('top').value ? { ...first, top: Number($('top').value) } : first, ...others],
+        columns: chosen('col1', 'col2'),
+        values: keys.map((key) => ({ key, title: VALUES[key], summary: $('kind').value, width: 110, ...(canPercent && $('percent').value ? { percent: $('percent').value } : {}) })),
+        pressable: true,
+      }
+    }
+    let source
+    /** 누른 숫자를 만든 원본 행을 아래 표에 */
+    function openSource(cell) {
+      const found = sales.filter(cell.match)
+      $('source-title').hidden = false
+      $('source-title').textContent = `${cell.conditions.map((c) => `${c.title}: ${c.text}`).join(' · ')} — ${found.length}건`
+      if (source) source.setOptions({ rows: found })
+      else {
+        source = new CombGrid($('source'), {
+          id: 'pivot-source', rowKey: (r) => String(sales.indexOf(r)), rows: found, sortMode: 'client', settings: false, maxHeight: 320,
+          columns: [['day', '날짜'], ['region', '지역'], ['store', '매장'], ['category', '분류'], ['item', '품목'], ['qty', '수량'], ['amount', '금액']]
+            .map(([key, title]) => ({ key, title, width: 100, ...(key === 'qty' || key === 'amount' ? { editor: 'number', align: 'right', summary: 'sum' } : {}) })),
+        })
+      }
+    }
+    const grid = new CombGrid($('grid'), {
+      rowKey: 'key', rows: [], columns: [], id: 'pivot', sortMode: 'client', settings: false, maxHeight: 560, freezeMenu: true, toolbar: ['expand', 'excel'], plugins: [debug()],
+    })
+    const levels = new PivotLevels($('levels'), { grid, rows: sales, pivot: shape(), onNumber: openSource })
+    for (const select of document.querySelectorAll('.bar select')) select.onchange = () => { grid.setSort([]); levels.update({ pivot: shape() }) }
+    // 고르는 칸이 따로 있으면 그 값을 맞바꾸고 다시 만든다 (옵션만 있으면 swapPivot(options))
+    $('swap').onclick = () => {
+      for (const [a, b] of [['row1', 'col1'], ['row2', 'col2']]) [$(a).value, $(b).value] = [$(b).value, $(a).value]
+      $('percent').value = { row: 'column', column: 'row' }[$('percent').value] ?? $('percent').value
+      grid.setSort([]); levels.update({ pivot: shape() })
+    }
+    Object.assign(window, { grid, levels })
+  </script>
+</body>
+</html>

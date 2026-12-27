@@ -70,7 +70,7 @@ export function formatSummary<R = AnyRow>(column: CombGridColumn<R>, value: unkn
   if (value === null || value === undefined) return ''
   if (typeof value === 'number') {
     const _decimals = column.decimals ?? (column.editor === 'money' ? 0 : kind === 'avg' ? 2 : 10)
-    return formatNumber(value, { maximumFractionDigits: _decimals })
+    return formatNumber(value, { maximumFractionDigits: _decimals, useGrouping: column.comma !== false })
   }
   return valueText(value)
 }

@@ -1,3 +1,4 @@
+import type { BarOptions, SparkOptions } from './cellCharts.js'
 import type { ExportLayout } from './export.js'
 import type { FilterKind, GridFilters } from './filter.js'
 import type { Appearance, GridTheme, TableAppearance } from './appearance.js'
@@ -39,8 +40,8 @@ export interface SortItem {
  */
 export type SortMode = 'server' | 'page' | 'client' | 'none'
 
-/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
-export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'excel' | 'csv'
+/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, expand = 트리 모두 펼치기·접기(접을 줄이 없으면 숨음), goRow = 행 번호로 이동(행 번호를 켠 표에서만 보임), excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
+export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'expand' | 'goRow' | 'excel' | 'csv'
 
 /**
  * 엑셀·CSV 저장 (도구 줄 excel·csv 단추, exportExcel()·exportCsv()).
@@ -86,10 +87,11 @@ export type VerticalAlign = 'top' | 'middle' | 'bottom'
  * - radio: 행 선택 라디오 버튼 (하나만 선택)
  * - button: 행마다 단추 (buttons). 누르면 동작 이름으로 actions·buttonClick. 기본 제공 동작: remove(행 지우기)
  * - image: 작은 그림 (image 옵션). 누르면 크게 보고, editable이면 고르자마자 올린다
+ * - spark: 숫자 배열을 작은 선이나 기둥으로 (spark 옵션). 복사·엑셀에는 숫자 글자로
  * - 그 밖의 이름: defineColumnType·columnTypes로 등록한 타입 (컬럼 기본값 묶음. 예: 'link', 'money')
  * 선택 컬럼은 사용자 컬럼 설정에서 빠지고 항상 맨 앞에 보인다.
  */
-export type ColumnType = 'data' | 'check' | 'radio' | 'button' | 'image' | (string & {})
+export type ColumnType = 'data' | 'check' | 'radio' | 'button' | 'image' | 'spark' | (string & {})
 
 /**
  * 등록 타입 = 컬럼 기본값 묶음. 컬럼에 직접 적은 값이 이긴다(cellClassName은 이어 붙임).
@@ -133,6 +135,8 @@ export interface CellContext<R = AnyRow> {
   content?: HTMLElement
   /** 이 행의 이름 (제목 칸 글자). 화면 읽기용 단추 이름 등에 ("삭제: 볼펜") */
   rowLabel?: () => string
+  /** 이 그리드의 언어 코드 ('ko', 'en' …). 언어가 바뀌면 다시 그린다 */
+  locale?: string
 }
 
 /**
@@ -150,6 +154,8 @@ export interface CombGridColumn<R = AnyRow> {
   visible?: boolean
   /** false면 사용자가 숨길 수 없다 (예: 제목). 기본 true */
   hideable?: boolean
+  /** 오른쪽 고정: 자리는 그대로 두고, 가로로 스크롤해서 화면 밖으로 나가려는 쪽 끝에 붙인다 (예: 합계). 사용자가 머리글에서 풀 수 있다. 좁은 화면에서는 붙이지 않는다 */
+  pinRight?: boolean
   /** 기본 너비 (px 숫자 또는 CSS 값) */
   width?: number | string
   /** 너비를 끌어 바꿀 수 있는지 (기본 true, 그리드 resizable 옵션이 켜져 있을 때) */
@@ -177,6 +183,10 @@ export interface CombGridColumn<R = AnyRow> {
   summary?: SummaryKind | ((rows: R[]) => unknown)
   /** 합계 값 → 글자 (기본: 숫자는 천 단위 쉼표, 평균은 소수 둘째 자리·금액은 정수) */
   summaryFormat?: (value: unknown) => string
+  /** 칸 글자를 굵게, 기울여서, 이 색(#rrggbb)으로. 취소선과 음수 빨간색이 글자색을 이긴다 */
+  bold?: boolean
+  italic?: boolean
+  color?: string
   /** 칸 가로 정렬. 없으면 그리드 align → 숫자·금액은 오른쪽 */
   align?: Align
   /** 머리글 가로 정렬. 없으면 그리드 headerAlign → 가운데. 'cell' = 칸 정렬(align)을 따른다 */
@@ -216,6 +226,8 @@ export interface CombGridColumn<R = AnyRow> {
    * 'select'로 주면 글자 칸도 값 목록에서 고른다(options가 있으면 그 목록, 없으면 받은 행에서 모음. 서버 페이지는 options를 줄 것)
    */
   filter?: boolean | FilterKind
+  /** 결과 내 검색에서 찾을지 (기본 true, 선택·단추·이미지 칸은 늘 빠짐) */
+  searchable?: boolean
   /** 엑셀·CSV 저장에 넣을지 (기본 true, 선택·단추 칸은 늘 빠짐) */
   exportable?: boolean
   /** 엑셀·CSV에 넣을 값 (기본 value(row) 또는 row[key]. 숫자를 돌려주면 숫자 칸) */
@@ -231,6 +243,10 @@ export interface CombGridColumn<R = AnyRow> {
   sortKey?: string
   /** 처음 누를 때 방향 (기본 ASC) */
   firstDirection?: SortDirection
+  /** 칸 글자를 링크로: 누르면 갈 주소. 없으면(undefined) 그 행은 글자만 */
+  link?: (row: R) => string | undefined
+  /** 링크를 새 탭에서 열기 (기본 false) */
+  linkNewTab?: boolean
   /** 셀 값. 글자 표시·페이지 정렬에 쓴다 (기본 row[key]) */
   value?: (row: R) => unknown
   /** 셀 그리기. 문자열·노드를 돌려주면 넣고, 아무것도 안 돌려주면 render가 cell을 직접 채운 것으로 본다 */
@@ -244,6 +260,10 @@ export interface CombGridColumn<R = AnyRow> {
   buttons?: ColumnButton<R>[]
   /** type: 'image'의 크기·개수·올리기. 값은 주소 글자, { url, thumb, name } 또는 그 배열 */
   image?: ImageOptions<R>
+  /** 숫자 뒤에 크기만큼 연한 막대를 깐다 (표에서만). true = 가장 큰 값에 맞춤, { max } = 눈금을 정함 */
+  bar?: boolean | BarOptions
+  /** type: 'spark'의 모양·크기. 값은 숫자 배열 (예: 열두 달 금액) */
+  spark?: SparkOptions
   /** 페이지 정렬 비교 (기본: 숫자·날짜는 크기, 글자는 한글·숫자 자연 정렬, 빈 값은 뒤. value로 꾸민 칸도 row[key]가 숫자·날짜면 그 값으로) */
   compare?: (a: unknown, b: unknown) => number
 
@@ -256,7 +276,7 @@ export interface CombGridColumn<R = AnyRow> {
   options?: EditorOption[]
   /** 꼭 입력해야 하는 칸 (빈 줄은 검사하지 않음). 고칠 수 있는 칸이면 머리글에 * 표시 */
   required?: boolean
-  /** number: 천 단위 쉼표로 보이기 (기본 true). money는 늘 쉼표 */
+  /** number·money: 천 단위 쉼표로 보이기 (기본 true) */
   comma?: boolean
   /** number·money: 소수 자릿수 최대 (number 기본 제한 없음, money 기본 0 = 정수). 넘으면 틀린 칸 */
   decimals?: number
@@ -281,9 +301,10 @@ export interface CombGridColumn<R = AnyRow> {
    * - meta(기본): 제목 아래 작은 글씨, ' · '로 이어 붙임 (label이 있으면 앞에 붙임)
    * - actions: 카드 맨 아래 오른쪽 단추 줄 (button 컬럼 기본)
    * - image: 카드 왼쪽 그림 자리 (image 컬럼 기본, 첫 컬럼만. 나머지는 meta)
+   * - text: 제목 아래 여러 줄 글 (본문 앞부분 등). 카드에서만 나오고 표에는 나오지 않는다
    * - hidden: 카드에서 뺌
    */
-  card?: 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'hidden'
+  card?: 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'text' | 'hidden'
   /**
    * 카드 안에서 바로 고치기 (편집 창을 열지 않고). 수량·체크 같은 짧은 값에.
    * 체크(checkbox) 칸은 기본 켬, 나머지는 true로 켠다. false면 체크 칸도 끈다
@@ -307,7 +328,20 @@ export type EditorType = 'text' | 'number' | 'money' | 'date' | 'select' | 'chec
 export type EditorOption = string | number | { value: string | number; label: string }
 
 /** ③ 사용자 설정의 컬럼 한 개 */
-export interface ColumnSetting {
+/** 사용자가 컬럼마다 바꾼 표시. 없는 항목은 개발자가 정한 대로 */
+export interface ColumnFormat {
+  bold?: boolean
+  italic?: boolean
+  /** 글자색 (#rrggbb) */
+  color?: string
+  align?: Align
+  /** 숫자·금액 컬럼의 천 단위 쉼표 */
+  comma?: boolean
+  /** 합계 줄에 보일 값. sum·avg는 숫자·금액 컬럼만 */
+  summary?: 'none' | 'sum' | 'avg' | 'count'
+}
+
+export interface ColumnSetting extends ColumnFormat {
   key: string
   visible: boolean
   /** 사용자가 정한 너비 px. 없으면 개발자가 정한 너비 */
@@ -316,6 +350,25 @@ export interface ColumnSetting {
   lines?: number
   /** 사용자가 옮긴 묶음 (바깥 → 안쪽 이름, [] = 묶음 없음). 없으면 개발자가 정한 묶음. 정의에 없는 이름이면 무시한다 */
   group?: string[]
+  /** 사용자가 정한 오른쪽 고정. 없으면 컬럼의 pinRight */
+  pinRight?: boolean
+}
+
+/** 사용자가 행에 칠하는 색 */
+export type RowColor = 'yellow' | 'green' | 'red'
+
+/** 행 번호 오른쪽 클릭 메뉴에 더하는 항목. rows·keys는 고른 행 (화면 순서) */
+export interface RowMenuItem<R = AnyRow> {
+  label: string
+  run(rows: R[], keys: string[]): void
+}
+
+/** 머리글 ⋮ 메뉴에 화면이 더하는 항목 */
+export interface HeadMenuItem<R = AnyRow> {
+  label: string
+  /** 켜고 끄는 항목이면 지금 켜졌는지 (✓) */
+  checked?: boolean
+  run(column: CombGridColumn<R>): void
 }
 
 /** 사용자 설정 (저장되는 JSON) */
@@ -353,8 +406,8 @@ export interface GridSettings {
   treeView?: TreeView
   /** 행을 묶는 컬럼 키 (사용자 선택, 바깥 → 안쪽, [] = 묶지 않음). 없으면 옵션 groupBy */
   groupBy?: string[]
-  /** 사용자 표시: strike = 취소선 그은 행 키 (최대 500개, 오래된 것부터 빠짐) */
-  marks?: { strike?: string[] }
+  /** 사용자 표시: strike = 취소선 그은 행 키, color = 행 키 → 칠한 색 (각각 최대 500개, 오래된 것부터 빠짐) */
+  marks?: { strike?: string[]; color?: Record<string, RowColor> }
   /** 거르기 값 (rememberFilters일 때만 저장) */
   filters?: GridFilters
 }
@@ -392,8 +445,25 @@ export interface PagingOptions {
   activeReload?: boolean
 }
 
-/** 좁은 화면에서 볼 모양: card = 카드, table = PC와 같은 표 */
-export type GridView = 'card' | 'table'
+/**
+ * 볼 모양: card = 카드, table = 표.
+ * webzine(왼쪽 그림 + 제목 + 요약, 한 줄에 하나)과 gallery(큰 그림을 바둑판으로)는 `comb-grid/list`를 붙인 그리드에서만 쓴다
+ */
+export type GridView = 'card' | 'table' | 'webzine' | 'gallery'
+
+/** 고를 수 있는 보기 묶음 (`comb-grid/list`가 grid.setViews로 넘긴다) */
+export interface GridViewSet<R = AnyRow> {
+  /** 고를 수 있는 보기 (단추 순서). 컬럼을 보고 정할 수 있게 함수 */
+  views(columns: CombGridColumn<R>[]): GridView[]
+  /** 넓은 화면의 처음 보기 */
+  wide: GridView
+  /** 좁은 화면의 처음 보기 */
+  narrow: GridView
+  /** 사용자가 바꿀 수 있는지. false면 단추를 숨기고 전에 저장한 보기도 쓰지 않는다 */
+  switchable: boolean
+  /** 머리글이 없는 보기(웹진·카드·갤러리)에 정렬 고르기를 보일지 */
+  sortPick?: boolean
+}
 
 /** 트리 보기 모양: tree = 부모 아래 자식(접기·들여쓰기), flat = 평평하게(정렬하면 자식이 자기 자리에) */
 export type TreeView = 'tree' | 'flat'
@@ -441,6 +511,10 @@ export interface ResolvedColumn<R = AnyRow> {
   lines?: number
   /** 사용자가 옮긴 묶음 (ColumnSetting.group). 없으면 column.group을 따른다 */
   group?: string[]
+  /** 사용자가 정한 오른쪽 고정 (ColumnSetting.pinRight). 없으면 column.pinRight를 따른다 */
+  pinRight?: boolean
+  /** 사용자가 바꾼 표시. 그리드의 getColumns()가 주는 column에는 이미 덮여 있다 */
+  format?: ColumnFormat
   /** 저장된 설정이 있는데 거기에 없는 칸 = 사용자가 설정한 뒤에 새로 생긴 칸 (고르기 창 "새" 표시) */
   isNew?: boolean
 }
@@ -518,10 +592,18 @@ export interface CombGridEvents<R = AnyRow> {
   freezeChange: { count: number }
   /** 고정(프리징) 행 수가 바뀜 */
   freezeRowsChange: { count: number }
+  /** 오른쪽 고정한 컬럼이 바뀜 (지금 고정한 컬럼 키 모두) */
+  pinRightChange: { keys: string[] }
   /** 거르기가 바뀜 (걸린 것만). server면 호스트가 이 조건으로 다시 조회 */
   filterChange: { filters: GridFilters }
+  /** 결과 내 검색어가 바뀜 (지우면 빈 글자). filterMode가 server면 호스트가 이 검색어로 다시 조회 */
+  searchChange: { text: string }
   /** 취소선 등 사용자 표시가 바뀜 */
-  markChange: { strike: string[] }
+  markChange: { strike: string[]; color: Record<string, RowColor> }
+  /** 행 번호로 고른 행이 바뀜 (화면 순서) */
+  rowPickChange: { keys: string[] }
+  /** 모아 둔 행이 바뀜 (모은 순서) */
+  rowKeepChange: { keys: string[] }
   /** 트리 행을 펼치거나 접음 */
   treeToggle: { rowKey: string; expanded: boolean }
   /** 트리 보기 모양이 바뀜 (tree ↔ flat) */
@@ -537,6 +619,8 @@ export interface CombGridEvents<R = AnyRow> {
   /** 좁은 화면의 보기(카드·표)가 바뀜 */
   /** wide: 넓은 화면 보기가 바뀜 (setWideView) */
   viewChange: { view: GridView; wide?: boolean }
+  /** 플러그인이 남기는 기록 (디버그 모드가 찍는다). 화면 동작에는 쓰지 않는다 */
+  note: { kind: string; text: string; rowKey?: string }
   /** 선택이 바뀜. keys는 선택된 행 키 전부(지금 rows에 없는 것 포함 가능), rows는 그중 지금 rows에 있는 행 */
   selectionChange: { keys: string[]; rows: R[] }
   /** 편집·붙여넣기·행 추가/삭제로 행이 바뀜 (새 배열) */
@@ -657,6 +741,10 @@ export interface CombGridTexts {
   toolbarStyleBar: string
   toolbarStyleIcons: string
   toolbarStyleButtons: string
+  toolbarStyleNone: string
+  toolbarNoneHelp: string
+  /** 툴바를 숨긴 표의 ☰ 버튼 */
+  tableMenu: string
   viewTools: string
   viewToolsHelp: string
   viewStriped: string
@@ -696,6 +784,13 @@ export interface CombGridTexts {
   filterLabel: string
   /** {n} = 거른 뒤 행 수 */
   filterResult: string
+  /** 결과 내 검색 ({n} 찾은 행 수, {text} 검색어) */
+  searchPlaceholder: string
+  searchClear: string
+  searchRecent: string
+  searchForget: string
+  searchResult: string
+  searchEmpty: string
   /** 빠른 복사 알림 (Alt+누름 등) */
   copied: string
   copiedRow: string
@@ -704,6 +799,45 @@ export interface CombGridTexts {
   copiedLines: string
   struck: string
   unstruck: string
+  /** 행 번호로 여러 행 고르기: 버튼 줄과 오른쪽 클릭 메뉴. {n} = 행 수, {room} = 더 모을 수 있는 수 */
+  rowPickAll: string
+  /** 행 번호로 이동: 메뉴 이름, 입력칸 앞 글자, 버튼 */
+  rowGo: string
+  rowGoLabel: string
+  /** 툴바 버튼 */
+  toolbarGoRow: string
+  rowGoButton: string
+  rowsPicked: string
+  rowPickClear: string
+  rowKeep: string
+  rowUnkeep: string
+  rowUnkeepAll: string
+  rowKeepRoom: string
+  rowKeepFull: string
+  rowStrike: string
+  rowStrikeAdd: string
+  rowStrikeRemove: string
+  rowPaint: string
+  rowYellow: string
+  rowGreen: string
+  rowRed: string
+  rowColorClear: string
+  rowCopy: string
+  rowCopyTitle: string
+  rowExcel: string
+  rowSameGroup: string
+  rowCheck: string
+  rowUncheck: string
+  rowFreezeHere: string
+  rowFreezeNone: string
+  rowAdd: string
+  rowDuplicate: string
+  rowRemove: string
+  /** 번호를 끌 때 마우스를 따라다니는 글 */
+  ghostKeep: string
+  ghostUnkeep: string
+  ghostMove: string
+  ghostUp: string
   /** 트리: ▸ 펼치기 / ▾ 접기 단추 이름, 보기 설정의 "트리로 보기", 자식 수 '{n}' */
   treeExpand: string
   treeCollapse: string
@@ -727,6 +861,59 @@ export interface CombGridTexts {
   groupCount: string
   /** 합계 행 첫 칸 이름 */
   summaryLabel: string
+  /** 보기 설정 창: 줄 이름과 고르는 값 */
+  secView: string
+  undoTitle: string
+  undoLabel: string
+  defaultMark: string
+  moreOpen: string
+  moreClose: string
+  moreChanged: string
+  moreLook: string
+  moreLookTools: string
+  moreText: string
+  morePage: string
+  moreMine: string
+  numberOff: string
+  numberPlain: string
+  numberCheck: string
+  numberBox: string
+  lineAll: string
+  lineInner: string
+  lineTicks: string
+  lineRows: string
+  lineToneLight: string
+  lineToneNormal: string
+  lineToneStrong: string
+  viewRadius: string
+  radiusSquare: string
+  radiusNormal: string
+  radiusRound: string
+  viewSortIcon: string
+  sortIconArrow: string
+  sortIconTriangle: string
+  sortIconBoth: string
+  sortIconEvery: string
+  partHead: string
+  partList: string
+  fontSameAsList: string
+  viewBold: string
+  viewTitleWrap: string
+  rowHeightMin: string
+  cellThreeLines: string
+  cellOneLine: string
+  oneLineNote: string
+  scrollInTable: string
+  scrollWholePage: string
+  viewFreezeColumns: string
+  viewFreezeRows: string
+  freezeLeft: string
+  freezeRight: string
+  handleShort: string
+  positionShort: string
+  mergeShort: string
+  viewPcCard: string
+  pcCardButton: string
   /** 보기 탭 사용자 맞춤: 묶음 제목·칸 선·글자·값·동작·카드·설정 옮기기 */
   secLook: string
   secText: string
@@ -863,6 +1050,20 @@ export interface CombGridTexts {
   chooserFitHint: string
   chooserWidthResetAll: string
   chooserLines: string
+  /** 컬럼마다 표시: 굵게·기울임·글자색(formatLetter = 색 견본 글자)·글자 위치·쉼표·합계 줄 */
+  formatBold: string
+  formatItalic: string
+  formatColor: string
+  formatLetter: string
+  formatAlign: string
+  formatLeft: string
+  formatCenter: string
+  formatRight: string
+  formatComma: string
+  formatCommaHint: string
+  formatSummary: string
+  summaryNone: string
+  summaryDefault: string
   linesDefault: string
   /** {n} = 줄 수 */
   linesCount: string
@@ -870,6 +1071,9 @@ export interface CombGridTexts {
   linesNext: string
   /** 한 줄로 보기 */
   toolbarOneLine: string
+  /** 트리 모두 펼치기·접기 (toolbar: ['expand']) */
+  toolbarExpandAll: string
+  toolbarCollapseAll: string
   viewOneLine: string
   viewOneLineHelp: string
   viewFitMax: string
@@ -912,6 +1116,41 @@ export interface CombGridTexts {
   selectRow: string
   freezeHint: string
   freezeLabel: string
+  /** 머리글 메뉴 (freezeMenu) */
+  freezeToHere: string
+  /** 머리글 핀: 누르면 고정, 오른쪽 고정한 컬럼의 핀. 오른쪽 고정 메뉴 */
+  pinHere: string
+  /** 머리글 ⋮ 메뉴와 컬럼을 숨긴 뒤의 알림. {name} = 컬럼 이름 */
+  menuSortAsc: string
+  menuSortDesc: string
+  menuSortNone: string
+  menuHide: string
+  menuLines: string
+  hiddenColumn: string
+  toastUndo: string
+  viewCardLabel: string
+  /** 큰 표에서 스크롤바를 끌 때 옆에 뜨는 말풍선. {n} = 맨 위 행, {total} = 모두 */
+  scrollRow: string
+  /** [컬럼] 버튼의 작은 표. {n} = 보이는 컬럼 수, {name} = 컬럼이나 묶음 이름 */
+  mapTitle: string
+  mapCount: string
+  mapHelp: string
+  mapGo: string
+  mapGroup: string
+  mapInGroup: string
+  mapHide: string
+  mapHideName: string
+  mapShowName: string
+  mapHidden: string
+  mapNoHidden: string
+  mapUndo: string
+  mapMore: string
+  mapClose: string
+  pinnedRight: string
+  pinRight: string
+  unpinRight: string
+  unpinRightAll: string
+  freezeNone: string
   freezeRowsHint: string
   freezeRowsLabel: string
   /** 표 위 도구 줄의 컬럼 고르기 단추 (toolbar: ['columns']) */
@@ -919,6 +1158,13 @@ export interface CombGridTexts {
   /** 좁은 화면의 보기 바꾸기 단추 */
   viewTable: string
   viewCard: string
+  viewWebzine: string
+  viewGallery: string
+  /** 보기 단추 묶음의 이름 (화면 읽기) */
+  viewPick: string
+  /** 정렬 고르기: 이름(화면 읽기), 정렬 안 함 항목 */
+  sortPick: string
+  sortPickNone: string
   /** 카드 편집 창 */
   sheetTitle: string
   /** 날짜 칸 달력 단추 */
@@ -1004,12 +1250,12 @@ export interface CombGridOptions<R = AnyRow> {
   sortIndicator?: 'active' | 'always'
   /**
    * 표 위 도구 줄에 그리드가 그려 주는 단추 (기본 없음: 호스트가 직접 단추를 달고 openColumnChooser 등을 부른다).
-   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
+   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'expand' = 트리 모두 펼치기·접기, 'goRow' = 행 번호로 이동, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
    */
   toolbar?: boolean | ToolbarItem[]
   /**
    * 툴바 왼쪽 자리: 제목(글자)이나 업무 단추를 담은 요소. 요소는 그대로 옮겨 넣으므로 이벤트가 살아 있다.
-   * React 부품은 JSX도 된다. 모양은 defaultAppearance.toolbarStyle(bar·icons·buttons)로 정하고 사용자가 보기 설정에서 바꾼다
+   * React 부품은 JSX도 된다. 모양은 defaultAppearance.toolbarStyle(bar·icons·buttons·none)로 정하고 사용자가 보기 설정에서 바꾼다
    */
   toolbarStart?: string | HTMLElement
   /** 엑셀·CSV 저장 설정 (없어도 저장은 됨: 그리드가 가진 행으로) */
@@ -1019,6 +1265,13 @@ export interface CombGridOptions<R = AnyRow> {
    * server = 거르기 값만 filterChange로 알리고 호스트가 다시 조회. 기본: 정렬 방식이 server면 server, 아니면 local
    */
   filterMode?: 'local' | 'server'
+  /**
+   * 도구 줄에 결과 내 검색 칸 (기본 false). 지금 보이는 컬럼에서 찾고, 띄어 쓰면 낱말이 모두 든 행만 남긴다. 필터와 같이 걸 수 있다.
+   * filterMode가 server면 그리드는 찾지 않고 Enter를 눌렀을 때 searchChange로 알린다.
+   * 최근 검색어 10개를 이 브라우저에 settingsId로 저장한다 (없으면 화면을 닫을 때까지만).
+   * recent: 다른 이름으로 저장하려면 이름, 저장하지 않으려면 false
+   */
+  search?: boolean | { recent?: string | false }
   /** 거르기 값 (호스트가 쥘 때). 없으면 그리드가 기억 */
   filters?: GridFilters
   /** 거르기 값을 사용자 설정에 저장 (기본 false: 화면을 다시 열면 지워짐) */
@@ -1063,6 +1316,19 @@ export interface CombGridOptions<R = AnyRow> {
    * 자료가 아니라서 복사·엑셀·정렬·컬럼 설정에는 들어가지 않는다. 사용자가 설정 창에서 켜고 끌 수 있다
    */
   rowNumbers?: boolean
+  /**
+   * 행 번호로 여러 행 고르기 (기본 true, 행 번호를 켠 표에서만): 누르기, 끌기, Shift, Ctrl. 고른 행을 한꺼번에 복사하고 취소선을 긋고 색을 칠한다.
+   * 체크박스 선택(selected)과는 따로다. 모양(번호만, ✓, 네모)은 보기 설정 rowMark
+   */
+  rowPick?: boolean
+  /** 행 모아 두기 (기본 true, rowPick을 쓰는 표에서만): 번호를 두 번 누르거나 끌어서 머리글 밑에 붙여 둔다. 트리, 행 묶음, 카드 보기에서는 쓰지 않는다 */
+  rowKeep?: boolean
+  /** 행 번호로 이동 (기본 true, 행 번호를 켠 표에서만): Ctrl+G나 행 번호의 오른쪽 클릭 메뉴에서 번호를 넣는다. 함수는 goToRow() */
+  rowGo?: boolean
+  /** 행 번호 오른쪽 클릭 메뉴에 행 추가, 복제, 삭제를 넣는다 (기본 false, 고치는 표에서). rowKey가 함수면 복제는 나오지 않는다 */
+  rowEditMenu?: boolean
+  /** 행 번호 오른쪽 클릭 메뉴의 맨 아래에 더할 항목 */
+  rowMenu?: (rows: R[], keys: string[]) => RowMenuItem<R>[]
   /** 모든 칸의 기본 가로 정렬 (컬럼 align이 이긴다) */
   align?: Align
   /** 모든 머리글의 기본 가로 정렬 (컬럼 headerAlign이 이긴다). 기본 가운데. 'cell' = 각 칸 정렬을 따른다 */
@@ -1079,6 +1345,23 @@ export interface CombGridOptions<R = AnyRow> {
    * 정한 값은 사용자 설정에 저장된다. 가로로 스크롤할 때 고정 컬럼은 왼쪽에 남는다
    */
   freezable?: boolean
+  /**
+   * 머리글 핀 (기본 true): 머리글에 마우스를 올리면 나오는 핀을 누르면 왼쪽부터 그 컬럼까지 고정하고, 고정한 끝 컬럼의 핀을 누르면 푼다.
+   * freezable이 꺼져 있으면 나오지 않는다
+   */
+  headPin?: boolean
+  /** 머리글 ⋮ 메뉴의 맨 아래에 더할 항목. 메뉴를 열 때마다 부르고, 적으면 모든 컬럼에 ⋮가 나온다 */
+  headMenu?: (column: CombGridColumn<R>) => HeadMenuItem<R>[]
+  /**
+   * 툴바의 [컬럼] 버튼이 여는 것 (기본 true = 머리글 밑의 작은 표): 컬럼으로 이동, 숨기고 꺼내기, 드래그로 순서 바꾸기.
+   * false면 설정 창의 컬럼 화면을 연다. 카드 보기에서는 늘 설정 창
+   */
+  columnMap?: boolean
+  /**
+   * 머리글 ⋮ 메뉴에서 고정하기 (기본 false): "오른쪽 고정"과 "오른쪽 고정 풀기". 머리글 핀을 끈 표(headPin: false)에는 "왼쪽부터 여기까지 고정"도 나온다.
+   * freezable이 꺼져 있으면 나오지 않는다
+   */
+  freezeMenu?: boolean
   /** 사용자 설정이 없을 때 고정할 컬럼 수 (기본 0) */
   defaultFreeze?: number
   /**
@@ -1123,7 +1406,7 @@ export interface CombGridOptions<R = AnyRow> {
   appearanceStore?: SettingsStore
   /** 설정 창의 보기 탭을 보일지 (기본 true) */
   appearanceSettings?: boolean
-  /** 붙일 플러그인 (예: `sheet()` from 'comb-grid/sheet'). 표를 만들 때만 읽음 */
+  /** 붙일 플러그인 (예: `sheet()` from 'comb-grid/sheet'). 나중에 넘기면 새 이름만 더 붙고, 이미 붙은 것은 그대로 */
   plugins?: CombGridPlugin<R>[]
   /** 떠 있는 머리글이 붙을 화면 위 여백 px (사이트 위 메뉴줄 높이, 기본 0). 화면 폭마다 메뉴줄이 다르면 함수로 (스크롤할 때마다 부름) */
   stickyTop?: number | (() => number)
@@ -1144,6 +1427,11 @@ export interface CombGridOptions<R = AnyRow> {
    */
   columnRegroup?: boolean
   /**
+   * 설정 창 "컬럼"에서 사용자가 컬럼마다 굵게·기울임·글자색·글자 위치·쉼표·합계 줄을 바꿀 수 있는지 (기본 true).
+   * false면 고르는 칸이 없고, 전에 바꿔 둔 것도 개발자가 정한 대로 보인다
+   */
+  columnFormat?: boolean
+  /**
    * 사용자 설정에서 컬럼을 어디까지 따를지. all(기본) = 순서·보이기·너비, width = 너비만 (순서·보이기는 늘 정의대로).
    * 컬럼 고르기 창을 쓰지 않고 화면에 따라 컬럼이 늘고 주는 표(권한별 컬럼 등)는 width로: 나중에 생긴 컬럼이 숨김으로 붙지 않는다.
    * width면 좁은 화면 보기(표·카드)도 설정에서 읽지 않는다: defaultView·onViewChange로 호스트가 기억
@@ -1160,6 +1448,8 @@ export interface CombGridOptions<R = AnyRow> {
   multiSort?: boolean
   /** 정렬과 상관없이 맨 위에 둘 행 (상단 고정 글). page·client 정렬에서 쓴다 — 서버 정렬은 서버가 맞춰 보낸다 */
   isPinned?: (row: R) => boolean
+  /** 정렬과 상관없이 맨 아래에 둘 행 ("기타" 줄 등). 트리면 같은 부모 안에서 맨 아래. page·client 정렬에서 쓴다. isPinned와 달리 거르기·합계에는 보통 행처럼 들어간다 */
+  isLast?: (row: R) => boolean
   /** 제어형 정렬. 넘기면 그대로 보여 준다. 안 넘기면 그리드가 들고 있는다 */
   sort?: SortItem[]
   /** 제어형이 아닐 때 처음 정렬 */
@@ -1287,13 +1577,14 @@ export interface CombGridOptions<R = AnyRow> {
   onFreezeRowsChange?: (count: number) => void
   onPageChange?: (page: number, pageSize: number) => void
   onFilterChange?: (filters: GridFilters) => void
+  onSearchChange?: (text: string) => void
   /**
    * 사용자 표시 (기본 true): 행을 고르고 Ctrl+5(엑셀 취소선) = 취소선 긋기·지우기. 글자에 줄 + 조금 흐리게, 정렬·검색·복사는 그대로.
    * 사용자 설정과 같은 저장소에 행 키로 저장 (쪽을 넘기거나 정렬해도 그 줄에 남음)
    */
   marks?: boolean
-  /** 취소선이 바뀜 (자기 DB에 "처리 완료" 등으로 저장할 때) */
-  onMarkChange?: (strike: string[]) => void
+  /** 취소선이나 색이 바뀜 (자기 DB에 "처리 완료" 등으로 저장할 때) */
+  onMarkChange?: (strike: string[], color: Record<string, RowColor>) => void
   /**
    * 트리 (부모-자식 행). 주면 켜진다: 트리 칸에 ▸/▾(누르거나 ←→로 접고 펼침)·들여쓰기, 정렬은 같은 부모 안에서만,
    * 거르기에 걸린 자식이 있으면 부모도 보이고, 쪽 넘김은 맨 위 행 기준(자식은 부모와 같은 쪽). 보기 설정에서 "트리로 보기"를 끄면 평평하게

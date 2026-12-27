@@ -8,10 +8,12 @@
  * - 조작마다 콘솔에 한 줄, 최근 기록(기본 100개)을 보관, 오류가 나면 직전 기록과 함께 보여 준다.
  * - 본체 안의 판단(비교 기준을 새로 잡음·편집·붙여넣기 계획·키 문제)도 찍는다: 그리드 인스턴스의 내부 함수를 감싼다.
  * - 콘솔 명령: CombGridDebug.on() / off() / dump(이름?) / copy(이름?) / list()
+ * - 슬라이서는 그리드에 붙지 않으므로 debugSlicer(set, { name })로 잇는다. 같은 콘솔 명령을 쓴다.
  * - 배포된 화면에서 켜기: localStorage['cg-debug'] = '1' 후 새로 고침 ('0'이면 옵션과 상관없이 끔)
  * - 셀 값은 기본으로 찍지 않는다(values: true일 때만, 가짜 데이터 시험용). 행 키는 maskKeys로 가린다.
  */
 import type { CombGrid } from '../CombGrid.js'
+import type { SlicerChange, SlicerCore } from '../slicer/SlicerCore.js'
 import type { AnyRow, CellAddress, CellChange, ColumnSetting, CombGridOptions, CombGridPlugin, PasteResult, UploadEvent } from '../core/types.js'
 
 export interface DebugOptions {
@@ -62,6 +64,7 @@ interface Inner<R> {
   displayedRows: R[]
   events: { emit(name: string, payload: unknown): void }
   render(): void
+  barScales(): (column: CombGridOptions<R>['columns'][number]) => { min: number; max: number } | null
   rowKeyOf(row: R): string
   setOptions(patch: Partial<CombGridOptions<R>>): void
   acceptChanges(): void
@@ -73,7 +76,8 @@ interface Inner<R> {
 
 interface Entry {
   name: string
-  grid: CombGrid<AnyRow>
+  /** 지금 상태 (dump·copy에 붙는다) */
+  state: () => Record<string, unknown>
   options: DebugOptions
   trail: DebugEntry[]
   /** 마지막으로 낸 키 경고 (같으면 다시 안 냄) */
@@ -174,7 +178,10 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
       const _regrouped = ((payload.settings as { columns?: ColumnSetting[] }).columns ?? []).filter((c) => c.group)
       return `저장 · ${Object.keys(payload.settings).filter((k) => k !== 'v').join(', ')}${_regrouped.length ? ` · 묶음 옮긴 컬럼 ${_regrouped.map((c) => `${c.key} → ${c.group!.join(' › ') || '묶음 없음'}`).join(', ')}` : ''}`
     }
-    case 'markChange': return `취소선 ${(payload.strike as string[]).length}행`
+    case 'markChange': return `취소선 ${(payload.strike as string[]).length}행, 색 ${Object.keys(payload.color as object).length}행`
+    case 'rowPickChange': return `행 번호로 ${(payload.keys as string[]).length}행 고름${(payload.keys as string[]).length ? `: ${(payload.keys as string[]).slice(0, 5).join(', ')}${(payload.keys as string[]).length > 5 ? ' …' : ''}` : ''}`
+    case 'rowKeepChange': return `모아 둔 행 ${(payload.keys as string[]).join(', ') || '없음'}`
+    case 'pinRightChange': return `오른쪽 고정 ${(payload.keys as string[]).join(', ') || '없음'}`
     case 'treeToggle': return `${keyText(entry, payload.rowKey as string)} ${payload.expanded ? '펼침' : '접음'}`
     case 'groupChange': return (payload.groupBy as string[]).join(' › ') || '묶지 않음'
     case 'groupToggle': return `${(payload.path as string[]).map((t) => valueText(entry, t)).join(' › ')} ${payload.expanded ? '펼침' : '접음'}`
@@ -189,6 +196,8 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
       return `${payload.reason} · ${_changes.length}칸 · ${_changes.slice(0, 5).map((c) => `${keyText(entry, c.rowKey)}/${c.column.key} ${valueText(entry, c.oldValue)} → ${valueText(entry, c.value)}`).join(', ')}${_changes.length > 5 ? ' …' : ''}`
     }
     case 'cellCopy': return `${payload.cut ? '잘라내기' : '복사'} ${valueText(entry, payload.text)}`
+    case 'viewChange': return `${payload.wide ? '넓은 화면' : '좁은 화면'} → ${payload.view}`
+    case 'note': return `${payload.text}${payload.rowKey === undefined ? '' : ` · 행 ${keyText(entry, payload.rowKey as string)}`}`
     case 'columnResize': return `${payload.key} → ${payload.width === null ? '기본 너비' : `${payload.width}px`}`
     default: return JSON.stringify(payload)
   }
@@ -284,18 +293,29 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
   _guard('pasteText', (text) => {
     const _lines = text.replace(/\r\n?/g, '\n').split('\n')
     const _blank = _lines.filter((l, i) => i < _lines.length - 1 && l.trim() === '').length
-    record(entry, '붙여넣기', `받은 글 ${_lines.length}줄(가운데 빈 줄 ${_blank}) · 시작 칸 ${cellText(entry, (entry.grid as CombGrid<AnyRow>).getActiveCell())}${entry.options.values ? ` · ${JSON.stringify(text.slice(0, 200))}` : ''}`)
+    record(entry, '붙여넣기', `받은 글 ${_lines.length}줄(가운데 빈 줄 ${_blank}) · 시작 칸 ${cellText(entry, ((inner as unknown as CombGrid<AnyRow>) as CombGrid<AnyRow>).getActiveCell())}${entry.options.values ? ` · ${JSON.stringify(text.slice(0, 200))}` : ''}`)
   })
   // 행 바뀜 자체는 rowsChange 이벤트가 찍는다. 여기서는 키 점검만
   _guard('commitRows', undefined, () => warnKeys(entry, inner))
   // 이벤트는 구독하지 않고 내보내는 함수를 감싼다: 구독하면 그리드가 호스트가 듣는 줄 알고 동작을 바꾼다(카드 자세히 창 등)
   _undo.push(wrap(inner.events, 'emit', (original) => function (this: Inner<AnyRow>['events'], name: string, payload: unknown) {
-    if (!SKIP_EVENTS.has(name) && isOn(entry)) record(entry, name, eventText(entry, name, payload as Record<string, unknown>))
+    // 플러그인 기록(note)은 그 종류를 이름으로
+    if (!SKIP_EVENTS.has(name) && isOn(entry)) record(entry, name === 'note' ? (payload as { kind: string }).kind : name, eventText(entry, name, payload as Record<string, unknown>))
     original.call(this, name, payload)
   }))
   let _shown = -1
+  let _lastSource: AnyRow[] | undefined
   let _loadingFrom: number | null = null
-  let _lastLook = JSON.stringify(entry.grid.getAppearance())
+  let _lastCharts = ''
+  const _noteCharts = () => {
+    const _charts = chartText(entry, inner)
+    if (_charts === _lastCharts) return
+    if (_charts) record(entry, '칸 그림', _charts, _charts.includes('못 그림') ? 'warn' : undefined)
+    _lastCharts = _charts
+  }
+  // 첫 그리기는 플러그인이 붙기 전에 끝나 있다
+  if (isOn(entry)) _noteCharts()
+  let _lastLook = JSON.stringify((inner as unknown as CombGrid<AnyRow>).getAppearance())
   _undo.push(wrap(inner, 'render', (original) => function (this: Inner<AnyRow>) {
     const _start = performance.now()
     original.call(this)
@@ -308,7 +328,7 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
       _loadingFrom = inner.options.loading ? _start : null
     }
     // 모양 설정이 바뀜 (어느 단계에서 정한 값이든 지금 쓰는 값으로)
-    const _look = JSON.stringify(entry.grid.getAppearance())
+    const _look = JSON.stringify((inner as unknown as CombGrid<AnyRow>).getAppearance())
     if (_look !== _lastLook) {
       const _before = JSON.parse(_lastLook) as Record<string, unknown>
       const _now = JSON.parse(_look) as Record<string, unknown>
@@ -316,17 +336,41 @@ function instrument(entry: Entry, inner: Inner<AnyRow>): () => void {
       record(entry, '보기 설정', _changed.map((k) => `${k} ${JSON.stringify(_before[k]) ?? '기본'} → ${JSON.stringify(_now[k]) ?? '기본'}`).join(' · '))
       _lastLook = _look
     }
+    // 칸 막대·작은 선: 안 그려질 때 까닭을 알 수 있게 (바뀔 때만)
+    _noteCharts()
     if (_elapsed > SLOW_RENDER) record(entry, '느린 그리기', `${_elapsed}ms · 보이는 행 ${_rows}`, 'warn')
+    // 피벗(comb-grid/pivot)이 만든 행이면 무엇을 얼마로 묶었는지 한 번 (진입점을 불러오지 않고 표시만 읽는다)
+    const _source = inner.options.rows
+    if (_source !== _lastSource) {
+      _lastSource = _source
+      const _pivot = (_source as unknown as Record<symbol, Record<string, number> | undefined> | undefined)?.[Symbol.for('comb-grid.pivot')]
+      if (_pivot) record(entry, '피벗', `원본 ${_pivot.sourceRows}행 → ${_pivot.rows}행 × ${_pivot.columns}열 · ${_pivot.elapsed}ms${_pivot.others ? ` · 기타로 묶은 값 ${_pivot.others}` : ''}${_pivot.hiddenColumns ? ` · 안 그린 열 묶음 ${_pivot.hiddenColumns}` : ''}`, _pivot.hiddenColumns ? 'warn' : undefined)
+    }
     if (_rows !== _shown) record(entry, '보이는 행', `${_rows}행 (받은 행 ${inner.options.rows?.length ?? 0})`)
     _shown = _rows
   }))
   return () => { for (const undo of _undo.reverse()) undo() }
 }
 
+/** 칸 막대의 눈금과 작은 선의 값 상태. 숫자는 셀 값이라 values를 켰을 때만 */
+function chartText(entry: Entry, inner: Inner<AnyRow>): string {
+  const _rows = inner.options.rows ?? []
+  if (!_rows.length) return ''
+  const _scaleOf = inner.barScales()
+  return inner.options.columns.flatMap((column) => {
+    if (column.bar) {
+      const _scale = _scaleOf(column)
+      return [`${column.key} 막대 ${!_scale ? '못 그림 (숫자가 없거나 모두 0)' : entry.options.values ? `${_scale.min} ~ ${_scale.max}` : '그림'}`]
+    }
+    if (!column.spark) return []
+    const _bad = _rows.filter((row) => { const _value = column.value ? column.value(row) : row[column.key]; return _value !== null && _value !== undefined && !Array.isArray(_value) }).length
+    return [`${column.key} 작은 선 ${_bad ? `못 그림 (값이 배열이 아닌 행 ${_bad})` : '그림'}`]
+  }).join(' · ')
+}
+
 // ---------------------------------------------------------------- 상태
 
-function snapshot(entry: Entry): Record<string, unknown> {
-  const _grid = entry.grid
+function snapshot(entry: Entry, _grid: CombGrid<AnyRow>): Record<string, unknown> {
   const _inner = _grid as unknown as Inner<AnyRow>
   const _changes = _grid.getChanges()
   const _keys = checkKeys(entry, _inner)
@@ -348,7 +392,7 @@ function snapshot(entry: Entry): Record<string, unknown> {
     페이지: `${_grid.getPage()} · 페이지당 ${_grid.getPageSize()}`,
     활성칸: cellText(entry, _grid.getActiveCell()),
     선택: _grid.getSelected().length,
-    보기: _grid.getView(),
+    보기: `좁은 화면 ${_grid.getView()} · 넓은 화면 ${_grid.getWideView()} · 고를 수 있는 보기 ${_grid.getViews().join(', ') || '없음'}`,
     키: `빈 ${_keys.empty} · 겹침 ${_keys.duplicate.length} · 숫자 ${_keys.numeric}`,
     화면: `${globalThis.innerWidth ?? '?'}×${globalThis.innerHeight ?? '?'} · ${globalThis.navigator?.userAgent ?? ''}`,
   }
@@ -368,14 +412,14 @@ const debugConsole: DebugConsole = {
     for (const entry of pick(name)) {
       console.group(`[CombGrid ${entry.name}] 기록 ${entry.trail.length}개`)
       console.table(entry.trail)
-      console.table(snapshot(entry))
+      console.table(entry.state())
       console.groupEnd()
     }
   },
   copy(name) {
     const _text = pick(name).map((entry) => [
       `## CombGrid ${entry.name}`,
-      ...Object.entries(snapshot(entry)).map(([k, v]) => `- ${k}: ${v}`),
+      ...Object.entries(entry.state()).map(([k, v]) => `- ${k}: ${v}`),
       '',
       ...entry.trail.map((t) => `${t.time} ${t.kind} ${t.text}`),
     ].join('\n')).join('\n\n')
@@ -396,24 +440,51 @@ function listenGlobalErrors(): void {
   window.addEventListener('unhandledrejection', (e) => _report(e.reason))
 }
 
+/** 기록할 곳을 만들고 콘솔 명령을 켠다. 이름이 겹치면 뒤에 +를 붙인다 */
+function register(name: string, options: DebugOptions, state: Entry['state']): Entry {
+  let _name = name
+  while (grids.has(_name)) _name = `${_name}+`
+  const entry: Entry = { name: _name, state, options, trail: [], lastKeyWarn: '0|' }
+  grids.set(_name, entry)
+  ;(globalThis as { CombGridDebug?: DebugConsole }).CombGridDebug = debugConsole
+  listenGlobalErrors()
+  return entry
+}
+
+const SLICER_KINDS: Record<SlicerChange['reason'], string> = { select: '고름', clear: '지움', rows: '원본바꿈', state: '되살림' }
+
+/**
+ * 슬라이서 기록: 고름·지움·원본 바꿈·되살림마다 항목 이름, 고른 개수, 행 수, 걸린 시간. 끊는 함수를 돌려준다.
+ *   const stop = debugSlicer(set, { name: 'sales-slicer' })
+ */
+export function debugSlicer<R = AnyRow>(set: SlicerCore<R>, options: Pick<DebugOptions, 'enabled' | 'name' | 'limit'> = {}): () => void {
+  const entry = register(options.name ?? `slicer${++seq}`, options, () => ({
+    이름: entry.name,
+    항목: set.fields.map((f) => `${f.key} ${set.itemsOf(f.key).length}가지`).join(', '),
+    고른것: Object.entries(set.getState()).map(([key, values]) => `${key} ${values.length}개`).join(', ') || '없음',
+    거른행: set.rows.length,
+  }))
+  record(entry, '붙음', `항목 ${set.fields.length} · 행 ${set.rows.length}`)
+  const _stop = set.subscribe((c) => record(entry, SLICER_KINDS[c.reason], `${c.field ?? '모두'} · 고른 값 ${c.selected} · 행 ${c.rows}/${c.total} · ${c.elapsed.toFixed(1)}ms`))
+  return () => {
+    _stop()
+    grids.delete(entry.name)
+  }
+}
+
 /** 디버그 플러그인 */
 export function debug<R = AnyRow>(options: DebugOptions = {}): CombGridPlugin<R> {
   return {
     name: DEBUG_PLUGIN,
     install(grid: CombGrid<R>, host: HTMLElement) {
-      let _name = options.name ?? (host.id || `grid${++seq}`)
-      while (grids.has(_name)) _name = `${_name}+`
-      const entry: Entry = { name: _name, grid: grid as unknown as CombGrid<AnyRow>, options, trail: [], lastKeyWarn: '0|' }
-      grids.set(_name, entry)
-      ;(globalThis as { CombGridDebug?: DebugConsole }).CombGridDebug = debugConsole
-      listenGlobalErrors()
+      const entry = register(options.name ?? (host.id || `grid${++seq}`), options, () => snapshot(entry, grid as unknown as CombGrid<AnyRow>))
       const _inner = grid as unknown as Inner<AnyRow>
       const _unwrap = instrument(entry, _inner)
       record(entry, '붙음', `행 ${grid.getRows().length} · 칸 ${grid.getColumns().length} · 끄기 CombGridDebug.off(), 기록 CombGridDebug.dump()`)
       warnKeys(entry, _inner)
       return () => {
         _unwrap()
-        grids.delete(_name)
+        grids.delete(entry.name)
       }
     },
   }
