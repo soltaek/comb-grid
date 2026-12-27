@@ -978,6 +978,8 @@ export interface CombGridTexts {
   scrollPage: string
   scrollInner: string
   rowFreezeNeedsInner: string
+  /** 행이 많아 페이지 스크롤을 고를 수 없을 때. {n} = 한도(행 수) */
+  pageScrollTooMany: string
   /** 동작 묶음: 합계 줄 자리 */
   viewSummaryPosition: string
   summaryStick: string

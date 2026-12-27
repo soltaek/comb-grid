@@ -40,6 +40,8 @@ import { setIcons } from './icons.js'
 export const DEFAULT_TEXTS: CombGridTexts = ko.texts
 
 const UNDO_LIMIT = 100
+/** 사용자가 고른 페이지 스크롤로 한 번에 그릴 수 있는 행 수. 페이지 스크롤은 모든 행을 그리므로 훨씬 많으면 화면이 멈춘다 */
+const PAGE_SCROLL_LIMIT = 2000
 /** 빈 키 행의 임시 키를 담는 자리. 심볼이라 {...row} 복사에는 따라가고 JSON·Object.keys에는 안 나온다 */
 const TEMP_KEY = Symbol('comb-grid.tempKey')
 const isEmptyKey = (raw: unknown) => raw === null || raw === undefined || raw === ''
@@ -1717,6 +1719,7 @@ export class CombGrid<R = AnyRow> {
             developerTheme: this.options.theme,
             freezable: this.options.freezable !== false,
             innerScrollByDefault: this.isInnerScrollByDefault(),
+            pageScrollLimit: () => (this.isPageScrollOff() ? PAGE_SCROLL_LIMIT : 0),
             hasSummary: this.hasSummary(),
             rowFreezeByDefault: (this.options.defaultFreezeRows ?? 0) > 0,
             cardView: !!this.options.cardView || !!this.viewSet,
@@ -1837,10 +1840,20 @@ export class CombGrid<R = AnyRow> {
     return this.options.height !== undefined || this.options.maxHeight !== undefined
   }
 
+  /**
+   * 행이 많아 사용자가 페이지 스크롤을 고를 수 없는지. 저장해 둔 선택도 따르지 않는다.
+   * 거르기 전의 행 수로 정한다: 거른 결과로 정하면 거를 때마다 스크롤 방식이 바뀐다
+   */
+  private isPageScrollOff(): boolean {
+    if (!this.isInnerScrollByDefault() || this.options.virtual === false) return false
+    const _count = this.options.rows?.length ?? 0
+    return (this.pagingOptions()?.mode === 'local' ? Math.min(_count, this.getPageSize()) : _count) > PAGE_SCROLL_LIMIT
+  }
+
   /** 사용자 스크롤 선택을 넣은 높이: 표 안이면 개발자 높이(없으면 화면에 맞춤), 페이지면 높이 없음 */
   private effectiveHeight(): { height?: number | string | 'fill'; maxHeight?: number | string } {
     const _mode = this.appearance.scrollMode
-    if (_mode === 'page') return {}
+    if (_mode === 'page' && !this.isPageScrollOff()) return {}
     if (_mode === 'inner' && !this.isInnerScrollByDefault()) return { height: 'fill' }
     return { height: this.options.height, maxHeight: this.options.maxHeight }
   }

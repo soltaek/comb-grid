@@ -181,6 +181,7 @@ export const en: CombGridLocale = {
     scrollPage: `Whole page`,
     scrollInner: `Inside the table (fits the screen)`,
     rowFreezeNeedsInner: `Row freezing works when scrolling is set to "Inside the table".`,
+    pageScrollTooMany: `Tables with more than {n} rows scroll inside the table only.`,
     viewSummaryPosition: `Total row position`,
     summaryStick: `Pinned to the bottom`,
     summaryEnd: `At the end of the table`,

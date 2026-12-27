@@ -181,6 +181,7 @@ export const zh: CombGridLocale = {
     scrollPage: `整页`,
     scrollInner: `表格内（适应屏幕高度）`,
     rowFreezeNeedsInner: `将滚动设为“表格内”后即可冻结行。`,
+    pageScrollTooMany: `超过 {n} 行的表格只能在表格内滚动。`,
     viewSummaryPosition: `合计行位置`,
     summaryStick: `固定在底部`,
     summaryEnd: `表格末尾`,

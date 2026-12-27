@@ -13,7 +13,7 @@ import type { PickableTool, ToolbarStyle } from '../core/appearance.js'
 import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/types.js'
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
 import { closeOnBackdrop } from './popup.js'
-import { getLocale } from '../i18n/index.js'
+import { formatNumber, getLocale } from '../i18n/index.js'
 
 /** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 일반 */
 export type SettingsSection = 'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'
@@ -58,6 +58,8 @@ export interface SettingsTarget<R = AnyRow> {
     hasSummary?: boolean
     /** 개발자가 표 안 스크롤로 정했는지 (스크롤 고르기의 기본) */
     innerScrollByDefault?: boolean
+    /** 행이 많아 페이지 스크롤을 고를 수 없으면 그 한도(행 수), 고를 수 있으면 0 */
+    pageScrollLimit?: () => number
     /** 개발자가 처음 고정 행을 줬는지 (행 고정 켜기의 기본) */
     rowFreezeByDefault?: boolean
     /** 이 표에 카드 보기가 있는지 (있으면 카드 줄을 보임) */
@@ -601,11 +603,18 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     if (_size) _rows.push(_line(_texts.pagingSize, [_seg('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: String(n) })), _size, (value) => _setTable({ pageSize: value }))], [], ['pageSize']))
     if (_a) {
       const _scrollDefault = _a.innerScrollByDefault ? 'inner' : 'page'
-      const _isPageScroll = () => (_now().scrollMode ?? _scrollDefault) === 'page'
+      const _limit = _a.pageScrollLimit?.() ?? 0
+      const _isPageScroll = () => !_limit && (_now().scrollMode ?? _scrollDefault) === 'page'
       const _rowFreezeDefault = !!_a.rowFreezeByDefault
       // 행 고정은 표 안 스크롤에서만 된다: 켤 때 페이지 스크롤이면 같이 바꾼다
       const _setRowFreeze = (value: boolean | undefined) => _change({ rowFreeze: value, ...(value && _isPageScroll() ? { scrollMode: 'inner' as const } : {}) })
-      _rows.push(_choice('scrollMode', _texts.viewScroll, [{ value: 'inner', text: _texts.scrollInTable }, { value: 'page', text: _texts.scrollWholePage }], _scrollDefault), _onOff('floatingHeader', _texts.viewFloatingHeader, _a.fallback.floatingHeader))
+      const _scrolls = [{ value: 'inner' as const, text: _texts.scrollInTable }, { value: 'page' as const, text: _texts.scrollWholePage }]
+      if (_limit) {
+        const _scroll = _seg('scrollMode', _texts.viewScroll, _scrolls, { own: undefined, base: 'inner' }, () => _change({ scrollMode: undefined }))
+        _scroll.querySelector<HTMLButtonElement>('[data-key="scrollMode:page"]')!.disabled = true
+        _rows.push(_line(_texts.viewScroll, [_scroll], ['scrollMode'], [], _texts.pageScrollTooMany.replace('{n}', formatNumber(_limit))))
+      } else _rows.push(_choice('scrollMode', _texts.viewScroll, _scrolls, _scrollDefault))
+      _rows.push(_onOff('floatingHeader', _texts.viewFloatingHeader, _a.fallback.floatingHeader))
       if (_a.freezable) {
         const _isAny = (_now().freezable ?? true) || (_now().rowFreeze ?? _rowFreezeDefault)
         const _isRowOn = _now().rowFreeze ?? _rowFreezeDefault

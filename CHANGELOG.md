@@ -2,6 +2,12 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## 0.4.1 (not released)
+
+### Fixed
+
+- Choosing *Scrolling: Whole page* in the settings window froze the page on tables with many rows, and the saved choice froze it again on every visit. Tables with `height`/`maxHeight` and more than 2,000 rows now always scroll inside the table, and the settings window says why.
+
 ## 0.4.0 (2026-12-28)
 
 ### Check when upgrading
