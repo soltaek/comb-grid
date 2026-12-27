@@ -45,6 +45,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Fixed
 
+- Clicking ⋮ again closes its menu. Before, the menu opened again.
 - Pivot: `min` and `max` mixed text such as "TBD" with numbers. Text now counts only when a cell has no numbers (dates, for example).
 - Pivot level buttons: with a screen that applies options later (React), new rows did not open to the chosen level.
 - Large grids (`virtual`) with rows of different heights: dragging the scroll bar far could leave the grid blank until the wheel was turned, the last row could not be reached, and clearing a filter could show nothing. Each drawn row's height is now remembered and the row you are looking at stays in place.
