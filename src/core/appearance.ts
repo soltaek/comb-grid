@@ -17,7 +17,7 @@ export type HandleSize = 'small' | 'normal' | 'large'
 export type ToolbarStyle = 'bar' | 'icons' | 'buttons' | 'none'
 /** 사용자가 보이고 숨길 수 있는 것: 단추와 결과 내 검색 칸 (보기 설정 단추는 숨기면 되돌릴 길이 없어 뺌) */
 export type PickableTool = Exclude<ToolbarItem, 'settings'> | 'search'
-export const PICKABLE_TOOLS: PickableTool[] = ['search', 'filter', 'oneLine', 'expand', 'columns', 'goRow', 'excel', 'csv']
+export const PICKABLE_TOOLS: PickableTool[] = ['search', 'filter', 'oneLine', 'expand', 'columns', 'goRow', 'addRow', 'addColumn', 'excel', 'csv']
 export type Density = 'compact' | 'normal' | 'comfortable'
 /** 색 항목: 머리글·두 번째 줄(줄무늬)·마우스 올림·지금 행·선택 행 */
 export type ColorItem = 'head' | 'even' | 'hover' | 'current' | 'selected'

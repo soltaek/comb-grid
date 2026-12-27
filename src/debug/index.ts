@@ -189,6 +189,7 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
     case 'imageError': return `그림을 못 불러옴 · ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${urlText(entry, payload.url as string)}`
     case 'cellEditStart': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · 값 ${valueText(entry, payload.value)}`
     case 'cellEditEnd': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${payload.cancelled ? '취소' : '확정'}`
+    case 'addedColumnsChange': return `${payload.reason} · ${(payload.columns as { key: string; title: string; type: string }[]).map((c) => `${c.key}(${c.title}, ${c.type})`).join(', ') || '없음'}`
     case 'editModeChange': {
       const _changes = payload.changes as { added: unknown[]; modified: unknown[]; removed: unknown[] } | undefined
       return payload.editing ? '편집 시작' : _changes ? `저장 · 추가 ${_changes.added.length}, 고침 ${_changes.modified.length}, 지움 ${_changes.removed.length}` : '취소'
@@ -385,6 +386,7 @@ function snapshot(entry: Entry, _grid: CombGrid<AnyRow>): Record<string, unknown
     행: _grid.getRows().length,
     보이는행: _inner.displayedRows.length,
     편집모드: _inner.options.editMode ? (_grid.isEditing() ? '편집 중' : '보는 중') : '안 씀',
+    더한컬럼: _grid.getAddedColumns().map((c) => `${c.key}(${c.type})`).join(', ') || '없음',
     고칠칸: _inner.options.readOnly ? '없음 (readOnly)' :_grid.getColumns().filter((c) => c.column.editable).map((c) => `${c.column.key}(${c.column.editor ?? 'text'})`).join(', ') || '없음',
     불러오는중: _grid.isLoading() ? '예' : '아니요',
     보기설정: JSON.stringify(_grid.getAppearance()),

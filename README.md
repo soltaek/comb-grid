@@ -154,7 +154,7 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 
 ## Data grid: editing and Excel paste
 
-Mark columns `editable` and users edit in place (for a grid that is read-only until the user presses *Edit*, see [Edit mode](#edit-mode-since-040)): double-click, Enter, F2 or just start typing (a tap on phones). Enter commits and moves down, Tab moves right, Esc cancels.
+Mark columns `editable` and users edit in place (for a grid that is read-only until the user presses *Edit*, see [Edit mode](#edit-mode-next-version)): double-click, Enter, F2 or just start typing (a tap on phones). Enter commits and moves down, Tab moves right, Esc cancels.
 
 ```js
 const grid = new CombGrid(el, {
@@ -181,7 +181,7 @@ Copy a range in Excel, click a cell and press Ctrl+V: cells fill from there and 
 
 Pasting 100+ lines (`pastePreview`) first shows which Excel column goes where and the first rows, with Paste / Cancel. Server-side row errors after saving: `grid.setErrors([{ rowKey, colKey, message }])`. Date cells have a calendar button (Alt+↓); select lists longer than 10 become type-to-search.
 
-### Edit mode (since 0.4.0)
+### Edit mode (next version)
 
 With `editMode: true` the grid is read-only until the user presses **Edit** above it. **Save** hands over all changed rows at once, **Cancel** puts back the rows as they were when editing started (it asks first when rows have changed). Without the option nothing changes: `editable` cells are edited in place.
 
@@ -200,6 +200,25 @@ new CombGrid(el, {
 - `isEditing()`, `startEdit()`, `cancelEdit()` (does not ask) and `await saveEdit()` (true when saved; passes on what `onEditSave` throws) do the same from code. `onEditModeChange` / `editModeChange` gives `{ editing, reason: 'start' | 'save' | 'cancel', changes }`.
 - `onRowsChange` still fires for each edit; its reason is `'cancel'` when Cancel puts the rows back. Undo does not reach past the start of editing.
 - The buttons stay visible when the toolbar is hidden. `readOnly: true` removes them. Web component: `<comb-grid edit-mode>`, with `onEditSave` in `options`.
+
+### Adding rows and columns (next version)
+
+```js
+new CombGrid(el, {
+  rowKey: 'id', rows, columns,
+  toolbar: ['addRow', 'addColumn', 'settings'],
+  columnAdd: true,                       // users may add, rename and delete their own columns
+  addedColumns: saved,                   // the list you stored: [{ key, title, type, after }]
+  onAddedColumnsChange: (list) => store(list),
+})
+```
+
+- `'addRow'` adds a row below the picked rows or the current cell (else at the end) and moves to its first editable cell. `createRow` makes the row. The right-click menu on row numbers has the same with `rowEditMenu: true`.
+- `'addColumn'` and the header ⋮ menu ask for a name and a type (`text`, `number`, `date`, `checkbox`). Only added columns can be renamed or deleted; the columns you define stay as they are.
+- Values are stored in the row under the column's `key` (`col1`, `col2` …). Deleting a column leaves those values in the rows, so your server decides whether to drop them.
+- The grid holds the list. Passing the same `addedColumns` again (a re-render) keeps what the user added; passing it with a new `rowsVersion`, or `setAddedColumns(list)`, replaces it.
+- With `editMode`, both work only while editing. When the columns changed, `onEditSave` gets the whole list as `changes.columns`, and Cancel puts the columns back.
+- From code: `addColumn({ title, type, after })`, `renameColumn(key, title)`, `removeColumn(key)`, `getAddedColumns()`. Ctrl+Z undoes rows and values, not columns.
 
 ### Cell events (since 0.2.0)
 

@@ -2,6 +2,14 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## Next version (not released)
+
+### Added
+
+- **Edit mode** (`editMode: true`, off by default): the grid is read-only until the user presses *Edit*. *Save* passes all changed rows to `onEditSave`, *Cancel* puts back the rows from before. `startEdit()`, `saveEdit()`, `cancelEdit()`, `isEditing()`, `editModeChange`; `rowsChange` has a new reason, `'cancel'`.
+- **Adding rows from the toolbar**: `toolbar: ['addRow']` adds a row below the current one and moves to its first editable cell. Hidden while the grid cannot be edited.
+- **Columns added by users** (`columnAdd: true`, off by default): the ⋮ menu and the toolbar button `'addColumn'` add a column (text, number, date or checkbox). Added columns can be renamed and deleted; yours cannot. Keep the list from `onAddedColumnsChange` and pass it back as `addedColumns`. `addColumn()`, `renameColumn()`, `removeColumn()`, `getAddedColumns()`, `setAddedColumns()`. In edit mode the list comes with *Save* as `changes.columns`, and *Cancel* undoes it.
+
 ## 0.4.0 (2026-12-27)
 
 ### Check when upgrading
@@ -19,7 +27,6 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 ### Added
 
 - **Pivot** (`comb-grid/pivot`): `pivot()` turns rows into a grouped table with subtotals, totals, percentages and "top N + others"; `pivotCell()` finds the source rows behind a number; `swapPivot()` swaps rows and columns; `pivotDate()` groups dates by year, quarter or month; `pivotFilters()` shows the rows behind a number as column filters in a list grid. `PivotLevels` (`comb-grid/pivot/levels`) adds level buttons and lets the user go into a group by its name. Options may still change.
-- **Edit mode** (`editMode: true`, off by default): the grid is read-only until the user presses *Edit*. *Save* passes all changed rows to `onEditSave`, *Cancel* puts back the rows from before. `startEdit()`, `saveEdit()`, `cancelEdit()`, `isEditing()`, `editModeChange`; `rowsChange` has a new reason, `'cancel'`.
 - **Freeze from the header menu**: `freezeMenu: true`.
 - **Trees**: `expandToLevel(level)` opens a tree to one depth, and `getExpandedLevel()` tells the depth.
 - **Bars and sparklines in cells**: column option `bar`, column type `spark`.

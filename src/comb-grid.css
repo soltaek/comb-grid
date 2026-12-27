@@ -458,6 +458,13 @@ td.cg-td.cg-bar-negative { --cg-bar: var(--cg-bar-negative, rgba(214, 69, 69, 0.
 .cg-image-nav .cg-icon { width: 24px; height: 24px; }
 .cg-image-caption { margin: 0; font-size: 13px; color: var(--cg-muted, #555); overflow-wrap: anywhere; }
 /* 확인 대화창 */
+.cg-column-form-title { margin: 2px 0 10px; font-weight: 600; }
+.cg-column-form .cg-sheet-field + .cg-sheet-field { margin-top: 10px; }
+.cg-column-form .cg-sheet-field input, .cg-column-form .cg-sheet-field select { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); color: var(--cg-text, #222); font: inherit; font-size: 14px; }
+.cg-column-form .cg-sheet-field :is(input, select):focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: 0; }
+.cg-column-form input[aria-invalid="true"] { border-color: var(--cg-error, #c62828); }
+@media (pointer: coarse) { .cg-column-form .cg-sheet-field input, .cg-column-form .cg-sheet-field select { height: 44px; font-size: 16px; } }
+.cg-column-form-error { margin: 8px 0 0; color: var(--cg-error, #c62828); font-size: 13px; }
 .cg-confirm .cg-confirm-text { margin: 4px 0 6px; line-height: 1.5; white-space: pre-line; }
 .cg-sheet-apply.cg-danger { background: var(--cg-danger, #c62828); border-color: var(--cg-danger, #c62828); }
 
@@ -1306,6 +1313,9 @@ td.cg-tree-sum { font-weight: 600; }
 .cg-tools-small > .cg-view-bar :is(.cg-tool, .cg-view-switch:not([hidden])) { flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 50px; min-height: 44px; padding: 4px 6px; font-size: 11px; }
 .cg-tools-small > .cg-view-bar .cg-tool[hidden] { display: none; }
 .cg-tools-small > .cg-view-bar .cg-tool-label { overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+/* 편집 중에는 단추가 늘어난다: [저장]·[취소]는 아랫줄에, 툴바는 모자라면 줄을 바꾼다 (화면 밖으로 밀리지 않게) */
+.cg-tools-small > .cg-view-bar > .cg-edit-bar:has(> .cg-edit-save) { flex: 1 0 100%; justify-content: flex-end; margin: 2px 0 0; }
+.cg-tools-small > .cg-view-bar > .cg-toolbar:has(> .cg-tool-addRow, > .cg-tool-addColumn) { flex-wrap: wrap; }
 
 /* ---------- 머리글 메뉴의 접은 항목, 버튼이 있는 알림, 묶음 이름, 이어 그리는 카드 ---------- */
 .cg-head-menu-item[hidden] { display: none; }
