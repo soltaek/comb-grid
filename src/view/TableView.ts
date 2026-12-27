@@ -42,6 +42,15 @@ import { ToolsCorner } from './ToolsCorner.js'
 const HOST_CONTROLS = 'a[href],button,input,select,textarea,label'
 let listSeq = 0
 
+/** 편집 모드의 단추 */
+export type EditButton = 'start' | 'save' | 'cancel'
+export interface EditButtonView {
+  name: EditButton
+  label: string
+  /** 저장하는 중이라 누를 수 없음 */
+  busy?: boolean
+}
+
 export interface ViewEdit<R = AnyRow> {
   canEdit(row: R, column: CombGridColumn<R>): boolean
   /** 편집창에 처음 보일 글자 */
@@ -231,6 +240,8 @@ export interface ViewState<R = AnyRow> {
   toolbarStyle: ToolbarStyle
   /** 툴바 왼쪽 개발자 자리 */
   toolbarStart?: string | HTMLElement
+  /** 편집 모드 단추 (없으면 빈 목록) */
+  editButtons: EditButtonView[]
   /** 카드에 놓을 컬럼 (정의 순서, 선택 컬럼 제외) */
   cardColumns: CombGridColumn<R>[]
   /** 행 이름 (화면 읽기용 단추 이름 등) */
@@ -353,6 +364,7 @@ export interface ViewHandlers<R = AnyRow> {
   headItems(column: CombGridColumn<R>): { label: string; checked?: boolean; run(): void }[]
   /** 도구 줄 단추 누름 */
   toolbarPress(item: ToolbarItem): void
+  editPress(name: EditButton): void
   /** 결과 내 검색어 */
   searchChange(text: string): void
   /** 쪽 넘김 */
@@ -387,6 +399,7 @@ export interface View<R = AnyRow> {
   goToRow(key: string): void
   /** 행 번호를 넣는 칸을 연다. fromTool = 툴바 버튼 아래에 (버튼이 안 보이면 행 번호 머리글 아래) */
   openGoRow(fromTool?: boolean): void
+  closeEditor(commit: boolean): void
   /** 화면 읽기 알림 */
   announce(text: string): void
   /** 화면 아래 짧은 알림 */
@@ -538,6 +551,7 @@ export class TableView<R = AnyRow> implements View<R> {
   private searchMarks = new SearchMarks()
   /** 툴바 왼쪽 개발자 자리 (제목·업무 단추) */
   private toolbarStart: HTMLDivElement
+  private editBar: HTMLDivElement
   /** 지금 그린 도구 줄 (같으면 다시 안 그림) */
   private toolbarDrawn = ''
   private sheet: HTMLDialogElement | null = null
@@ -749,7 +763,10 @@ export class TableView<R = AnyRow> implements View<R> {
     this.toolbarStart.className = 'cg-toolbar-start'
     this.toolbarStart.hidden = true
     this.corner = new ToolsCorner({ wrap: this.wrap, toolbar: this.toolbarBox, search: this.searchBox.el, putBack: () => this.toolbarBox.before(this.searchBox.el) })
-    this.viewBar.append(this.toolbarStart, this.sortPick, this.searchBox.el, this.toolbarBox, this.viewPick, this.viewSwitch)
+    this.editBar = document.createElement('div')
+    this.editBar.className = 'cg-edit-bar'
+    this.editBar.hidden = true
+    this.viewBar.append(this.toolbarStart, this.sortPick, this.searchBox.el, this.toolbarBox, this.viewPick, this.viewSwitch, this.editBar)
     this.toast = document.createElement('div')
     this.toast.className = 'cg-toast'
     this.toast.setAttribute('aria-hidden', 'true') // 화면 읽기는 live로 알린다
@@ -1372,7 +1389,8 @@ export class TableView<R = AnyRow> implements View<R> {
     this.drawToolbarStart(state.toolbarStart)
     this.drawViewPick(state, _view)
     this.drawSortPick(state, _cardMode)
-    this.viewBar.hidden = this.viewSwitch.hidden && this.viewPick.hidden && this.sortPick.hidden && !state.toolbar.length && !state.search && this.toolbarStart.hidden
+    this.drawEditBar(state.editButtons)
+    this.viewBar.hidden = this.viewSwitch.hidden && this.viewPick.hidden && this.sortPick.hidden && !state.toolbar.length && !state.search && this.toolbarStart.hidden && this.editBar.hidden
     this.viewSwitch.replaceChildren(icon(_cardMode ? 'table' : 'cards'), Object.assign(document.createElement('span'), { className: 'cg-tool-label', textContent: _cardMode ? state.texts.viewTable : state.texts.viewCard }))
     this.syncToolbarStyle(state)
     const _keep = this.editing && !this.editing.done && !_cardMode ? this.editing : null
@@ -3836,6 +3854,33 @@ export class TableView<R = AnyRow> implements View<R> {
     }
   }
 
+  /** 편집 모드 단추. 툴바를 아이콘만 보이거나 숨겨도 글자로 보인다. 눌러서 단추가 바뀌면 첫 단추로 포커스를 옮긴다 */
+  private drawEditBar(buttons: EditButtonView[]): void {
+    this.editBar.hidden = !buttons.length
+    const _old = [...this.editBar.children] as HTMLButtonElement[]
+    if (_old.map((b) => b.dataset.edit).join() !== buttons.map((b) => b.name).join()) {
+      const _hadFocus = this.editBar.contains(document.activeElement)
+      this.editBar.replaceChildren(...buttons.map(({ name }) => {
+        const _button = Object.assign(document.createElement('button'), { type: 'button', className: `cg-edit-button cg-edit-${name}` })
+        _button.dataset.edit = name
+        // 저장하는 중에는 disabled 대신 막기만 한다 (포커스를 잃지 않게)
+        _button.addEventListener('click', () => { if (_button.getAttribute('aria-disabled') !== 'true') this.handlers.editPress(name) })
+        return _button
+      }))
+      if (_hadFocus) (this.editBar.firstElementChild as HTMLElement | null)?.focus()
+    }
+    buttons.forEach(({ name, label, busy }, i) => {
+      const _button = this.editBar.children[i] as HTMLButtonElement
+      if (_button.textContent !== label) _button.replaceChildren(...(name === 'start' ? [icon('edit')] : []), label)
+      _button.setAttribute('aria-disabled', String(!!busy))
+    })
+  }
+
+  /** 열린 편집창을 닫는다. commit = 적던 값을 넣는다 */
+  closeEditor(commit: boolean): void {
+    this.finishEdit(commit, null, false)
+  }
+
   /**
    * 툴바 모양을 바깥 상자 클래스로. 아이콘만 있으면 마우스를 올려야 이름이 보이므로 좁은 화면·손가락 화면은 글자 단추로 둔다.
    * 표에 붙는 모양이면 표 위 쪽 넘김 줄은 툴바 위로 간다 (툴바와 표 사이가 벌어지지 않게)
@@ -3847,7 +3892,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.wrap.classList.toggle('cg-tools-small', _style === 'buttons' && this.wrap.clientWidth > 0 && this.wrap.clientWidth < 480)
     // 숨김: 버튼과 검색칸만 숨긴다. 개발자 자리나 보기 고르기가 있으면 그 줄은 붙은 툴바로 남는다
     const _isHidden = _style === 'none'
-    const _hasOthers = !this.toolbarStart.hidden || !this.viewSwitch.hidden || !this.viewPick.hidden || !this.sortPick.hidden
+    const _hasOthers = !this.toolbarStart.hidden || !this.editBar.hidden || !this.viewSwitch.hidden || !this.viewPick.hidden || !this.sortPick.hidden
     this.wrap.classList.toggle('cg-tools-none', _isHidden)
     this.wrap.classList.toggle('cg-tools-filtered', _isHidden && (!!state.filter?.count || !!state.search?.text))
     if (!_isHidden || !state.rowNumbers || !state.search) this.corner.closeSearch()

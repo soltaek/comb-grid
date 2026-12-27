@@ -19,7 +19,7 @@ import type { SearchView } from './view/SearchBox.js'
 import { activeFilters, filterKindOf, filterOptionsOf, filterRows, isFilterActive, type ColumnFilter, type FilterKind, type GridFilters } from './core/filter.js'
 import type {
   ActivateEvent, CellAddress, CellChange, CellError, AnyRow, CopyEvent, ColumnSetting, CombGridColumn, CombGridEvents, CombGridOptions, CombGridTexts, GridSettings, PasteResult, ResolvedColumn,
-  GridView, GridViewSet, PagingOptions, PagingStyle, RowGroupInfo, RowsChangeReason, SelectionMode, SettingsStore, RowColor, SortItem, ToolbarItem, TreeView } from './core/types.js'
+  EditSaveResult, GridView, GridViewSet, PagingOptions, PagingStyle, RowChanges, RowGroupInfo, RowsChangeReason, SelectionMode, SettingsStore, RowColor, SortItem, ToolbarItem, TreeView } from './core/types.js'
 import type { HeaderMenuItem } from './view/HeaderMenu.js'
 import { colorName, MARK_LIMIT, ROW_COLORS, type KeptRow } from './view/RowPicker.js'
 import { openPastePreview } from './view/PastePreview.js'
@@ -32,7 +32,7 @@ import { ImageCells } from './view/ImageCells.js'
 import { IMAGE_TYPE } from './view/images.js'
 import { openChoice, openConfirm } from './view/ConfirmDialog.js'
 import { openSettingsDialog, type SettingsTab, type SettingsTarget } from './view/SettingsDialog.js'
-import { TableView, type RowGroupView, type TreeViewState, type View } from './view/TableView.js'
+import { TableView, type EditButton, type EditButtonView, type RowGroupView, type TreeViewState, type View } from './view/TableView.js'
 import { addLocale, applyUserLocale, currentLocale, formatNumber, getLocale, getLocales, ko, linkLocale, localePickable, onLocaleChange, pickLocale, setLocale } from './i18n/index.js'
 import { setIcons } from './icons.js'
 
@@ -177,6 +177,9 @@ export class CombGrid<R = AnyRow> {
   private baseline = new Map<string, R>()
   private undoStack: R[][] = []
   private redoStack: R[][] = []
+  /** 편집 모드에서 편집 중일 때: 시작할 때의 행과 칸 오류, 그 뒤 바뀐 행 키 (처음 키 → 지금 키). [취소]가 이것으로 돌아간다 */
+  private editSession: { rows: R[]; errors: Map<string, string>; moved: Map<string, string> } | null = null
+  private isSavingEdit = false
   /** 그리드가 마지막으로 낸 rows (호스트가 그대로 돌려주면 되돌리기 기록을 지우지 않는다) */
   private lastEmitted: R[] | null = null
   /** setRows(rows, { reset: true })가 setOptions에 넘기는 표시 */
@@ -230,6 +233,7 @@ export class CombGrid<R = AnyRow> {
         else if (item === 'oneLine') this.setOneLine(!this.isOneLine())
         else if (item === 'expand') this.treeOpenState() ? this.collapseAll() : this.expandAll()
       },
+      editPress: (name) => void this.handleEditButton(name),
       columnLines: (key, lines) => this.setColumnLines(key, lines),
       filterChange: (key, filter) => this.setFilter(key, filter),
       filterClear: () => this.clearFilters(),
@@ -487,6 +491,7 @@ export class CombGrid<R = AnyRow> {
     this.pendingRows = false
     this.options = { ...this.options, ...patch }
     this.options.columns = _columnsChanged ? this.expand(_source) : _expanded
+    if (!this.options.editMode) this.editSession = null
     this.rowsDecision = null
     if ('rows' in patch || _load) {
       this.claimTempKeys(this.options.rows ?? [])
@@ -502,7 +507,10 @@ export class CombGrid<R = AnyRow> {
       // 비교 기준은 새로 불러왔다고 알렸을 때만 새로 잡는다 (가공한 새 배열로 돌려줘도 바뀐 행이 남게).
       // 아무 행도 없고 편집한 적도 없으면 처음 들어온 행이 기준 (빈 표로 만든 뒤 불러온 행이 "추가"로 잡히지 않게)
       const _first = !_load && this.baseline.size === 0 && this.lastEmitted === null
-      if (_load || _first) this.resetBaseline()
+      if (_load || _first) {
+        this.resetBaseline()
+        if (this.editSession) this.editSession = { rows: this.options.rows ?? [], errors: new Map(), moved: new Map() }
+      }
       if (_load) this.images.clear()
       this.rowsDecision = _load ? 'load' : _first ? 'first' : _same ? 'same' : 'keep'
       this.pruneErrors()
@@ -979,7 +987,7 @@ export class CombGrid<R = AnyRow> {
         ...(!this.getFreezeRows() ? [] : [{ label: _texts.rowFreezeNone, run: () => this.setFreezeRows(0) }]),
       ])
     }
-    if (this.options.rowEditMenu && !this.options.readOnly && !isAll) {
+    if (this.options.rowEditMenu && !this.isLocked && !isAll) {
       _part([
         { label: _texts.rowAdd, run: () => this.addRowsBelow(keys, false) },
         ...(typeof this.options.rowKey !== 'string' ? [] : [{ label: _texts.rowDuplicate, run: () => this.addRowsBelow(keys, true) }]),
@@ -2337,11 +2345,15 @@ export class CombGrid<R = AnyRow> {
    * 올리는 중이거나 올리지 못한 이미지가 있는 칸도 함께 돌려준다
    */
   validate(): CellError[] {
-    const _list = [...this.revalidateAll(), ...this.images.pendingErrors()]
+    return this.showInvalid([...this.revalidateAll(), ...this.images.pendingErrors()])
+  }
+
+  /** 검사 결과를 그리고 첫 틀린 칸으로 옮긴다 */
+  private showInvalid(list: CellError[]): CellError[] {
     this.render()
-    if (_list.length) this.focusCell(_list[0])
-    this.view.announce(_list.length ? `${this.texts.liveErrors.replace('{n}', String(_list.length))}: ${_list[0].message}` : this.texts.liveValid)
-    return _list
+    if (list.length) this.focusCell(list[0])
+    this.view.announce(list.length ? `${this.texts.liveErrors.replace('{n}', String(list.length))}: ${list[0].message}` : this.texts.liveValid)
+    return list
   }
 
   /**
@@ -2394,7 +2406,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   /** 처음(또는 acceptChanges) 뒤로 바뀐 행. 빈 새 줄은 added에서 뺀다 */
-  getChanges(): { added: R[]; modified: R[]; removed: R[] } {
+  getChanges(): RowChanges<R> {
     const _rows = this.options.rows ?? []
     const _currentKeys = new Set(_rows.map(this.rowKeyOf))
     const _added: R[] = []
@@ -2413,6 +2425,114 @@ export class CombGrid<R = AnyRow> {
   acceptChanges(): void {
     this.resetBaseline()
     this.render()
+  }
+
+  // ------------------------------------------------------------------ 편집 모드 (editMode)
+
+  /** 편집 모드에서 편집 중인지. editMode를 켜지 않은 표는 늘 false */
+  isEditing(): boolean {
+    return !!this.editSession
+  }
+
+  /** 편집 시작 ([편집] 단추와 같다). 이미 편집 중이거나 편집 모드가 아니면 false */
+  startEdit(): boolean {
+    if (!this.options.editMode || this.options.readOnly || this.editSession) return false
+    this.editSession = { rows: this.options.rows ?? [], errors: new Map(this.errors), moved: new Map() }
+    this.changeEditMode({ editing: true, reason: 'start' })
+    return true
+  }
+
+  /**
+   * 바뀐 행을 저장하고 편집을 마친다 ([저장] 단추와 같다). 바뀐 행에 틀린 칸이 있으면 그 칸으로 옮기고 false,
+   * onEditSave가 저장하지 못했다고 알려도 false. onEditSave가 던진 오류는 그대로 던진다. 어느 때나 고친 내용은 남는다
+   */
+  async saveEdit(): Promise<boolean> {
+    if (!this.editSession || this.isSavingEdit) return false
+    this.view.closeEditor(true)
+    const _changes = this.getChanges()
+    const _changed = new Set([..._changes.added, ..._changes.modified])
+    // 바뀐 행만 본다: 손대지 않은 옛 행의 틀린 값 때문에 저장이 막히지 않게
+    const _invalid = [...this.checkRows(this.rowsInOrder().filter((r) => _changed.has(r))), ...this.images.pendingErrors()]
+    if (_invalid.length) { this.showInvalid(_invalid); return false }
+    if (this.options.onEditSave && (_changed.size || _changes.removed.length)) {
+      this.isSavingEdit = true
+      this.render()
+      let _result: EditSaveResult
+      try {
+        _result = await this.options.onEditSave(_changes)
+      } finally {
+        this.isSavingEdit = false
+        if (!this.isDestroyed) this.render()
+      }
+      // 기다리는 동안 표가 없어졌거나 편집 모드가 꺼졌으면 할 일이 없다
+      if (this.isDestroyed || !this.editSession) return false
+      if (Array.isArray(_result) && _result.length) this.setErrors(_result)
+      if (_result === false || (Array.isArray(_result) && _result.length)) return false
+    }
+    this.editSession = null
+    // 채우지 않은 새 줄은 저장한 것이 아니므로 보기에 남기지 않는다
+    const _rows = this.options.rows ?? []
+    const _filled = _rows.filter((r) => this.baseline.has(this.rowKeyOf(r)) || !this.isBlankRow(r))
+    if (_filled.length < _rows.length) this.applyRows(_filled, 'remove')
+    this.resetBaseline()
+    this.changeEditMode({ editing: false, reason: 'save', changes: _changes })
+    return true
+  }
+
+  /** 편집을 그만두고 시작하기 전 행으로 돌아간다. 묻지 않는다 ([취소] 단추는 바뀐 행이 있으면 묻는다) */
+  cancelEdit(): boolean {
+    const _session = this.editSession
+    if (!_session || this.isSavingEdit) return false
+    this.view.closeEditor(false)
+    this.images.clear()
+    this.editSession = null
+    if (this.options.rows !== _session.rows) this.applyRows(_session.rows, 'cancel', [], new Map([..._session.moved].map(([from, to]) => [to, from])))
+    this.errors = _session.errors
+    this.pruneErrors()
+    this.changeEditMode({ editing: false, reason: 'cancel' })
+    return true
+  }
+
+  private changeEditMode(event: CombGridEvents<R>['editModeChange']): void {
+    // 되돌리기로 편집을 시작하기 전이나 저장한 뒤를 넘나들지 않게
+    this.undoStack = []
+    this.redoStack = []
+    this.render()
+    this.events.emit('editModeChange', event)
+    this.options.onEditModeChange?.(event)
+  }
+
+  /** 편집 모드의 단추. 고칠 수 있는 컬럼이 없으면 없음 */
+  private editButtons(): EditButtonView[] {
+    if (!this.options.editMode || this.options.readOnly || !this.hasEditable) return []
+    if (!this.editSession) return [{ name: 'start', label: this.texts.editStart }]
+    return [
+      { name: 'save', label: this.isSavingEdit ? this.texts.editSaving : this.texts.editSave, busy: this.isSavingEdit },
+      { name: 'cancel', label: this.texts.editCancel, busy: this.isSavingEdit },
+    ]
+  }
+
+  private async handleEditButton(name: EditButton): Promise<void> {
+    if (name === 'start') { this.startEdit(); return }
+    if (name === 'save') {
+      try {
+        await this.saveEdit()
+      } catch (error) {
+        console.error(error)
+        if (!this.isDestroyed) this.view.showToast(this.texts.editSaveFailed)
+      }
+      return
+    }
+    this.view.closeEditor(true)
+    const _changes = this.getChanges()
+    const _count = _changes.added.length + _changes.modified.length + _changes.removed.length
+    if (_count) {
+      const _focus = document.activeElement as HTMLElement | null
+      const _ok = await openConfirm(this.texts.editCancelAsk.replace('{n}', formatNumber(_count)), { ok: this.texts.editDiscard, cancel: this.texts.editKeep, danger: true }, this.openWindows)
+      _focus?.isConnected && _focus.focus()
+      if (!_ok || this.isDestroyed) return
+    }
+    this.cancelEdit()
   }
 
   /** 이미지 칸에서 올리는 중인 파일이 있는지 (저장 단추를 막을 때) */
@@ -2693,7 +2813,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   private canEdit = (row: R, column: CombGridColumn<R>): boolean => {
-    if (this.options.readOnly || (column.type ?? 'data') !== 'data' || column.spark) return false
+    if (this.isLocked || (column.type ?? 'data') !== 'data' || column.spark) return false
     // 트리 합계 칸: 자식이 있는 행은 합계를 보이므로 못 고친다
     if (column.treeSum && this.treePageRows && this.treeIndex().children.has(this.rowKeyOf(row))) return false
     const _editable = column.editable
@@ -2702,7 +2822,16 @@ export class CombGrid<R = AnyRow> {
 
   /** 고칠 수 있는 컬럼이 하나라도 있는지 (없으면 게시판 목록: 편집 키·붙여넣기 없음) */
   private get hasEdit(): boolean {
-    return !this.options.readOnly && this.options.columns.some((c) => !!c.editable && (c.type ?? 'data') === 'data')
+    return !this.isLocked && this.hasEditable
+  }
+
+  private get hasEditable(): boolean {
+    return this.options.columns.some((c) => !!c.editable && (c.type ?? 'data') === 'data')
+  }
+
+  /** 지금 고칠 수 없는 표: 읽기 전용이거나, 편집 모드인데 편집을 시작하지 않았거나 저장하는 중 */
+  private get isLocked(): boolean {
+    return !!this.options.readOnly || (!!this.options.editMode && (!this.editSession || this.isSavingEdit))
   }
 
   private findColumn(key: string): CombGridColumn<R> | undefined {
@@ -2839,9 +2968,9 @@ export class CombGrid<R = AnyRow> {
    * before와 next는 같은 자리끼리 같은 행. 다른 행과 겹치는 키로 바꾼 것은 오류만 옮긴다 (활성 칸이 다른 행으로 넘어가지 않게).
    * 키를 한 줄씩 밀어 붙이면(A,B,C → B,C,D) 옛 키가 다음 행의 새 키이므로, 하나씩 옮기지 않고 한꺼번에 바꾼다
    */
-  private moveKeys(before: R[], next: R[]): void {
-    const _moved = new Map<string, string>()
-    if (before.length === next.length) next.forEach((row, i) => {
+  private moveKeys(before: R[], next: R[], moved?: Map<string, string>): void {
+    const _moved = moved ?? new Map<string, string>()
+    if (!moved && before.length === next.length) next.forEach((row, i) => {
       if (row !== before[i] && this.rowKeyOf(row) !== this.rowKeyOf(before[i])) _moved.set(this.rowKeyOf(before[i]), this.rowKeyOf(row))
     })
     this.movedKeys = _moved
@@ -2858,6 +2987,12 @@ export class CombGrid<R = AnyRow> {
     }
     const _repeated = repeated(next.map(this.rowKeyOf))
     for (const [_from, _to] of [..._moved]) if (_repeated.has(_to)) _moved.delete(_from)
+    if (this.editSession) {
+      // 편집을 취소하면 처음 키로 돌아가야 하므로 이어 적는다 (A → B, B → C면 A → C)
+      const _origins = new Map([...this.editSession.moved].map(([from, to]) => [to, from]))
+      const _steps = [..._moved].map(([from, to]) => [_origins.get(from) ?? from, to] as const)
+      for (const [_origin, _to] of _steps) this.editSession.moved.set(_origin, _to)
+    }
     const _keyOf = (key: string) => _moved.get(key) ?? key
     if (this.activeCell) this.activeCell = { ...this.activeCell, rowKey: _keyOf(this.activeCell.rowKey) }
     if (this.cellAnchor) this.cellAnchor = { ...this.cellAnchor, rowKey: _keyOf(this.cellAnchor.rowKey) }
@@ -2916,12 +3051,12 @@ export class CombGrid<R = AnyRow> {
     }
   }
 
-  private applyRows(next: R[], reason: RowsChangeReason, before = this.options.rows ?? []): void {
+  private applyRows(next: R[], reason: RowsChangeReason, before = this.options.rows ?? [], moved?: Map<string, string>): void {
     this.claimTempKeys(next)
     const _changes = this.events.has('cellChange') || this.options.onCellChange ? this.diffCells(this.options.rows ?? [], next) : []
     this.options = { ...this.options, rows: next }
     this.lastEmitted = next
-    this.moveKeys(before, next)
+    this.moveKeys(before, next, moved)
     this.pruneSelection()
     this.pruneErrors()
     if (reason === 'undo' || reason === 'redo') this.revalidateChanged(before)
@@ -3446,6 +3581,7 @@ export class CombGrid<R = AnyRow> {
       treeOpen: this.treeOpenState(),
       toolbarStyle: this.appearance.toolbarStyle ?? 'bar',
       toolbarStart: this.options.toolbarStart,
+      editButtons: this.editButtons(),
       filter: this.buildFilterState(),
       hasNewColumns: this.getNewColumns().length > 0,
       longPressMs: this.options.longPressMs ?? [700, 1300],

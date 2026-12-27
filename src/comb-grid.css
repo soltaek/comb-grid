@@ -90,7 +90,7 @@
  * 빌드(scripts/build-css.mjs)가 이 목록의 클래스와 설정 창 button을 꾸미는 규칙의 우선순위를 똑같이 클래스 3개만큼 올려 dist에 쓴다.
  * 단추 클래스를 새로 만들면 여기에 더한다. 호스트가 칸이나 창에 직접 넣은 단추는 건드리지 않는다.
  */
-button:where(.cg-go-button, .cg-pick-all, .cg-corner-tool, .cg-search-clear, .cg-search-forget, .cg-sort, .cg-pin, .cg-set-seg, .cg-set-toggles, .cg-head-menu,.cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-set-undo, .cg-set-switch, .cg-set-more, .cg-fmt-tool, .cg-fmt-color, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb, .cg-pick-tool, .cg-pick-color, .cg-map-icon, .cg-map-close, .cg-map-x, .cg-map-add, .cg-map-hide, .cg-toast-action),
+button:where(.cg-go-button, .cg-edit-button, .cg-pick-all, .cg-corner-tool, .cg-search-clear, .cg-search-forget, .cg-sort, .cg-pin, .cg-set-seg, .cg-set-toggles, .cg-head-menu,.cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-set-undo, .cg-set-switch, .cg-set-more, .cg-fmt-tool, .cg-fmt-color, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb, .cg-pick-tool, .cg-pick-color, .cg-map-icon, .cg-map-close, .cg-map-x, .cg-map-add, .cg-map-hide, .cg-toast-action),
 :where(.cg-chooser) button { all: revert; }
 
 /* 창(컬럼 고르기·카드 편집·붙여넣기 확인)의 단추. 첫 선택자는 호스트가 창에 넣은 단추용이라 호스트의 button 규칙이 있으면 그것을 따른다 */
@@ -595,6 +595,16 @@ td.cg-td.cg-hold-2 { background-image: linear-gradient(var(--cg-hold-bg-2, rgba(
 .cg-toolbar-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-right: auto; }
 .cg-toolbar-start[hidden] { display: none; }
 .cg-toolbar-title { font-size: 14px; font-weight: 600; color: var(--cg-text-strong, #1f2530); }
+/* 편집 모드 단추: 툴바 모양이 무엇이든 글자로 보인다 */
+.cg-edit-bar { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
+.cg-edit-bar[hidden] { display: none; }
+.cg-edit-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 0 12px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); color: var(--cg-text, #3c4352); font: inherit; font-size: 13px; line-height: 1; white-space: nowrap; cursor: pointer; }
+.cg-edit-button svg { width: 14px; height: 14px; flex: none; opacity: 0.75; }
+.cg-edit-button:hover { border-color: var(--cg-text, #3c4352); }
+.cg-edit-button:focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: 1px; }
+.cg-edit-save { border-color: var(--cg-primary, var(--cg-accent, #2f5bd3)); background: var(--cg-primary, var(--cg-accent, #2f5bd3)); color: #fff; }
+.cg-edit-button[aria-disabled="true"] { cursor: progress; opacity: 0.6; }
+@media (pointer: coarse) { .cg-edit-button { min-height: 36px; } }
 /* 툴바 모양 bar·icons: 단추는 아이콘만, 이름은 올리거나 키보드로 옮기면 위에 뜬다 */
 :is(.cg-tools-bar, .cg-tools-icons) > .cg-view-bar :is(.cg-toolbar, .cg-view-switch) { gap: 2px; }
 :is(.cg-tools-bar, .cg-tools-icons) > .cg-view-bar :is(.cg-tool, .cg-view-switch:not([hidden])) { position: relative; justify-content: center; min-width: 32px; height: 28px; min-height: 0; padding: 0 6px; border-color: transparent; background: none; }

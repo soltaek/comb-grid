@@ -189,7 +189,11 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
     case 'imageError': return `그림을 못 불러옴 · ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${urlText(entry, payload.url as string)}`
     case 'cellEditStart': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · 값 ${valueText(entry, payload.value)}`
     case 'cellEditEnd': return `${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key} · ${payload.cancelled ? '취소' : '확정'}`
-    case 'cellDblClick': return `칸 ${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key}`
+    case 'editModeChange': {
+      const _changes = payload.changes as { added: unknown[]; modified: unknown[]; removed: unknown[] } | undefined
+      return payload.editing ? '편집 시작' : _changes ? `저장 · 추가 ${_changes.added.length}, 고침 ${_changes.modified.length}, 지움 ${_changes.removed.length}` : '취소'
+    }
+    case 'cellDblClick': return `칸${keyText(entry, payload.rowKey as string)}/${(payload.column as { key: string }).key}`
     case 'rowDblClick': return `행 ${keyText(entry, payload.rowKey as string)}`
     case 'cellChange': {
       const _changes = payload.changes as CellChange[]
@@ -380,7 +384,8 @@ function snapshot(entry: Entry, _grid: CombGrid<AnyRow>): Record<string, unknown
     칸: _grid.getColumns().filter((c) => c.visible).map((c) => c.column.key).join(', '),
     행: _grid.getRows().length,
     보이는행: _inner.displayedRows.length,
-    고칠칸: _inner.options.readOnly ? '없음 (readOnly)' : _grid.getColumns().filter((c) => c.column.editable).map((c) => `${c.column.key}(${c.column.editor ?? 'text'})`).join(', ') || '없음',
+    편집모드: _inner.options.editMode ? (_grid.isEditing() ? '편집 중' : '보는 중') : '안 씀',
+    고칠칸: _inner.options.readOnly ? '없음 (readOnly)' :_grid.getColumns().filter((c) => c.column.editable).map((c) => `${c.column.key}(${c.column.editor ?? 'text'})`).join(', ') || '없음',
     불러오는중: _grid.isLoading() ? '예' : '아니요',
     보기설정: JSON.stringify(_grid.getAppearance()),
     올리는중: _grid.isUploading() ? '있음' : '없음',

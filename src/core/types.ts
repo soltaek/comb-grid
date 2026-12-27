@@ -538,8 +538,18 @@ export interface CellError {
   message: string
 }
 
-/** 행 바뀜 이유 */
-export type RowsChangeReason = 'edit' | 'paste' | 'clear' | 'fill' | 'add' | 'remove' | 'undo' | 'redo'
+/** 행 바뀜 이유. cancel = 편집 모드의 [취소]로 편집 전으로 돌아감 */
+export type RowsChangeReason = 'edit' | 'paste' | 'clear' | 'fill' | 'add' | 'remove' | 'undo' | 'redo' | 'cancel'
+
+/** 바뀐 행 (getChanges·편집 모드의 저장) */
+export interface RowChanges<R = AnyRow> {
+  added: R[]
+  modified: R[]
+  removed: R[]
+}
+
+/** onEditSave가 돌려주는 값. false나 오류 목록 = 저장하지 못함, 그 밖 = 저장함 */
+export type EditSaveResult = void | boolean | { rowKey: string; colKey?: string; message: string }[]
 
 /** 붙여넣기 결과 */
 export interface PasteResult {
@@ -635,6 +645,8 @@ export interface CombGridEvents<R = AnyRow> {
   cellEditStart: { row: R; rowKey: string; column: CombGridColumn<R>; value: unknown }
   /** 칸 편집창이 닫힘. cancelled = 확정하지 않음(Esc). 바뀐 값은 cellChange로 받는다 */
   cellEditEnd: { row: R; rowKey: string; column: CombGridColumn<R>; cancelled: boolean }
+  /** 편집 모드를 시작하거나 마침. reason이 save면 changes에 저장한 행 */
+  editModeChange: { editing: boolean; reason: 'start' | 'save' | 'cancel'; changes?: RowChanges<R> }
   /** 칸 값이 바뀜. 한 번의 동작(편집·붙여넣기·지우기·채우기·되돌리기)에서 바뀐 칸을 모아 한 번. 새 행·지운 행은 rowsChange로 */
   cellChange: { changes: CellChange<R>[]; reason: RowsChangeReason }
   /** 칸에서 키를 누름 (편집창 밖). event.preventDefault()를 부르면 그리드는 그 키를 처리하지 않는다 */
@@ -1205,6 +1217,15 @@ export interface CombGridTexts {
   imageTooBig: string
   /** {n} = 최대 개수 */
   imageTooMany: string
+  /** 편집 모드 단추와 물음. {n} = 바뀐 행 수 */
+  editStart: string
+  editSave: string
+  editSaving: string
+  editCancel: string
+  editCancelAsk: string
+  editDiscard: string
+  editKeep: string
+  editSaveFailed: string
   /** 단추 확인 대화창 */
   confirmOk: string
   confirmCancel: string
@@ -1534,6 +1555,19 @@ export interface CombGridOptions<R = AnyRow> {
 
   /** 편집 끄기 (컬럼 editable이 있어도 읽기 전용, 기본 false) */
   readOnly?: boolean
+  /**
+   * 편집 모드 (기본 false = editable인 칸은 바로 고친다). 켜면 평소에는 보기만 하고, 툴바의 [편집]을 눌러야 고칠 수 있다.
+   * [저장]은 바뀐 행을 한꺼번에 onEditSave로 넘기고, [취소]는 편집을 시작하기 전으로 돌아간다.
+   * 편집 중에 새로 불러온 행을 넣을 때는 rowsVersion이나 setRows(rows, { reset: true })로 알린다: 그 행부터 다시 고치는 것이 된다
+   */
+  editMode?: boolean
+  /**
+   * 편집 모드의 [저장]: 바뀐 행이 있고 그 행에 틀린 칸이 없을 때 부른다. 끝날 때까지 기다리고, 그동안 고칠 수 없다.
+   * 저장하지 못했으면 false나 칸 오류 목록(setErrors와 같은 모양)을 돌려주거나 오류를 던진다: 고친 내용을 둔 채 편집을 이어 간다.
+   * 없으면 바뀐 행은 editModeChange로만 알린다
+   */
+  onEditSave?: (changes: RowChanges<R>) => EditSaveResult | Promise<EditSaveResult>
+  onEditModeChange?: (event: CombGridEvents<R>['editModeChange']) => void
   /**
    * 새 행 만들기 (붙여넣기로 행이 모자랄 때·addRow). 행 키는 겹치지 않게 만들거나 비워 둔다(null).
    * 비워 두면 그리드 안에서만 임시 키로 구분하고 행의 값은 그대로 둔다.
