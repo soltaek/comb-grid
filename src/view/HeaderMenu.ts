@@ -21,11 +21,17 @@ export interface HeaderMenuItem {
   items?: HeaderMenuItem[]
 }
 
-let openMenu: { close(): void } | null = null
+let openMenu: { button?: HTMLElement; close(): void } | null = null
 
 /** align = 단추의 어느 끝에 맞출지. at을 주면 단추 아래가 아니라 그 자리(화면 좌표)에 열고, 맨 위에 label을 제목으로 보인다 (오른쪽 클릭 메뉴) */
 export function openHeaderMenu(button: HTMLElement, items: HeaderMenuItem[], label: string, at?: { x: number; y: number }, align: 'left' | 'right' = 'right'): { close(): void } {
-  openMenu?.close()
+  const _last = openMenu
+  _last?.close()
+  // 열어 둔 단추를 다시 누르면 닫기만 한다
+  if (_last?.button === button) {
+    button.focus({ preventScroll: true })
+    return _last
+  }
   const _menu = document.createElement('div')
   _menu.className = 'cg-head-menu-list'
   _menu.setAttribute('role', 'menu')
@@ -132,7 +138,7 @@ export function openHeaderMenu(button: HTMLElement, items: HeaderMenuItem[], lab
   document.addEventListener('keydown', _onKey, true)
   window.addEventListener('scroll', _onScroll, true)
   _all[0]?.focus({ preventScroll: true })
-  const _handle = { close: _close }
+  const _handle = { button: at ? undefined : button, close: _close }
   openMenu = _handle
   return _handle
 }

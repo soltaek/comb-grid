@@ -143,3 +143,15 @@ test('Ctrl+C: 칸 안에서 글자를 골랐으면 그 글자만, 여러 칸을 
   document.getSelection().removeAllRanges()
   assert.equal(_copy(), '점적 호스')
 })
+
+test('⋮를 다시 누르면 메뉴가 닫히고, 한 번 더 누르면 열린다. 다른 ⋮를 누르면 그 메뉴로 바뀐다', () => {
+  const t = makeGrid()
+  const _button = t.host.querySelectorAll('.cg-head-menu')[1]
+  assert.ok(t.open(1).length)
+  assert.deepEqual(t.open(1), [])
+  assert.equal(_button.getAttribute('aria-expanded'), 'false')
+  assert.equal(document.activeElement, _button)
+  assert.ok(t.open(1).length)
+  assert.ok(t.open(2).length)
+  assert.equal(document.querySelectorAll('.cg-head-menu-list').length, 1)
+})
