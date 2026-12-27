@@ -373,6 +373,8 @@ export interface ViewHandlers<R = AnyRow> {
 
 /** 그리기 층 인터페이스: <table> 그리기, 나중에 div 그리드(가상 스크롤·고정 컬럼)를 같은 자리에 */
 export interface View<R = AnyRow> {
+  /** 그리드의 폭이 width보다 좁은지 (안 보이는 동안은 false) */
+  isNarrowerThan(width: number): boolean
   render(state: ViewState<R>): void
   toTop(): void
   /** 그려 둔 행을 다음 그리기에서 모두 새로 만든다 (행 객체가 같아도 안의 값이 바뀌었을 때) */
@@ -527,6 +529,8 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 카드 보기 (휴대폰) */
   private cards: HTMLDivElement
   private isCardMode = false
+  /** 범위 상태 줄에 지금 적힌 것이 어느 범위의 것인지 */
+  private counted: { rows: R[]; visible: CombGridColumn<R>[]; range: string } | null = null
   /** 그리드 폭이 카드 기준보다 좁은지 (좁으면 보기 바꾸기 단추를 보인다) */
   private isNarrow = false
   private viewBar: HTMLDivElement
@@ -2255,6 +2259,11 @@ export class TableView<R = AnyRow> implements View<R> {
     return this.table.querySelector<HTMLTableCellElement>('td.cg-td[tabindex="0"]')
   }
 
+  /** 그리드의 폭이 width보다 좁은지 (안 보이는 동안은 false) */
+  isNarrowerThan(width: number): boolean {
+    return this.wrap.clientWidth > 0 && this.wrap.clientWidth < width
+  }
+
   /**
    * 범위 상태 줄 (rangeSummary): 두 칸 이상 고르면 표 아래에 "개수 n · 합계 x · 평균 y" (엑셀 상태 줄처럼).
    * 개수 = 빈 칸이 아닌 칸, 합계·평균 = 숫자 칸만(원래 값 기준). 가상 스크롤이라도 데이터로 센다
@@ -2271,6 +2280,10 @@ export class TableView<R = AnyRow> implements View<R> {
     const [_rowMin, _rowMax] = [Math.min(..._rows), Math.max(..._rows)]
     const [_colMin, _colMax] = [Math.min(..._cols), Math.max(..._cols)]
     if (_rowMin === _rowMax && _colMin === _colMax) { this.status.hidden = true; return }
+    // 스크롤할 때마다 부른다: 같은 범위면 다시 세지 않는다. visible은 render()마다 새 배열이라 값을 바꾸고 다시 그리면 다시 센다
+    const _range = [_rowMin, _rowMax, _colMin, _colMax].join()
+    if (this.counted?.rows === _state.rows && this.counted.visible === _visible && this.counted.range === _range) { this.status.hidden = false; return }
+    this.counted = { rows: _state.rows, visible: _visible, range: _range }
     let _count = 0
     const _numbers: number[] = []
     for (let r = _rowMin; r <= _rowMax; r++) {

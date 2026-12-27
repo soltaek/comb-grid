@@ -289,6 +289,7 @@ export const zh: CombGridLocale = {
     pagerPage: '第 {n} 页',
     pagerSize: '每页',
     pagerSizeOption: '{n} 行',
+    pagerSizeAll: '全部',
     pagerTotal: '共 {n} 条',
     pagerOver: '{n} 条以上',
     pagerTooMany: '结果过多，请缩小查询条件。',

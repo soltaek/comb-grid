@@ -278,7 +278,7 @@ new CombGrid(el, {
 
 - `align` / `headerAlign` (left·center·right) and `valign` / `headerValign` (top·middle·bottom), on a column or as grid defaults. When a user picks a minimum row height, a grid default of `valign: 'top'` becomes `middle` (a column's own `valign` stays). Order: column → grid → type default (numbers and money right). Headers are centered unless `headerAlign` is given; `headerAlign: 'cell'` makes them follow their cells.
 - `group`: header groups, one level (`'A'`) or two (`['A', 'B']`, outer first). Ungrouped headers span all header rows. Columns move only inside their own group unless `groupMove: 'free'`.
-- `mergeSame`: display only — editable columns are not merged; empty values are not merged; merges are recomputed after sorting. Keyboard ↑↓ treats a merged cell as one cell.
+- `mergeSame`: display only — editable columns are not merged; empty values are not merged; merges are recomputed after sorting. Keyboard ↑↓ treats a merged cell as one cell. Users can turn merging off in the settings window; `defaultMerge: false` starts with it off and lets them turn it on.
 - Free cell merging (colspan/rowspan from a function) is left for the spreadsheet add-on.
 - Drag a header to move the column (`columnMove`, default on; off with `saveColumns: 'width'`; `movable: false` per column). Dropping it left of the freeze line freezes it too, dragging a frozen column out unfreezes it (the freeze count goes up or down by one). Esc cancels. The order is saved in the user settings; `columnMove` / `onColumnMove` report it.
 - Resizing a column moves only its right edge: columns on its left keep their width (a width-less column on the left is fixed at its current width when you let go).

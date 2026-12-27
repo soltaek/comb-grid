@@ -289,6 +289,7 @@ export const en: CombGridLocale = {
     pagerPage: 'Page {n}',
     pagerSize: 'Per page',
     pagerSizeOption: '{n} rows',
+    pagerSizeAll: 'All',
     pagerTotal: '{n} total',
     pagerOver: 'More than {n}',
     pagerTooMany: 'Too many results. Please narrow your search.',

@@ -289,6 +289,7 @@ export const ko: CombGridLocale = {
     pagerPage: '{n}페이지',
     pagerSize: '페이지당',
     pagerSizeOption: '{n}행',
+    pagerSizeAll: '전체',
     pagerTotal: '총 {n}건',
     pagerOver: '{n}건 이상',
     pagerTooMany: '결과가 많습니다. 검색 조건을 좁혀 주세요.',

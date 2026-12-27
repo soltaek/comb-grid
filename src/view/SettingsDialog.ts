@@ -600,7 +600,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _pagePanel = (): HTMLElement[] => {
     const { pageSize: _size, summary: _summary } = _t?.get() ?? {}
     const _rows: HTMLElement[] = []
-    if (_size) _rows.push(_line(_texts.pagingSize, [_seg('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: String(n) })), _size, (value) => _setTable({ pageSize: value }))], [], ['pageSize']))
+    if (_size) _rows.push(_line(_texts.pagingSize, [_seg('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: n ? String(n) : _texts.pagerSizeAll })), _size, (value) => _setTable({ pageSize: value }))], [], ['pageSize']))
     if (_a) {
       const _scrollDefault = _a.innerScrollByDefault ? 'inner' : 'page'
       const _limit = _a.pageScrollLimit?.() ?? 0

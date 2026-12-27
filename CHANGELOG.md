@@ -4,6 +4,12 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ## 0.4.1 (not released)
 
+### Added
+
+- `defaultMerge: false` starts with `mergeSame` columns not merged; users turn on *Merge equal values* in the settings window. The default is still merged.
+- `paging: { pageSizes: [0, 20, 50, 100] }`: `0` puts **All** in the rows-per-page list (local paging only). With more than 200 rows, card view still splits them into pages.
+- Column option `summaryText: false` leaves numbers written as text (`'1,000'`) out of totals and averages. They are still counted in by default.
+
 ### Fixed
 
 - Choosing *Scrolling: Whole page* in the settings window froze the page on tables with many rows, and the saved choice froze it again on every visit. Tables with `height`/`maxHeight` and more than 2,000 rows now always scroll inside the table, and the settings window says why.
