@@ -7,6 +7,9 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 ### Fixed
 
 - Choosing *Scrolling: Whole page* in the settings window froze the page on tables with many rows, and the saved choice froze it again on every visit. Tables with `height`/`maxHeight` and more than 2,000 rows now always scroll inside the table, and the settings window says why.
+- *Freeze rows* did nothing on tables with 200 or more rows (virtual scrolling), without saying why. Frozen rows now stay on top there too, and can be selected and edited as before.
+- Going to a row by number, or moving up with the arrow keys, could leave that row hidden under the frozen rows.
+- The row-freeze handle covered the first column when the space to the left of the table was a little narrower than the handle. It now shrinks to fit outside the table (down to 10px of space).
 
 ## 0.4.0 (2026-12-28)
 
