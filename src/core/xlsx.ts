@@ -130,7 +130,7 @@ class Styles {
 
 /** 숫자 칸 서식: 정해진 소수 자릿수가 있으면 그만큼, 없으면 값의 자릿수대로(끝에 점이 남지 않게) */
 function numberFormat(column: ExportColumn, value: number): string {
-  const _comma = column.kind === 'money' || column.comma !== false
+  const _comma = column.comma !== false
   const _base = _comma ? '#,##0' : '0'
   const _decimals = column.decimals ?? Math.min(decimalPlaces(value), 10)
   return _decimals > 0 ? `${_base}.${'0'.repeat(_decimals)}` : _base

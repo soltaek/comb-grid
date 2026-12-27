@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 
@@ -40,6 +40,15 @@ const press = (key) => {
   _button.click()
 }
 const pressed = (key) => document.querySelector(`dialog [data-key="${key}"]`)?.getAttribute('aria-pressed')
+/** 목록에서 고르기 */
+const choose = (key, value) => {
+  const _select = document.querySelector(`dialog select[data-key="${key}"]`)
+  assert.ok(_select, `목록 없음: ${key}`)
+  _select.value = String(value)
+  _select.dispatchEvent(new Event('change'))
+}
+// 실패한 시험이 연 창이 다음 시험에 섞이지 않게
+afterEach(() => { for (const _dialog of document.querySelectorAll('dialog')) _dialog.remove() })
 
 test('값 순서: 이 표 → 사용자 기본값 → 개발자 값, 항목마다 따로', () => {
   const _developer = { fontSize: 'small', density: 'compact', striped: false }
@@ -198,6 +207,7 @@ test('툴바 단추 고르기: 더한 단추는 보기 설정 앞에, 엑셀은 
   assert.deepEqual(toolsOf(host), ['settings'])
   assert.equal(grid.isFilterRowShown(), true) // 단추가 없는 표는 필터 줄이 늘 보인다
   grid.openSettings('look')
+  press('more:look')
   assert.deepEqual([...document.querySelectorAll('dialog [data-key^="tools:"]')].map((b) => b.dataset.key), ['tools:filter', 'tools:oneLine', 'tools:columns'])
   press('tools:oneLine')
   press('tools:filter')
@@ -208,6 +218,7 @@ test('툴바 단추 고르기: 더한 단추는 보기 설정 앞에, 엑셀은 
   assert.deepEqual(saved.value.appearance.tools, { filter: true, oneLine: true, columns: false })
   // 처음과 같아지면 고른 것을 지운다
   grid.openSettings('look')
+  press('more:look')
   press('tools:oneLine')
   press('tools:filter')
   assert.equal(grid.getAppearance().tools, undefined)
@@ -222,6 +233,7 @@ test('필터 단추를 빼면 필터 줄이 숨고 걸린 필터도 풀린다. �
   const _filtered = _count()
   assert.equal(Object.keys(grid.getFilters()).length, 1)
   grid.openSettings('look')
+  press('more:look')
   press('tools:filter')
   assert.deepEqual(toolsOf(host), ['excel', 'settings'])
   assert.equal(grid.isFilterRowShown(), false)
@@ -239,6 +251,7 @@ test('툴바 모양: 처음 값은 표에 붙은 툴바, 글자 단추는 개발
   const _wrap = host.querySelector('.cg-wrap')
   assert.ok(_wrap.classList.contains('cg-tools-bar'))
   grid.openSettings('look')
+  press('more:look')
   assert.equal(document.querySelector('dialog [data-key="toolbarStyle:buttons"]'), null)
   press('toolbarStyle:icons')
   assert.ok(_wrap.classList.contains('cg-tools-icons') && !_wrap.classList.contains('cg-tools-bar'))
@@ -247,6 +260,7 @@ test('툴바 모양: 처음 값은 표에 붙은 툴바, 글자 단추는 개발
   const _old = makeGrid({ grid: { toolbar: true, defaultAppearance: { toolbarStyle: 'buttons' } } })
   assert.equal(/cg-tools-(bar|icons)/.test(_old.host.querySelector('.cg-wrap').className), false)
   _old.grid.openSettings('look')
+  press('more:look')
   press('toolbarStyle:bar')
   assert.ok(document.querySelector('dialog [data-key="toolbarStyle:buttons"]'))
   press('cancel')
@@ -255,6 +269,7 @@ test('툴바 모양: 처음 값은 표에 붙은 툴바, 글자 단추는 개발
   assert.equal(_none.host.querySelector('.cg-view-bar').hidden, true)
   assert.equal(/cg-tools-(bar|icons)/.test(_none.host.querySelector('.cg-wrap').className), false)
   _none.grid.openSettings('look')
+  press('more:look')
   assert.equal(document.querySelector('dialog [data-key^="toolbarStyle:"]'), null)
   press('cancel')
 })
@@ -276,17 +291,24 @@ test('모르는 툴바 값은 버린다', () => {
   assert.deepEqual(normalizeSharedAppearance({ v: 1, toolbarStyle: 'x', tools: { filter: 'y', nope: true } }), normalizeSharedAppearance({ v: 1 }))
 })
 
-test('설정 창: 맨 앞 "기본 (값)", 고르면 바로 보이고 취소하면 되돌아간다', () => {
+test('설정 창: 지금 값이 눌려 보이고, 고르면 바로 보이고 취소하면 되돌아간다', () => {
   const { grid, saved, host } = makeGrid()
   host.style.fontSize = '15px'
   grid.openSettings('text')
-  // 아무도 크기를 안 정하면 사이트 글자 크기를 따르므로 그 크기를 보인다
-  assert.equal(document.querySelector('dialog [data-key="fontSize:default"]').textContent, '기본 (사이트 크기 15)')
-  assert.equal(pressed('fontSize:default'), 'true')
-  press('fontSize:normal')
-  assert.equal(pressed('fontSize:normal'), 'true')
-  assert.equal(pressed('fontSize:default'), 'false')
-  assert.equal(grid.getAppearance().fontSize, 'normal')
+  // 아무도 크기를 안 정하면 사이트 글자 크기를 따르므로 그 크기가 눌려 있다
+  assert.equal(document.querySelector('dialog [data-key="fontSize:15"]').title, '기본값')
+  assert.equal(pressed('fontSize:15'), 'true')
+  press('fontSize:13')
+  assert.equal(pressed('fontSize:13'), 'true')
+  assert.equal(pressed('fontSize:15'), 'false')
+  assert.equal(grid.getAppearance().fontSize, 13)
+  // 기본과 같은 값을 누르거나 되돌리기를 누르면 고른 것을 지운다
+  press('fontSize:15')
+  assert.equal(grid.getAppearance().fontSize, undefined)
+  press('fontSize:13')
+  press('undo:fontSize')
+  assert.equal(grid.getAppearance().fontSize, undefined)
+  press('fontSize:13')
   press('cancel')
   assert.equal(saved.value, null)
   assert.equal(document.querySelector('dialog'), null)
@@ -296,16 +318,16 @@ test('설정 창: 큰 글자·행 최소 높이·손잡이 크기는 CSS 변수�
   const { grid, saved, host } = makeGrid()
   const _wrap = host.querySelector('.cg-wrap')
   grid.openSettings('text')
-  press('fontSize:huge')
-  press('rowHeight:40')
+  press('fontSize:20')
+  choose('rowHeight', 40)
   assert.equal(_wrap.style.getPropertyValue('--cg-font-size'), '20px')
   assert.equal(_wrap.style.getPropertyValue('--cg-row-height'), '40px')
   press('save')
   grid.openSettings('action')
-  press('handleSize:large')
-  assert.equal(_wrap.style.getPropertyValue('--cg-handle-size'), '24px')
+  choose('handleSize', 'large')
+  assert.equal(_wrap.style.getPropertyValue('--cg-handle-size'), '30px')
   press('save')
-  assert.deepEqual([saved.value.appearance.fontSize, saved.value.appearance.rowHeight, saved.value.appearance.handleSize], ['huge', 40, 'large'])
+  assert.deepEqual([saved.value.appearance.fontSize, saved.value.appearance.rowHeight, saved.value.appearance.handleSize], [20, 40, 'large'])
   // 개발자가 크기를 정한 표에서도 사이트 크기로 돌아갈 수 있다
   const _b = makeGrid({ grid: { defaultAppearance: { fontSize: 'large' } } })
   _b.grid.setAppearance({ fontSize: 'site' })
@@ -665,10 +687,8 @@ test('설정 창: [초기화]는 화면 제목 옆에 있고 그 화면만 되�
   assert.equal(document.querySelector('dialog .cg-chooser-foot [data-key="reset"]'), null)
   press('nav:columns')
   assert.equal(_reset().textContent, '초기화')
-  for (const section of ['preset', 'more']) {
-    press(`nav:${section}`)
-    assert.equal(_reset(), null)
-  }
+  press('nav:preset')
+  assert.equal(_reset(), null)
   press('nav:look')
   press('reset')
   press('save')
@@ -720,14 +740,17 @@ test('필터 칸: 치는 동안 행이 0이 되어 머리글을 다시 그려도
 
 const numbersOf = (host) => [...host.querySelectorAll('tbody > tr.cg-row > .cg-num')].map((x) => Number(x.textContent))
 
-test('행 번호: 컬럼 화면의 체크로 켜고 끈다. 개발자가 켠 표에서도 끌 수 있다', () => {
-  const _check = () => document.querySelector('dialog .cg-chooser-tools input[data-key="rowNumbers"]')
+test('행 번호: 컬럼 화면에서 모양을 고르고 끈다. 개발자가 켠 표에서도 끌 수 있다', () => {
+  const _now = () => document.querySelector('dialog .cg-chooser-tools select[data-key="rowNumbers"]').value
   const _a = makeGrid()
   assert.equal(_a.host.querySelector('.cg-num'), null)
   _a.grid.openSettings('columns')
-  assert.equal(_check().checked, false)
-  press('rowNumbers')
-  assert.equal(_check().checked, true)
+  assert.equal(_now(), 'off')
+  choose('rowNumbers', 'box')
+  assert.equal(_now(), 'box')
+  assert.deepEqual([_a.grid.getAppearance().rowNumbers, _a.grid.getAppearance().rowMark], [true, 'box'])
+  choose('rowNumbers', 'plain')
+  assert.equal(_now(), 'plain')
   assert.ok(numbersOf(_a.host).length > 1)
   assert.deepEqual(numbersOf(_a.host), numbersOf(_a.host).map((_, i) => i + 1))
   press('nav:look')
@@ -735,16 +758,16 @@ test('행 번호: 컬럼 화면의 체크로 켜고 끈다. 개발자가 켠 표
   press('save')
   assert.equal(_a.saved.value.appearance.rowNumbers, true)
   _a.grid.openSettings('columns')
-  assert.equal(_check().checked, true)
+  assert.equal(_now(), 'plain')
   press('reset')
-  assert.equal(_check().checked, false)
+  assert.equal(_now(), 'off')
   assert.equal(_a.host.querySelector('.cg-num'), null)
   press('cancel')
   assert.ok(_a.host.querySelector('.cg-num'))
   const _b = makeGrid({ grid: { rowNumbers: true } })
   _b.grid.openSettings('columns')
-  assert.equal(_check().checked, true)
-  press('rowNumbers')
+  assert.equal(_now(), 'plain')
+  choose('rowNumbers', 'off')
   press('save')
   assert.equal(_b.host.querySelector('.cg-num'), null)
   assert.equal(_b.saved.value.appearance.rowNumbers, false)
@@ -757,10 +780,10 @@ test('행 번호: 설정 찾기에서도 나오고 켤 수 있다', () => {
   _input.value = '번호'
   _input.dispatchEvent(new window.Event('input', { bubbles: true }))
   assert.ok(document.querySelector('dialog [data-key="go:columns"]'))
-  press('rowNumbers:true')
+  choose('rowNumbers', 'plain')
   assert.ok(_a.host.querySelector('.cg-num'))
   press('go:columns')
-  assert.equal(document.querySelector('dialog .cg-chooser-tools input[data-key="rowNumbers"]').checked, true)
+  assert.equal(document.querySelector('dialog .cg-chooser-tools select[data-key="rowNumbers"]').value, 'plain')
   press('cancel')
   assert.equal(_a.host.querySelector('.cg-num'), null)
 })
@@ -784,7 +807,7 @@ test('설정 창 내 세팅: 되돌린 뒤 취소하면 창을 열기 전으로 
   const _id = grid.savePreset('촘촘')
   grid.setAppearance({ density: 'comfortable' })
   grid.openSettings('text')
-  press('fontSize:large')
+  press('fontSize:17')
   press('nav:preset')
   press(`preset:apply:${_id}`)
   press('preset:undo')
@@ -845,13 +868,18 @@ test('머리글 ⋮ 메뉴: 줄 수를 쓰지 않는 컬럼(체크 칸)에는 �
   assert.equal(_count(1), 0)
 })
 
-test('표에만 있는 항목: 합계·합치기도 기본과 같은 값을 고르면 남고 기본으로 되돌릴 수 있다', () => {
+test('표에만 있는 항목: 합계는 스위치로, 기본과 같아지면 고른 것을 지운다', () => {
   const { grid, saved } = makeGrid({ grid: { columns: [{ key: 'id', title: '번호', summary: 'sum' }] } })
+  const _isOn = () => document.querySelector('dialog [data-key="summary:switch"]').getAttribute('aria-checked')
   grid.openSettings('page')
-  assert.equal(pressed('summary:default'), 'true')
-  press('summary:true')
-  assert.equal(saved.value.summary, true)
-  press('summary:default')
+  assert.equal(_isOn(), 'true')
+  press('summary:switch')
+  assert.equal(_isOn(), 'false')
+  assert.equal(saved.value.summary, false)
+  press('summary:switch')
+  assert.equal(saved.value, null)
+  press('summary:switch')
+  press('undo:summary')
   assert.equal(saved.value, null)
   press('save')
 })

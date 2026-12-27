@@ -2,24 +2,19 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
-## 0.5.0 (in development on `feature/list`)
+## 0.4.0 (2026-12-27)
 
 ### Check when upgrading
 
-- `GridView` has two more values, `'webzine'` and `'gallery'`. They appear only in grids that use `comb-grid/list`.
+- Text columns without a line count now show at most 3 lines. The full text appears when the mouse rests on the cell. Choose *Show all* for the column to see every line.
+- The **Columns** button no longer opens the settings window (`columnMap: false` brings that back).
+- Checkbox columns give a value back in the form it came: `'Y'` becomes `'N'`, `1` becomes `0`. Before, an edit always wrote `true` or `false`.
+- Number and money columns also format numbers sent as text (`'9000'` → `9,000`). Codes that start with 0 and numbers over 15 digits stay as they are.
+- The settings window has five sections: Columns, Appearance, Text, View, My presets. The freeze handles are larger (18, 24, 30 px).
+- Corners are 4 px by default. `--cg-radius` still wins.
+- Headers are now centered by default. Before, a header followed the alignment of its cells. `headerAlign: 'cell'` on the grid brings that back.
 - When cards sit several per line, ↑↓ now move by line and ←→ move to the next card.
-
-### Added
-
-- **Lists** (`comb-grid/list`): table, webzine, card and gallery views with buttons to switch, `listOptions()`, `titleColumn()` (link, tag, count, new, locked, file, indent), and returning to the same place after opening a row (`remember`, `listNeighbors()`, `moveListPlace()`). Single script file: `dist/comb-grid.list.iife.js`.
-- A sort picker in the list views that have no header row (`sortPick: false` hides it).
-- `plugins` passed later through `setOptions()` are installed too. A plugin with the same name is installed only once.
-- `card: 'text'` columns: a few lines of text under the card title, not shown in the table.
-- `render` receives `locale`.
-- Middle-click on a card opens `rowHref` in a new tab, as it already did in the table.
-- Debug mode records view changes and the remembered place.
-
-## 0.4.0 (in development on `feature/pivot`)
+- The attached toolbar is 6 px taller when it shows the search box. In Korean, the *Appearance* section of the settings window is now called 스타일.
 
 ### Added
 
@@ -29,24 +24,37 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - **Bars and sparklines in cells**: column option `bar`, column type `spark`.
 - `toolbar: ['expand']`: a button that opens or closes every tree row.
 - `isLast`: rows that stay at the bottom whatever the sort.
+- **Slicers** (`comb-grid/slicer`): boxes of buttons that filter one or more grids. `SlicerSet` holds the rows and the selection, `Slicer` is one box. `debugSlicer()` in `comb-grid/debug` records changes. React and Vue components are in `comb-grid/slicer/react` and `comb-grid/slicer/vue`. Options may still change.
+- **Picking rows by their number** (`rowPick`, on by default where row numbers are shown): click, drag, Shift and Ctrl on the numbers. A button bar and a right-click menu copy the picked rows, strike them out, color them or save only them to Excel. Add your own items with `rowMenu`, or add, duplicate and remove with `rowEditMenu: true`. New: `getPickedRows()`, `setPickedRows()`, `getRowColors()`, `setRowColor()`, `rowPickChange`. `markChange` also carries `color`.
+- **Go to a row number** (`rowGo`, on by default where row numbers are shown): press Ctrl+G, right-click a row number or use the toolbar button (`'goRow'`), type a number and press Enter. It also opens the page the row is on. `goToRow(no)`.
+- **Keeping rows on top** (`rowKeep`, on by default): double-click a row number, or drag it to the header, to keep that row under the header while scrolling. `getKeptRows()`, `setKeptRows()`, `rowKeepChange`.
+- **Search box** in the toolbar: `search: true`. Finds every word in the visible columns and remembers recent searches. `getSearch()`, `setSearch()`, `searchChange`, column option `searchable`.
+- **Hiding the toolbar** (`toolbarStyle: 'none'`, or *Appearance* → *Toolbar look* → *Hidden*): the buttons move into a ☰ menu above the row numbers, with the same icons, and the search box opens under it. An orange dot shows that a filter or a search is on. *Settings* is also at the end of the header ⋮ menu. The ↔ freeze handle is hidden too; users freeze with the pin in the header or in the settings. Phones and narrow screens still show the toolbar.
+- **Freezing on the right**: column option `pinRight`, `setPinRight()`, `getPinnedRight()`, `pinRightChange`.
+- **Pin in the header** (`headPin`, on by default): hover a header and press the pin to freeze up to that column.
+- **Columns button**: opens a small map of the table under the header. Press a column to go to it, drag to reorder, ✕ to hide. `toggleColumnMap()`, `columnMap: false` for the settings window as before.
+- **Header menu (⋮)**: sort and *Hide column* (with *Undo* in the message). The line counts are folded into one item. `headMenu: (column) => [...]` adds your own items. `setColumnVisible(key, visible)`.
+- **Per-column format**: users set bold, italic, text color, alignment, thousands separator and the total for each column. Column options `bold`, `italic`, `color`; `columnFormat: false` turns it off.
+- **Link columns**: `link: (row) => url`, `linkNewTab`.
+- **Dragging the scroll bar of a large grid** (`virtual`): while you drag far, a label beside the bar shows the row (`4,983 / 10,000`) and light stripes stand in for the rows. When you stop, the rows are drawn and slide in from the direction you came, for 0.1 to 0.3 seconds depending on the distance. There is no slide when the system asks for less motion.
+- New looks: vertical lines (`gridLines: 'inner' | 'ticks'`), corners (`radius`), sort icons (`sortIcon`), row number style (`rowMark`), separate font, size and weight for the header and the rows, font size in px (9–20).
+- Cards show the column title before a value when the column has no `label`. Users can turn it off (`cardLabel`); `label: ''` never shows a name.
+- `plugins` passed later through `setOptions()` are installed too. A plugin with the same name is installed only once.
+- `render` receives `locale`.
+- Middle-click on a card opens `rowHref` in a new tab, as it already did in the table.
 
 ### Fixed
 
 - Pivot: `min` and `max` mixed text such as "TBD" with numbers. Text now counts only when a cell has no numbers (dates, for example).
 - Pivot level buttons: with a screen that applies options later (React), new rows did not open to the chosen level.
-
-## Unreleased
-
-### Added
-
-- **Slicers** (`comb-grid/slicer`): boxes of buttons that filter one or more grids. `SlicerSet` holds the rows and the selection, `Slicer` is one box. `debugSlicer()` in `comb-grid/debug` records changes. React and Vue components are in `comb-grid/slicer/react` and `comb-grid/slicer/vue`. Options may still change.
-
-### Check when upgrading
-
-- Headers are now centered by default. Before, a header followed the alignment of its cells. `headerAlign: 'cell'` on the grid brings that back.
-
-### Fixed
-
+- Large grids (`virtual`) with rows of different heights: dragging the scroll bar far could leave the grid blank until the wheel was turned, the last row could not be reached, and clearing a filter could show nothing. Each drawn row's height is now remembered and the row you are looking at stays in place.
+- Large grids went back to the top when a column was resized or sorted, or the settings changed. They keep the place, as small grids do.
+- Card view drew every row at once, about 3 seconds for 10,000 rows. It now draws 100 cards and adds more while scrolling. Grids with row groups still draw all cards.
+- Ctrl+C with some text selected inside one cell copied the whole cell. It now copies the selected text.
+- A header group name went out of sight when its columns were scrolled sideways. It now stays in the middle of the visible part.
+- Long text without spaces stretched a column beyond its set width.
+- The full text of a cut cell was itself cut when very long, and appeared far below the text of a tall merged cell.
+- On phones the toolbar buttons took two lines. They now fit on one.
 - `settings: false` still wrote the view settings (font size, theme, saved looks) to `localStorage`. Nothing is written now, and the settings window says that changes last until the page is closed. To keep only the view settings, give `appearanceStore`.
 - `validate()` skipped the required check on an existing row once all its editable cells were emptied, so the row could be saved blank. Now only rows that have not been filled in yet are skipped.
 - `setPage()` with a page that does not exist reported the requested number in `pageChange`. It now reports the page the grid moves to. With server paging this needs `total`.

@@ -3,7 +3,8 @@ import type { GridFilters } from './filter.js'
 import { normalizeTableAppearance } from './layers.js'
 import { MAX_ROW_GROUPS } from './rowGroup.js'
 import { isSelectColumn } from './selection.js'
-import type { AnyRow, ColumnSetting, CombGridColumn, GridSettings, GridView, ResolvedColumn } from './types.js'
+import { formatOf } from './columnFormat.js'
+import type { AnyRow, ColumnFormat, ColumnSetting, CombGridColumn, GridSettings, GridView, ResolvedColumn, RowColor } from './types.js'
 
 /** 보기 이름 모두 */
 export const GRID_VIEWS: readonly GridView[] = ['table', 'webzine', 'card', 'gallery']
@@ -32,11 +33,14 @@ export function resolveColumns<R = AnyRow>(all: CombGridColumn<R>[], settings?: 
   return [..._fixed, ...resolveDataColumns(_data, settings)]
 }
 
-/** 사용자가 정한 것만: 너비·줄 수 */
-function ownParts(setting: ColumnSetting | undefined): { width?: number; ownWidth?: number; lines?: number } {
+/** 사용자가 정한 것만: 너비·줄 수·표시 */
+function ownParts(setting: ColumnSetting | undefined): { width?: number; ownWidth?: number; lines?: number; pinRight?: boolean; format?: ColumnFormat } {
+  const _format = formatOf(setting)
   return {
+    ...(_format ? { format: _format } : {}),
     ...(setting?.width !== undefined ? { width: setting.width, ownWidth: setting.width } : {}),
     ...(setting?.lines !== undefined ? { lines: setting.lines } : {}),
+    ...(setting?.pinRight !== undefined ? { pinRight: setting.pinRight } : {}),
   }
 }
 
@@ -95,7 +99,8 @@ export function toColumnSettings<R = AnyRow>(resolved: ResolvedColumn<R>[]): Col
     if (_width !== undefined) _setting.width = _width
     if (entry.lines !== undefined) _setting.lines = entry.lines
     if (entry.group) _setting.group = [...entry.group]
-    return _setting
+    if (entry.pinRight !== undefined) _setting.pinRight = entry.pinRight
+    return Object.assign(_setting, entry.format)
   })
 }
 
@@ -113,7 +118,8 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
         if (typeof entry.width === 'number' && entry.width > 0) _setting.width = entry.width
         if (typeof entry.lines === 'number' && [0, 1, 2, 3].includes(entry.lines)) _setting.lines = entry.lines
         if (Array.isArray(entry.group)) _setting.group = entry.group.filter((g): g is string => typeof g === 'string' && g !== '').slice(0, MAX_GROUP_DEPTH)
-        return _setting
+        if (typeof entry.pinRight === 'boolean') _setting.pinRight = entry.pinRight
+        return Object.assign(_setting, formatOf(entry))
       })
   }
   if (Array.isArray(_object.sort)) {
@@ -139,10 +145,13 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   if (typeof _object.merge === 'boolean') _result.merge = _object.merge
   if (typeof _object.summary === 'boolean') _result.summary = _object.summary
   if (_object.appearance && typeof _object.appearance === 'object') _result.appearance = normalizeTableAppearance(_object.appearance)
-  const _marks = _object.marks as { strike?: unknown } | undefined
-  if (_marks && Array.isArray(_marks.strike)) {
-    const _strike = [...new Set(_marks.strike.filter((k): k is string => typeof k === 'string'))].slice(-500)
-    if (_strike.length) _result.marks = { strike: _strike }
+  const _marks = _object.marks as { strike?: unknown; color?: unknown } | undefined
+  if (_marks && typeof _marks === 'object') {
+    const _strike = Array.isArray(_marks.strike) ? [...new Set(_marks.strike.filter((k): k is string => typeof k === 'string'))].slice(-500) : []
+    const _color = _marks.color && typeof _marks.color === 'object'
+      ? Object.entries(_marks.color).filter((e): e is [string, RowColor] => e[1] === 'yellow' || e[1] === 'green' || e[1] === 'red').slice(-500)
+      : []
+    if (_strike.length || _color.length) _result.marks = { ...(_strike.length ? { strike: _strike } : {}), ...(_color.length ? { color: Object.fromEntries(_color) } : {}) }
   }
   if (_object.filters && typeof _object.filters === 'object' && !Array.isArray(_object.filters)) {
     const _filters: GridFilters = {}

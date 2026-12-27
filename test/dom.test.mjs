@@ -253,13 +253,13 @@ test('columnSelect: 만든 뒤에 켜고 꺼도 머리글 메뉴 단추가 바�
   grid.destroy()
 })
 
-test('freezeMenu: 머리글 메뉴에서 여기까지 고정하고 푼다. 고정을 끈 표에는 나오지 않는다', () => {
+test('freezeMenu: 머리글 핀이 없는 표는 머리글 메뉴에서 여기까지 고정하고 푼다. 고정을 끈 표에는 나오지 않는다', () => {
   const el = host()
   const three = ['a', 'b', 'c'].map((key) => ({ key, title: key }))
-  const grid = new CombGrid(el, { rowKey: 'a', rows: [{ a: 1 }], settings: false, freezeMenu: true, columns: three })
+  const grid = new CombGrid(el, { rowKey: 'a', rows: [{ a: 1 }], settings: false, freezeMenu: true, headPin: false, defaultAppearance: { rightFreeze: false }, columns: three })
   const open = (index) => {
     el.querySelectorAll('.cg-head-menu')[index].click()
-    return [...document.querySelectorAll('.cg-head-menu-item')]
+    return [...document.querySelectorAll('.cg-head-menu-item')].filter((i) => i.textContent !== '컬럼 숨기기')
   }
   assert.deepEqual(open(1).map((i) => [i.textContent, i.getAttribute('aria-checked')]), [['왼쪽부터 여기까지 고정', 'false']])
   open(1)[0].click()

@@ -191,7 +191,7 @@ test('머리글 메뉴: groupable 컬럼에만 단추, 고르면 묶이고 다�
   const { box, grid } = make({ groupBy: undefined })
   const button = (col) => box.querySelector(`th[data-col="${col}"] .cg-head-menu`)
   assert.equal(button(0), null)
-  const items = () => [...document.querySelectorAll('.cg-head-menu-item')]
+  const items = () => [...document.querySelectorAll('.cg-head-menu-item')].filter((i) => i.textContent.includes('묶'))
   click(button(1))
   assert.deepEqual(items().map((i) => i.textContent), ['이 컬럼으로 묶기'])
   click(items()[0])

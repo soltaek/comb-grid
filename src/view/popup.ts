@@ -22,7 +22,7 @@ export function showPopup(popup: HTMLElement, anchor: Element): void {
 }
 
 /** 단추 아래에 놓는다 (align = 단추의 어느 끝에 맞출지). 화면 밖으로 나가면 안으로, 아래가 모자라면 단추 위로 */
-export function placePopup(popup: HTMLElement, anchor: Element, align: 'left' | 'right'): void {
+export function placePopup(popup: HTMLElement, anchor: { getBoundingClientRect(): Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'> }, align: 'left' | 'right'): void {
   const _rect = anchor.getBoundingClientRect()
   const _width = popup.offsetWidth
   const _height = popup.offsetHeight

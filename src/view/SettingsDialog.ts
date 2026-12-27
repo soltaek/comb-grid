@@ -7,7 +7,7 @@
  * - 바꾼 것이 있는 묶음은 목록에 점, 맨 위 "설정 찾기"로 모든 묶음에서 찾기
  * <dialog>라 바깥은 막힌다. 휴대폰에서는 화면 가득.
  */
-import { COLOR_CHOICES, COLOR_ITEMS, FIT_MAX_CHOICES, FONT_SIZES, ROW_HEIGHT_CHOICES, SORT_COLORS, sortColorValue, themeOf, type Appearance, type AppearanceKey, type AppearancePreset, type ColorItem, type GridTheme, type SharedAppearance, type SortColor, type TableAppearance } from '../core/appearance.js'
+import { COLOR_CHOICES, COLOR_ITEMS, FIT_MAX_CHOICES, FONT_SIZE_CHOICES, FONT_SIZES, fontSizePx, ROW_HEIGHT_CHOICES, SORT_COLORS, SORT_COLOR_CHOICES, sortColorValue, themeOf, type Appearance, type AppearanceKey, type AppearancePreset, type ColorItem, type GridTheme, type SharedAppearance, type SortColor, type TableAppearance } from '../core/appearance.js'
 import { ownValue } from '../core/layers.js'
 import type { PickableTool, ToolbarStyle } from '../core/appearance.js'
 import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/types.js'
@@ -67,9 +67,9 @@ export interface SettingsTarget<R = AnyRow> {
     /** 툴바가 있는 표 (툴바 모양을 보임) */
     hasToolbar?: boolean
     /** 사용자가 보이고 숨길 수 있는 툴바 단추 (놓이는 순서) */
-    tools?: PickableTool[]
+    tools?(): PickableTool[]
     /** 개발자가 툴바에 적은 단추 (안 골랐을 때 보이는 것) */
-    listedTools?: ToolbarItem[]
+    listedTools?: (ToolbarItem | PickableTool)[]
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
     fallback: { striped: boolean; rowNumbers: boolean; sortAlways: boolean; floatingHeader: boolean; pagingStyle: PagingStyle; fitMax: number }
     /** 표를 넣은 자리의 글자 크기 px (잴 수 없으면 0) */
@@ -140,16 +140,14 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _p = target.presets
   const _tableHas = _t?.get() ?? {}
   const _hasPage = !!(_tableHas.pageSize || _tableHas.summary || _a?.paging || _a?.hasSummary || _a?.cardView)
+  const _hasMore = !!(target.resetAll || _a?.mine || _a?.language)
   const _sections: SettingsSection[] = [
-    ...(_p ? ['preset' as const] : []),
     ...(target.columns ? ['columns' as const] : []),
-    ...(_a || _tableHas.tree || _tableHas.merge ? ['look' as const] : []),
-    ...(_a ? ['text' as const] : []),
-    ...(_hasPage ? ['page' as const] : []),
-    ...(_a ? ['action' as const] : []),
-    ...(target.resetAll || _a?.mine || _a?.language ? ['more' as const] : []),
+    ...(_a ? ['look' as const, 'text' as const] : []),
+    ...(_a || _hasPage || _tableHas.tree || _tableHas.merge ? ['page' as const] : []),
+    ...(_p ? ['preset' as const] : _hasMore ? ['more' as const] : []),
   ]
-  const _oldNames: Partial<Record<SettingsTab, SettingsSection>> = { view: 'look', paging: 'page', table: 'page', card: 'page' }
+  const _oldNames: Partial<Record<SettingsTab, SettingsSection>> = { view: 'look', paging: 'page', table: 'page', card: 'page', action: 'page', ...(_p ? { more: 'preset' as const } : {}) }
   const _wanted = target.start && (_oldNames[target.start] ?? (target.start as SettingsSection))
   let _section: SettingsSection = _wanted && _sections.includes(_wanted) ? _wanted : target.columns ? 'columns' : _sections[0]
   const _hasNav = _sections.length > 1
@@ -158,7 +156,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   let _query = ''
   const _columnPanel: ColumnPanel | null = target.columns ? buildColumnPanel(target.columns) : null
   const _sectionLabel: Record<SettingsSection, string> = {
-    preset: _texts.secPreset, columns: _texts.tabColumns, look: _texts.secLook, text: _texts.secText, page: _texts.secPage, action: _texts.secAction, more: _texts.secManage,
+    preset: _texts.secPreset, columns: _texts.tabColumns, look: _texts.secLook, text: _texts.secText, page: _texts.secView, action: _texts.secAction, more: _texts.secManage,
   }
   const _isPhone = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 560px)').matches
 
@@ -210,56 +208,102 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   }
   const _defaultText = (text: string) => _texts.valueDefault.replace('{v}', text)
 
-  /** 단추 여럿 중 하나 고르기. 맨 앞은 늘 "기본 (값)" */
-  const _choiceRow = <T extends string | number | boolean>(key: string, label: string, choices: { value: T; text: string }[], setting: Setting<T>, pick: (value: T | undefined) => void): HTMLElement => {
-    const _item = (value: T | undefined, text: string) => buildElement('button', {
-      type: 'button', 'aria-pressed': String(setting.own === value), 'data-key': `${key}:${value ?? 'default'}`, text, onclick: () => pick(value),
+  /** 이 표에서 바꾼 항목인지 */
+  const _hasOwn = (key: AppearanceKey) => {
+    const _state = _a!.state()
+    return _state.table?.[key] !== undefined || (!!_state.table?.dev?.includes(key) && _state.shared[key] !== undefined)
+  }
+
+  /** 한 줄: 이름, 고르는 것들, 바꾼 것이 있으면 되돌리기 */
+  const _line = (label: string, controls: HTMLElement[], keys: AppearanceKey[], tableKeys: (keyof TableItems)[] = [], note?: string): HTMLElement => {
+    const _isOwn = keys.some(_hasOwn) || tableKeys.some((key) => _t?.get()[key]?.own !== undefined)
+    const _undo = buildElement('button', {
+      type: 'button', className: 'cg-set-undo', title: _texts.undoTitle, 'aria-label': _texts.undoLabel.replace('{name}', label), 'data-key': `undo:${keys[0] ?? tableKeys[0]}`,
+      onclick: () => {
+        if (tableKeys.length) _t!.set(Object.fromEntries(tableKeys.map((key) => [key, undefined])))
+        if (keys.length) _a!.change(Object.fromEntries(keys.map((key) => [key, undefined])))
+        _draw()
+      },
     })
-    const _baseText = choices.find((c) => c.value === setting.base)?.text ?? String(setting.base)
-    return buildElement('div', { className: 'cg-set-row' }, [
+    _undo.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>'
+    return buildElement('div', { className: 'cg-set-row cg-set-line' }, [
       buildElement('span', { className: 'cg-set-label', text: label }),
-      buildElement('div', { className: 'cg-set-seg', role: 'group', 'aria-label': label }, [_item(undefined, _defaultText(_baseText)), ...choices.map((c) => _item(c.value, c.text))]),
+      buildElement('div', { className: 'cg-set-controls' }, controls),
+      ...(_isOwn ? [_undo] : []),
+      ...(note ? [buildElement('p', { className: 'cg-set-note', text: note })] : []),
     ])
   }
-  const _choice = <K extends AppearanceKey>(key: K, label: string, choices: { value: NonNullable<Appearance[K]> & (string | number | boolean); text: string }[], fallback: NonNullable<Appearance[K]>) =>
-    _choiceRow(key, label, choices, _settingOf(key, fallback) as Setting<NonNullable<Appearance[K]> & (string | number | boolean)>, (value) => _change({ [key]: value } as Partial<Appearance>))
-  const _onOffChoices = [{ value: true, text: _texts.valueOn }, { value: false, text: _texts.valueOff }]
-  const _onOff = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'askConfirm' | 'viewSwitch' | 'rowNumbers', label: string, fallback: boolean) => _choice(key, label, _onOffChoices, fallback)
-  const _rowNumbersRow = () => _onOff('rowNumbers', _texts.viewRowNumbers, _a!.fallback.rowNumbers)
-  /** 행 번호: 컬럼 화면이 있으면 그 화면의 체크 하나로, 없으면 스타일 화면의 줄로 */
-  const _numberCheck = _a && _columnPanel ? buildElement('input', { type: 'checkbox', 'data-key': 'rowNumbers' }) : null
-  if (_numberCheck) {
-    _numberCheck.addEventListener('change', () => {
-      const _base = _settingOf('rowNumbers', _a!.fallback.rowNumbers).base
-      _change({ rowNumbers: _numberCheck.checked === _base ? undefined : _numberCheck.checked })
-    })
-    _columnPanel!.addCheck(buildElement('label', { className: 'cg-set-check' }, [_numberCheck, ' ', _texts.viewRowNumbers]))
+  /** 버튼 여럿 중 하나. 기본값과 같은 것을 고르면 바꾼 것을 지운다 */
+  const _seg = <T extends string | number | boolean>(key: string, label: string, choices: { value: T; text: string }[], setting: Setting<T>, pick: (value: T | undefined) => void): HTMLElement =>
+    buildElement('div', { className: 'cg-set-seg', role: 'group', 'aria-label': label }, choices.map((c) => buildElement('button', {
+      type: 'button', 'aria-pressed': String((setting.own ?? setting.base) === c.value), 'data-key': `${key}:${c.value}`, text: c.text, ...(c.value === setting.base ? { title: _texts.defaultMark } : {}), onclick: () => pick(c.value === setting.base ? undefined : c.value),
+    })))
+  /** 켜고 끄기 스위치 */
+  const _switch = (key: string, label: string, setting: Setting<boolean>, pick: (value: boolean | undefined) => void, text?: string): HTMLElement => {
+    const _isOn = setting.own ?? setting.base
+    return buildElement('button', {
+      type: 'button', className: 'cg-set-switch', role: 'switch', 'aria-checked': String(_isOn), 'aria-label': text ? `${label} ${text}` : label, 'data-key': `${key}:switch`, onclick: () => pick(!_isOn === setting.base ? undefined : !_isOn),
+    }, [buildElement('i', { 'aria-hidden': 'true' }), ...(text ? [buildElement('span', { text })] : [])])
   }
-  const _tableOnOff = (key: 'tree' | 'merge' | 'summary', label: string): HTMLElement[] => {
-    const _setting = _t?.get()[key]
-    return _setting ? [_choiceRow(key, label, _onOffChoices, _setting, (value) => _setTable({ [key]: value }))] : []
+  /** 줄 옆에 붙는 작은 고르기 */
+  const _pickBox = <T extends string | number>(key: string, label: string, choices: { value: T; text: string }[], setting: Setting<T>, pick: (value: T | undefined) => void, before = ''): HTMLElement => {
+    const _select = buildElement('select', { className: 'cg-set-select cg-set-mini', 'aria-label': label, 'data-key': key }, choices.map((c) => buildElement('option', { value: String(c.value), text: c.text })))
+    _select.value = String(setting.own ?? setting.base)
+    _select.addEventListener('change', () => { const _value = choices.find((c) => String(c.value) === _select.value)!.value; pick(_value === setting.base ? undefined : _value) })
+    return before ? buildElement('label', { className: 'cg-set-beside' }, [buildElement('span', { text: before }), _select]) : _select
   }
+  type Choices<K extends AppearanceKey> = { value: NonNullable<Appearance[K]> & (string | number); text: string }[]
+  const _patchOf = <K extends AppearanceKey>(key: K) => (value: unknown) => _change({ [key]: value } as Partial<Appearance>)
+  const _segOf = <K extends AppearanceKey>(key: K, label: string, choices: Choices<K>, fallback: NonNullable<Appearance[K]>) => _seg(key, label, choices as { value: string | number; text: string }[], _settingOf(key, fallback) as Setting<string | number>, _patchOf(key))
+  const _pickOf = <K extends AppearanceKey>(key: K, label: string, choices: Choices<K>, fallback: NonNullable<Appearance[K]>, before = '') => _pickBox(key, label, choices as { value: string | number; text: string }[], _settingOf(key, fallback) as Setting<string | number>, _patchOf(key), before)
+  const _switchOf = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'rightFreeze' | 'askConfirm' | 'viewSwitch' | 'cardLabel' | 'rowNumbers', label: string, fallback: boolean, text?: string) => _switch(key, label, _settingOf(key, fallback), _patchOf(key), text)
+  const _choice = <K extends AppearanceKey>(key: K, label: string, choices: Choices<K>, fallback: NonNullable<Appearance[K]>) => _line(label, [_segOf(key, label, choices, fallback)], [key])
+  const _onOff = (key: Parameters<typeof _switchOf>[0], label: string, fallback: boolean) => _line(label, [_switchOf(key, label, fallback)], [key])
+
+  /** 가끔 쓰는 항목: 묶음마다 접어 둔다. 찾기에서는 모두 펼쳐서 찾는다 */
+  const _opened = new Set<SettingsSection>()
+  let _isSearch = false
+  const _more = (section: SettingsSection, names: string, keys: AppearanceKey[], rows: HTMLElement[]): HTMLElement[] => {
+    if (!rows.length || _isSearch) return rows
+    const _isOpen = _opened.has(section), _count = keys.filter(_hasOwn).length
+    return [buildElement('button', {
+      type: 'button', className: 'cg-set-more', 'aria-expanded': String(_isOpen), 'data-key': `more:${section}`, onclick: () => { _isOpen ? _opened.delete(section) : _opened.add(section); _draw() },
+    }, [_isOpen ? _texts.moreClose : _texts.moreOpen, ...(_isOpen ? [] : [buildElement('span', { text: names })]), ...(!_isOpen && _count ? [buildElement('span', { text: `· ${_texts.moreChanged.replace('{n}', String(_count))}` })] : []), buildElement('i', { 'aria-hidden': 'true' })]), ...(_isOpen ? rows : [])]
+  }
+
+  /** 행 번호: 컬럼 화면 위쪽에서 고른다 */
+  const _numberSetting = (): Setting<string> => {
+    const _on = _settingOf('rowNumbers', _a!.fallback.rowNumbers), _mark = _settingOf('rowMark', 'plain')
+    const _isOn = _on.own ?? _on.base
+    return { own: _on.own === undefined && _mark.own === undefined ? undefined : _isOn ? _mark.own ?? _mark.base : 'off', base: _on.base ? _mark.base : 'off' }
+  }
+  const _setNumber = (value: string | undefined) => {
+    const _on = _settingOf('rowNumbers', _a!.fallback.rowNumbers).base, _mark = _settingOf('rowMark', 'plain').base, _want = value ?? (_on ? _mark : 'off')
+    _change({ rowNumbers: (_want !== 'off') === _on ? undefined : _want !== 'off', rowMark: _want === 'off' || _want === _mark ? undefined : (_want as Appearance['rowMark']) })
+  }
+  const _numberBox = () => _pickBox('rowNumbers', _texts.viewRowNumbers, [{ value: 'off', text: _texts.numberOff }, { value: 'plain', text: _texts.numberPlain }, { value: 'check', text: _texts.numberCheck }, { value: 'box', text: _texts.numberBox }], _numberSetting(), _setNumber)
+  const _rowNumbersRow = () => _line(_texts.viewRowNumbers, [_numberBox()], ['rowNumbers', 'rowMark'])
+  const _numberCheck = _a && _columnPanel ? buildElement('label', { className: 'cg-set-check' }) : null
+  if (_numberCheck) _columnPanel!.addCheck(_numberCheck)
   const _now = () => _a!.state().now
 
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
-    look: ['theme', 'colors', 'gridLines', 'lineTone', 'sortColor', 'striped', ...(_numberCheck ? [] : ['rowNumbers' as const]), 'currentRow', 'sortIndicator', 'toolbarStyle', 'tools'],
-    text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headWeight', 'headWrap'],
-    page: ['pagingStyle', 'pagerPosition', 'summaryPosition', 'viewSwitch', 'cardSize'],
-    action: ['scrollMode', 'floatingHeader', 'freezable', 'rowFreeze', 'handleSize', 'enterMove', 'askConfirm'],
+    look: ['theme', 'colors', 'gridLines', 'lineTone', 'radius', 'sortIcon', 'sortIndicator', 'sortColor', 'striped', ...(_numberCheck ? [] : ['rowNumbers' as const, 'rowMark' as const]), 'currentRow', 'toolbarStyle', 'tools'],
+    text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headFont', 'headFontSize', 'headWeight', 'headWrap', 'bodyWeight'],
+    page: ['scrollMode', 'floatingHeader', 'freezable', 'rightFreeze', 'rowFreeze', 'handleSize', 'summaryPosition', 'pagingStyle', 'pagerPosition', 'viewSwitch', 'cardSize', 'cardLabel', 'enterMove', 'askConfirm'],
   }
-  const _tableKeysOf: Partial<Record<SettingsSection, (keyof TableItems)[]>> = { look: ['tree', 'merge'], page: ['pageSize', 'summary'] }
+  const _tableKeysOf: Partial<Record<SettingsSection, (keyof TableItems)[]>> = { page: ['pageSize', 'summary', 'tree', 'merge'] }
   const _isChanged = (section: SettingsSection) => {
     const _items = _t?.get() ?? {}
     if (_tableKeysOf[section]?.some((key) => _items[key]?.own !== undefined)) return true
     if (!_a) return false
-    const _state = _a.state()
-    return (_keysOf[section] ?? []).some((key) => _state.table?.[key] !== undefined || (_state.table?.dev?.includes(key) && _state.shared[key] !== undefined))
+    return (section === 'columns' && _numberCheck ? ['rowNumbers' as const, 'rowMark' as const] : _keysOf[section] ?? []).some(_hasOwn)
   }
   const _resetSection = (section: SettingsSection) => {
     if (section === 'columns') {
       _columnPanel?.reset()
-      if (_numberCheck) _change({ rowNumbers: undefined })
+      if (_numberCheck) _change({ rowNumbers: undefined, rowMark: undefined })
       return
     }
     const _tableKeys = (_tableKeysOf[section] ?? []).filter((key) => _t?.get()[key]?.own !== undefined)
@@ -425,26 +469,25 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     _input.value = _custom || '#4a7cf7'
     _input.addEventListener('change', () => _change({ sortColor: _input.value.toLowerCase() as SortColor }))
     _picker.append(_input, buildElement('span', { className: 'cg-set-sortcolor-plus', 'aria-hidden': 'true', text: '+' }))
-    return buildElement('div', { className: 'cg-set-row' }, [
-      buildElement('span', { className: 'cg-set-label', text: _texts.viewSortColor }),
+    return _line(_texts.viewSortColor, [
       buildElement('div', { className: 'cg-set-swatches', role: 'group', 'aria-label': _texts.viewSortColor }, [
-        _item(undefined, _defaultText(_nameOf(_base)), _base, _defaultText(_nameOf(_base))),
-        ...SORT_COLORS.map((c) => _item(c.name, _names[c.name], c.name)),
+        _item(undefined, _nameOf(_base), _base, _nameOf(_base)),
+        ...SORT_COLORS.filter((c) => c.name !== _base && (SORT_COLOR_CHOICES.includes(c.name) || c.name === _own)).map((c) => _item(c.name, _names[c.name], c.name)),
         _picker,
       ]),
-    ])
+    ], ['sortColor'])
   }
 
   /** 툴바 모양과 보일 단추. 글자 단추 모양은 개발자가 처음 값으로 정한 표에서만 고를 수 있다 */
   const _toolbarRows = (): HTMLElement[] => {
     if (!_a?.hasToolbar) return []
-    const _styles: { value: ToolbarStyle; text: string }[] = [{ value: 'bar', text: _texts.toolbarStyleBar }, { value: 'icons', text: _texts.toolbarStyleIcons }]
+    const _styles: { value: ToolbarStyle; text: string }[] = [{ value: 'bar', text: _texts.toolbarStyleBar }, { value: 'icons', text: _texts.toolbarStyleIcons }, { value: 'none', text: _texts.toolbarStyleNone }]
     const _state = _a.state()
     if ([_state.base.toolbarStyle, _state.now.toolbarStyle].includes('buttons')) _styles.push({ value: 'buttons', text: _texts.toolbarStyleButtons })
-    const _rows = [_choice('toolbarStyle', _texts.viewToolbarStyle, _styles, 'bar')]
-    const _tools = _a.tools ?? []
+    const _tools = _a.tools?.() ?? []
+    const _rows = [_line(_texts.viewToolbarStyle, [_segOf('toolbarStyle', _texts.viewToolbarStyle, _styles, 'bar')], ['toolbarStyle'], [], _state.now.toolbarStyle === 'none' ? _texts.toolbarNoneHelp : undefined)]
     if (!_tools.length) return _rows
-    const _names: Record<PickableTool, string> = { filter: _texts.toolbarFilter, oneLine: _texts.toolbarOneLine, expand: _texts.toolbarExpandAll, columns: _texts.toolbarColumns, excel: _texts.toolbarExcel, csv: _texts.toolbarCsv }
+    const _names: Record<PickableTool, string> = { search: _texts.searchPlaceholder, filter: _texts.toolbarFilter, oneLine: _texts.toolbarOneLine, expand: _texts.toolbarExpandAll, columns: _texts.toolbarColumns, goRow: _texts.toolbarGoRow, excel: _texts.toolbarExcel, csv: _texts.toolbarCsv }
     const _shownIn = (tools: Appearance['tools'], item: PickableTool) => tools?.[item] ?? !!_a!.listedTools?.includes(item)
     const _toggle = (item: PickableTool) => {
       const _next = Object.fromEntries(_tools.map((t) => [t, t === item ? !_shownIn(_state.now.tools, t) : _shownIn(_state.now.tools, t)])) as NonNullable<Appearance['tools']>
@@ -454,114 +497,144 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     const _buttons = _tools.map((item) => buildElement('button', {
       type: 'button', 'aria-pressed': String(_shownIn(_state.now.tools, item)), 'data-key': `tools:${item}`, text: _names[item], onclick: () => _toggle(item),
     }))
-    _rows.push(
-      buildElement('div', { className: 'cg-set-row' }, [
-        buildElement('span', { className: 'cg-set-label', text: _texts.viewTools }),
-        buildElement('div', { className: 'cg-set-toggles', role: 'group', 'aria-label': _texts.viewTools }, _buttons),
-      ]),
-      buildElement('p', { className: 'cg-set-scope', text: _texts.viewToolsHelp }),
-    )
+    _rows.push(_line(_texts.viewTools, [buildElement('div', { className: 'cg-set-toggles', role: 'group', 'aria-label': _texts.viewTools }, _buttons)], ['tools'], [], _texts.viewToolsHelp))
     return _rows
   }
 
-  const _lookPanel = (): HTMLElement[] => [
-    ...(_a ? [
+  const _lookPanel = (): HTMLElement[] => {
+    const _sort = _settingOf('sortIndicator', _a!.fallback.sortAlways ? 'always' : 'active')
+    const _always: Setting<boolean> = { own: _sort.own === undefined ? undefined : _sort.own === 'always', base: _sort.base === 'always' }
+    return [
       _themeRow(),
-      _colorsRow(),
-      _choice('gridLines', _texts.viewGridLines, [{ value: 'all', text: _texts.gridAll }, { value: 'rows', text: _texts.gridRows }, { value: 'none', text: _texts.gridNone }], 'all'),
-      ...(_now().gridLines !== 'none' ? [_choice('lineTone', _texts.viewLineTone, [{ value: 'light', text: _texts.toneLight }, { value: 'normal', text: _texts.toneNormal }, { value: 'strong', text: _texts.toneStrong }], 'normal')] : []),
-      _sortColorRow(),
-      _onOff('striped', _texts.viewStriped, _a.fallback.striped),
+      _line(_texts.viewGridLines, [
+        _segOf('gridLines', _texts.viewGridLines, [{ value: 'all', text: _texts.lineAll }, { value: 'inner', text: _texts.lineInner }, { value: 'ticks', text: _texts.lineTicks }, { value: 'rows', text: _texts.lineRows }], 'all'),
+        _pickOf('lineTone', _texts.viewLineTone, [{ value: 'light', text: _texts.lineToneLight }, { value: 'normal', text: _texts.lineToneNormal }, { value: 'strong', text: _texts.lineToneStrong }], 'normal'),
+      ], ['gridLines', 'lineTone']),
+      _choice('radius', _texts.viewRadius, [{ value: 0, text: _texts.radiusSquare }, { value: 4, text: _texts.radiusNormal }, { value: 8, text: _texts.radiusRound }], 4),
+      _line(_texts.viewSortIcon, [
+        _segOf('sortIcon', _texts.viewSortIcon, [{ value: 'arrow', text: _texts.sortIconArrow }, { value: 'tri', text: _texts.sortIconTriangle }, { value: 'both', text: _texts.sortIconBoth }], 'arrow'),
+        _switch('sortIndicator', _texts.viewSortIcon, _always, (value) => _change({ sortIndicator: value === undefined ? undefined : value ? 'always' : 'active' }), _texts.sortIconEvery),
+      ], ['sortIcon', 'sortIndicator']),
+      _onOff('striped', _texts.viewStriped, _a!.fallback.striped),
       ...(_numberCheck ? [] : [_rowNumbersRow()]),
       _onOff('currentRow', _texts.viewCurrentRow, false),
-      _choice('sortIndicator', _texts.viewSortAlways, [{ value: 'always', text: _texts.valueOn }, { value: 'active', text: _texts.valueOff }], _a.fallback.sortAlways ? 'always' : 'active'),
-      ..._toolbarRows(),
-    ] : []),
-    ..._tableOnOff('tree', _texts.viewTree),
-    ..._tableOnOff('merge', _texts.viewMerge),
-  ]
+      ..._more('look', _a!.hasToolbar ? _texts.moreLookTools : _texts.moreLook, ['colors', 'sortColor', 'toolbarStyle', 'tools'], [_colorsRow(), _sortColorRow(), ..._toolbarRows()]),
+    ]
+  }
 
   // ------------------------------------------------------------------ 글자·값
 
-  const _fontRow = (): HTMLElement => {
-    const { own: _own, base: _base } = _settingOf('font', '')
+  const _fontRow = (key: 'font' | 'headFont', label: string): HTMLElement => {
+    const { own: _own, base: _base } = _settingOf(key, key === 'font' ? '' : 'same')
     const _fonts = fontsOnThisPc()
     // 다른 언어일 때 고른 글꼴은 지금 언어 후보에 없으니 글꼴 이름을 그대로 보인다
-    const _nameOf = (value: string) => (value === '' ? _texts.fontSite : _fonts.find((f) => f.value === value)?.name ?? value.split(',')[0].replace(/"/g, ''))
-    const _values = ['', ..._fonts.map((f) => f.value), ...(_own && !_fonts.some((f) => f.value === _own) ? [_own] : [])]
-    const _select = buildElement('select', { className: 'cg-set-select', 'aria-label': _texts.viewFont, 'data-key': 'font' }, [
-      buildElement('option', { value: 'default', text: _defaultText(_nameOf(_base)) }),
-      ..._values.map((value) => buildElement('option', { value, text: _nameOf(value), ...(value ? { style: `font-family:${value}` } : {}) })),
-    ])
-    _select.value = _own ?? 'default'
-    _select.addEventListener('change', () => _change({ font: _select.value === 'default' ? undefined : _select.value }))
-    return buildElement('div', { className: 'cg-set-row' }, [buildElement('span', { className: 'cg-set-label', text: _texts.viewFont }), _select])
+    const _nameOf = (value: string) => (value === 'same' ? _texts.fontSameAsList : value === '' ? _texts.fontSite : _fonts.find((f) => f.value === value)?.name ?? value.split(',')[0].replace(/"/g, ''))
+    const _values = [...new Set([...(key === 'headFont' ? ['same'] : []), '', ..._fonts.map((f) => f.value), _own ?? _base])]
+    const _select = buildElement('select', { className: 'cg-set-select', 'aria-label': label, 'data-key': key },
+      _values.map((value) => buildElement('option', { value, text: _nameOf(value), ...(value && value !== 'same' ? { style: `font-family:${value}` } : {}) })))
+    _select.value = _own ?? _base
+    _select.addEventListener('change', () => _change({ [key]: _select.value === _base ? undefined : _select.value } as Partial<Appearance>))
+    return _line(label, [_select], [key])
+  }
+  /** 글자 크기: 숫자만 보인다. 고르지 않았으면 목록은 사이트 크기, 머리글은 목록 크기를 따라간다 */
+  const _sizeRow = (key: 'fontSize' | 'headFontSize', label: string): HTMLElement => {
+    const _site = _a!.siteFontSize || FONT_SIZES.normal
+    const _list = _settingOf('fontSize', 'site')
+    const _listBase = fontSizePx(_list.base) ?? _site
+    const _setting: Setting<number> = { own: undefined, base: _listBase }
+    if (key === 'fontSize') _setting.own = _list.own === undefined ? undefined : fontSizePx(_list.own) ?? _site
+    else {
+      const _head = _settingOf('headFontSize', 'same')
+      const _listNow = (_list.own === undefined ? undefined : fontSizePx(_list.own) ?? _site) ?? _listBase
+      _setting.own = _head.own === undefined ? undefined : _head.own === 'same' ? _listNow : _head.own
+      _setting.base = _head.base === 'same' ? _listNow : _head.base
+    }
+    const _choices = [...new Set([...FONT_SIZE_CHOICES, _setting.base, _setting.own ?? _setting.base])].sort((a, b) => a - b).map((n) => ({ value: n, text: String(n) }))
+    const _buttons = _seg(key, label, _choices, _setting, _patchOf(key))
+    _buttons.classList.add('cg-set-sizes')
+    return _line(label, [_buttons], [key])
+  }
+  const _boldRow = (key: 'headWeight' | 'bodyWeight', label: string, fallback: 'bold' | 'normal'): HTMLElement => {
+    const _weight = _settingOf(key, fallback)
+    return _line(label, [_switch(key, label, { own: _weight.own === undefined ? undefined : _weight.own === 'bold', base: _weight.base === 'bold' }, (value) => _change({ [key]: value === undefined ? undefined : value ? 'bold' : 'normal' } as Partial<Appearance>))], [key])
+  }
+  /** 머리글과 목록을 나눠 보인다. 찾기 결과에는 제목이 없으므로 줄 이름 앞에 붙인다 */
+  const _textPanel = (): HTMLElement[] => {
+    const _part = (name: string) => buildElement('h4', { className: 'cg-set-part cg-set-scope', text: name })
+    const _name = (part: string, label: string) => (_isSearch ? `${part} ${label}` : label)
+    return [
+      _part(_texts.partHead),
+      _fontRow('headFont', _name(_texts.partHead, _texts.viewFont)),
+      _sizeRow('headFontSize', _name(_texts.partHead, _texts.viewFontSize)),
+      _boldRow('headWeight', _name(_texts.partHead, _texts.viewBold), 'bold'),
+      _onOff('headWrap', _name(_texts.partHead, _texts.viewTitleWrap), false),
+      _part(_texts.partList),
+      _fontRow('font', _name(_texts.partList, _texts.viewFont)),
+      _sizeRow('fontSize', _name(_texts.partList, _texts.viewFontSize)),
+      _boldRow('bodyWeight', _name(_texts.partList, _texts.viewBold), 'normal'),
+      _line(_texts.viewDensity, [
+        _segOf('density', _texts.viewDensity, [{ value: 'compact', text: _texts.densityCompact }, { value: 'normal', text: _texts.densityNormal }, { value: 'comfortable', text: _texts.densityComfortable }], 'normal'),
+        _pickOf('rowHeight', _texts.viewRowHeight, ROW_HEIGHT_CHOICES.map((n) => ({ value: n, text: n ? `${n}px` : _texts.rowHeightNone })), 0, _texts.rowHeightMin),
+      ], ['density', 'rowHeight']),
+      _choice('cellText', _texts.viewCellText, [{ value: 'wrap', text: _texts.cellThreeLines }, { value: 'clip', text: _texts.cellOneLine }], 'wrap'),
+      _line(_texts.viewOneLine, [
+        _switchOf('oneLine', _texts.viewOneLine, false),
+        ...(_now().oneLine || _isSearch ? [_pickOf('fitMax', _texts.viewFitMax, FIT_MAX_CHOICES.map((n) => ({ value: n, text: `${n}px` })), _a!.fallback.fitMax, _texts.viewFitMax)] : []),
+      ], ['oneLine', 'fitMax'], [], _texts.oneLineNote),
+      ..._more('text', _texts.moreText, ['dateFormat', 'emptyMark', 'negativeRed'], [
+        _choice('dateFormat', _texts.viewDateFormat, [{ value: 'iso', text: '2026-12-20' }, { value: 'dot', text: '2026.12.20' }, { value: 'slash', text: '2026/12/20' }, { value: 'short', text: '26.12.20' }], 'iso'),
+        _choice('emptyMark', _texts.viewEmptyMark, [{ value: 'blank', text: _texts.emptyBlank }, { value: 'dash', text: '-' }, { value: 'none', text: _texts.emptyNone }], 'blank'),
+        _onOff('negativeRed', _texts.viewNegativeRed, false),
+      ]),
+    ]
   }
 
-  const _textPanel = (): HTMLElement[] => [
-    // 아무것도 안 고르면 사이트 글자 크기를 따르므로, "기본"에 "보통"이 아니라 그 크기를 보인다
-    _choice('fontSize', _texts.viewFontSize, [
-      { value: 'site', text: [_texts.fontSizeSite, _a!.siteFontSize].filter(Boolean).join(' ') },
-      ...([['small', _texts.fontSmall], ['normal', _texts.fontNormal], ['large', _texts.fontLarge], ['xlarge', _texts.fontXlarge], ['xxlarge', _texts.fontXxlarge], ['huge', _texts.fontHuge]] as const)
-        .map(([value, text]) => ({ value, text: `${text} ${FONT_SIZES[value]}` })),
-    ], 'site'),
-    _fontRow(),
-    _choice('density', _texts.viewDensity, [
-      { value: 'compact', text: _texts.densityCompact }, { value: 'normal', text: _texts.densityNormal }, { value: 'comfortable', text: _texts.densityComfortable },
-    ], 'normal'),
-    _choice('rowHeight', _texts.viewRowHeight, ROW_HEIGHT_CHOICES.map((n) => ({ value: n, text: n ? String(n) : _texts.rowHeightNone })), 0),
-    _onOff('oneLine', _texts.viewOneLine, false),
-    buildElement('p', { className: 'cg-set-scope', text: _texts.viewOneLineHelp }),
-    _choice('fitMax', _texts.viewFitMax, FIT_MAX_CHOICES.map((n) => ({ value: n, text: String(n) })), _a!.fallback.fitMax),
-    _choice('cellText', _texts.viewCellText, [{ value: 'wrap', text: _texts.cellWrap }, { value: 'clip', text: _texts.cellClip }], 'wrap'),
-    _choice('emptyMark', _texts.viewEmptyMark, [{ value: 'blank', text: _texts.emptyBlank }, { value: 'dash', text: '-' }, { value: 'none', text: _texts.emptyNone }], 'blank'),
-    // 날짜 모양: 보기 글자가 곧 견본
-    _choice('dateFormat', _texts.viewDateFormat, [
-      { value: 'iso', text: '2026-12-20' }, { value: 'dot', text: '2026.12.20' }, { value: 'slash', text: '2026/12/20' }, { value: 'short', text: '26.12.20' },
-    ], 'iso'),
-    _onOff('negativeRed', _texts.viewNegativeRed, false),
-    _choice('headWeight', _texts.viewHeadBold, [{ value: 'bold', text: _texts.valueOn }, { value: 'normal', text: _texts.valueOff }], 'bold'),
-    _onOff('headWrap', _texts.viewHeadWrap, false),
-  ]
+  // ------------------------------------------------------------------ 보기
 
-  // ------------------------------------------------------------------ 페이지·합계·카드
-
+  const _tableSwitch = (key: 'tree' | 'merge' | 'summary', label: string, beside: HTMLElement[] = [], keys: AppearanceKey[] = []): HTMLElement[] => {
+    const _setting = _t?.get()[key]
+    return _setting ? [_line(label, [_switch(key, label, _setting, (value) => _setTable({ [key]: value })), ...beside], keys, [key])] : []
+  }
   const _pagePanel = (): HTMLElement[] => {
-    const { pageSize: _size } = _t?.get() ?? {}
-    return [
-      ...(_size ? [_choiceRow('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: String(n) })), _size, (value) => _setTable({ pageSize: value }))] : []),
-      ...(_a?.paging ? [
+    const { pageSize: _size, summary: _summary } = _t?.get() ?? {}
+    const _rows: HTMLElement[] = []
+    if (_size) _rows.push(_line(_texts.pagingSize, [_seg('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: String(n) })), _size, (value) => _setTable({ pageSize: value }))], [], ['pageSize']))
+    if (_a) {
+      const _scrollDefault = _a.innerScrollByDefault ? 'inner' : 'page'
+      const _isPageScroll = () => (_now().scrollMode ?? _scrollDefault) === 'page'
+      const _rowFreezeDefault = !!_a.rowFreezeByDefault
+      // 행 고정은 표 안 스크롤에서만 된다: 켤 때 페이지 스크롤이면 같이 바꾼다
+      const _setRowFreeze = (value: boolean | undefined) => _change({ rowFreeze: value, ...(value && _isPageScroll() ? { scrollMode: 'inner' as const } : {}) })
+      _rows.push(_choice('scrollMode', _texts.viewScroll, [{ value: 'inner', text: _texts.scrollInTable }, { value: 'page', text: _texts.scrollWholePage }], _scrollDefault), _onOff('floatingHeader', _texts.viewFloatingHeader, _a.fallback.floatingHeader))
+      if (_a.freezable) {
+        const _isAny = (_now().freezable ?? true) || (_now().rowFreeze ?? _rowFreezeDefault)
+        const _isRowOn = _now().rowFreeze ?? _rowFreezeDefault
+        _rows.push(_line(_texts.viewFreezeColumns, [
+          _switchOf('freezable', _texts.viewFreezeColumns, true, _texts.freezeLeft), _switchOf('rightFreeze', _texts.viewFreezeColumns, true, _texts.freezeRight),
+          ...(_isAny ? [_pickOf('handleSize', _texts.viewHandleSize, [{ value: 'small', text: _texts.fontSmall }, { value: 'normal', text: _texts.fontNormal }, { value: 'large', text: _texts.fontLarge }], 'normal', _texts.handleShort)] : []),
+        ], ['freezable', 'rightFreeze', 'handleSize']))
+        _rows.push(_line(_texts.viewFreezeRows, [_switch('rowFreeze', _texts.viewFreezeRows, _settingOf('rowFreeze', _rowFreezeDefault), _setRowFreeze)], ['rowFreeze'], [], _isRowOn && _isPageScroll() ? _texts.rowFreezeNeedsInner : undefined))
+      }
+    }
+    const _place = _a?.hasSummary && (_summary?.own ?? _summary?.base ?? true) ? [_pickOf('summaryPosition', _texts.viewSummaryPosition, [{ value: 'stick', text: _texts.summaryStick }, { value: 'end', text: _texts.summaryEnd }], 'stick', _texts.positionShort)] : []
+    _rows.push(...(_summary ? _tableSwitch('summary', _texts.viewSummary, _place, _place.length ? ['summaryPosition'] : []) : _place.length ? [_line(_texts.viewSummary, _place, ['summaryPosition'])] : []))
+    _rows.push(..._tableSwitch('merge', _texts.mergeShort), ..._tableSwitch('tree', _texts.viewTree))
+    if (!_a) return _rows
+    const _rest = [
+      ...(_a.paging ? [
         _choice('pagingStyle', _texts.pagingStyle, [{ value: 'block', text: _texts.pagingBlock.replace('{n}', String(_a.paging.blockSize)) }, { value: 'slide', text: _texts.pagingSlide }, { value: 'ellipsis', text: _texts.pagingEllipsis }], _a.fallback.pagingStyle),
         _choice('pagerPosition', _texts.viewPagerPosition, [{ value: 'bottom', text: _texts.pagerBottom }, { value: 'top', text: _texts.pagerTop }], 'bottom'),
       ] : []),
-      ..._tableOnOff('summary', _texts.viewSummary),
-      ...(_a?.hasSummary ? [_choice('summaryPosition', _texts.viewSummaryPosition, [{ value: 'stick', text: _texts.summaryStick }, { value: 'end', text: _texts.summaryEnd }], 'stick')] : []),
-      ...(_a?.cardView && !_a.hasViews ? [_onOff('viewSwitch', _texts.viewWideSwitch, false)] : []),
-      ...(_a?.cardView && (_a.hasViews || _now().viewSwitch) ? [_choice('cardSize', _texts.viewCardSize, [{ value: 'narrow', text: _texts.cardNarrow }, { value: 'normal', text: _texts.fontNormal }, { value: 'wide', text: _texts.cardWide }], 'normal')] : []),
+      // 카드 너비는 켠 스위치 옆에 붙인다 (줄이 늘어 [더 보기]로 접히면 누른 스위치가 사라진다)
+      ...(_a.cardView ? [_line(_a.hasViews ? _texts.viewCardSize : _texts.viewPcCard, [
+        ...(_a.hasViews ? [] : [_switchOf('viewSwitch', _texts.viewWideSwitch, false, _texts.pcCardButton)]),
+        ...(_a.hasViews || _now().viewSwitch || _isSearch ? [_pickOf('cardSize', _texts.viewCardSize, [{ value: 'narrow', text: _texts.cardNarrow }, { value: 'normal', text: _texts.fontNormal }, { value: 'wide', text: _texts.cardWide }], 'normal', _a.hasViews ? '' : _texts.viewCardSize)] : []),
+      ], ['viewSwitch', 'cardSize']), _onOff('cardLabel', _texts.viewCardLabel, true)] : []),
+      ...(_a.editable ? [_choice('enterMove', _texts.viewEnterMove, [{ value: 'down', text: _texts.enterDown }, { value: 'right', text: _texts.enterRight }, { value: 'stay', text: _texts.enterStay }], 'down')] : []),
+      ...(_a.hasConfirm ? [_onOff('askConfirm', _texts.viewAskConfirm, true)] : []),
     ]
-  }
-
-  // ------------------------------------------------------------------ 동작
-
-  const _actionPanel = (): HTMLElement[] => {
-    const _scrollDefault = _a!.innerScrollByDefault ? 'inner' : 'page'
-    const _isPageScroll = () => (_now().scrollMode ?? _scrollDefault) === 'page'
-    const _rowFreezeDefault = !!_a!.rowFreezeByDefault
-    // 행 고정은 표 안 스크롤에서만 된다: 켤 때 페이지 스크롤이면 같이 바꾼다
-    const _setRowFreeze = (value: boolean | undefined) => _change({ rowFreeze: value, ...(value && _isPageScroll() ? { scrollMode: 'inner' as const } : {}) })
-    return [
-      _choice('scrollMode', _texts.viewScroll, [{ value: 'page', text: _texts.scrollPage }, { value: 'inner', text: _texts.scrollInner }], _scrollDefault),
-      _onOff('floatingHeader', _texts.viewFloatingHeader, _a!.fallback.floatingHeader),
-      ...(_a!.freezable ? [
-        _onOff('freezable', _texts.viewFreezable, true),
-        _choiceRow('rowFreeze', _texts.viewRowFreeze, _onOffChoices, _settingOf('rowFreeze', _rowFreezeDefault), _setRowFreeze),
-        ...((_now().rowFreeze ?? _rowFreezeDefault) && _isPageScroll() ? [buildElement('p', { className: 'cg-set-scope', text: _texts.rowFreezeNeedsInner })] : []),
-        // 손잡이가 하나도 안 나오는 표에는 크기도 안 보인다
-        ...((_now().freezable ?? true) || (_now().rowFreeze ?? _rowFreezeDefault) ? [_choice('handleSize', _texts.viewHandleSize, [{ value: 'small', text: _texts.fontSmall }, { value: 'normal', text: _texts.fontNormal }, { value: 'large', text: _texts.fontLarge }], 'normal')] : []),
-      ] : []),
-      ...(_a!.editable ? [_choice('enterMove', _texts.viewEnterMove, [{ value: 'down', text: _texts.enterDown }, { value: 'right', text: _texts.enterRight }, { value: 'stay', text: _texts.enterStay }], 'down')] : []),
-      ...(_a!.hasConfirm ? [_onOff('askConfirm', _texts.viewAskConfirm, true)] : []),
-    ]
+    // 접을 것이 하나뿐이면 접지 않는다
+    return [..._rows, ...(_rest.length > 1 ? _more('page', _texts.morePage, ['pagingStyle', 'pagerPosition', 'viewSwitch', 'cardSize', 'cardLabel', 'enterMove', 'askConfirm'], _rest) : _rest)]
   }
 
   // ------------------------------------------------------------------ 일반
@@ -633,21 +706,23 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     ])]
   }
 
+  const _morePanel = (): HTMLElement[] => _hasMore ? [buildElement('hr', { className: 'cg-set-split' }), ..._languageRow(), ..._resetAllRow(), ..._more(_p ? 'preset' : 'more', _texts.moreMine, [], _mineRow())] : []
+
   const _build: Record<SettingsSection, () => HTMLElement[]> = {
-    preset: _presetPanel, columns: () => [_columnPanel!.element], look: _lookPanel, text: _textPanel, page: _pagePanel, action: _actionPanel,
-    more: () => [..._languageRow(), ..._mineRow(), ..._resetAllRow()],
+    preset: () => [..._presetPanel(), ..._morePanel()], columns: () => [_columnPanel!.element], look: _lookPanel, text: _textPanel, page: _pagePanel, action: () => [], more: () => _morePanel(),
   }
 
   /** 설정 찾기: 내 세팅과 컬럼 목록 밖의 모든 줄에서 글자가 맞는 것만 (묶음 이름을 붙여 보임) */
   const _searchResults = (): HTMLElement[] => {
     const _needle = _query.trim().toLowerCase()
     const _found: HTMLElement[] = []
+    _isSearch = true
     for (const section of _sections) {
-      if (section === 'preset') continue
-      const _rows = (section === 'columns' ? (_numberCheck ? [_rowNumbersRow()] : []) : _build[section]()).filter((part) => !part.classList.contains('cg-set-scope') && (part.textContent ?? '').toLowerCase().includes(_needle))
+      const _rows = (section === 'columns' ? (_numberCheck ? [_rowNumbersRow()] : []) : section === 'preset' ? _morePanel() : _build[section]()).filter((part) => !part.classList.contains('cg-set-scope') && (part.textContent ?? '').toLowerCase().includes(_needle))
       if (!_rows.length) continue
       _found.push(_button(`${_sectionLabel[section]} ›`, () => _go(section), 'cg-set-result-head', `go:${section}`), ..._rows)
     }
+    _isSearch = false
     return _found.length ? [buildElement('div', { className: 'cg-set-results' }, _found)] : [buildElement('p', { className: 'cg-set-empty', text: _texts.searchNone })]
   }
 
@@ -697,10 +772,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       buildElement('h2', { className: 'cg-chooser-title', text: !_hasNav && _section === 'columns' ? _texts.chooserTitle : _texts.settingsTitle }),
     )
     if (_hasNav) _drawNav(_searching)
-    if (_numberCheck) {
-      const _setting = _settingOf('rowNumbers', _a!.fallback.rowNumbers)
-      _numberCheck.checked = _setting.own ?? _setting.base
-    }
+    _numberCheck?.replaceChildren(buildElement('span', { text: _texts.viewRowNumbers }), _numberBox())
     const _showResults = _searching && !_isPhone()
     _contentTitle.textContent = _showResults ? `${_texts.settingsSearch}: ${_query.trim()}` : _sectionLabel[_section]
     const _isListOnly = _atList && _isPhone()

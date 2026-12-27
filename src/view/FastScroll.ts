@@ -1,0 +1,156 @@
+/**
+ * 큰 표에서 세로 스크롤바를 멀리 끌 때: 끄는 동안은 몇 번째 행인지만 보이고, 멈추면 그 자리를 그린다.
+ * 그린 행은 가던 방향으로 미끄러져 들어온다 (한순간에 바뀌면 옮겨 온 것을 알아채기 어렵다).
+ */
+
+/** 이만큼 멈춰 있으면 그린다 ms */
+const SETTLE = 100
+/** 마지막으로 움직인 뒤 말풍선이 남아 있는 시간 ms */
+const TIP_STAY = 900
+const GLIDE_MIN = 100
+const GLIDE_MAX = 300
+const THUMB_MIN = 36
+
+export interface FastScrollTarget {
+  /** 지금 보이는 줄이 하나도 그려져 있지 않은지 */
+  isFar(): boolean
+  /** 말풍선 글자 */
+  label(): string
+  /** 지금 자리를 그린다. 돌려주는 값 = 전에 그린 자리에서 몇 줄 옮겨 왔는지 (위로 가면 음수) */
+  draw(): number
+  /** 보이는 자리의 위(-1)나 아래(1)에 더 그려 둔 높이 px */
+  spare(side: 1 | -1): number
+  body(): HTMLElement | null
+  /** 스크롤바를 잡았다 */
+  hold(): void
+  /** 스크롤바를 놓았다 */
+  release(): void
+}
+
+/** 미끄러지는 시간 ms: 멀리 왔을수록 길게. 50줄까지 0.1초, 5만 줄부터 0.3초 */
+export function glideTime(lines: number): number {
+  const _far = Math.log10(Math.max(1, Math.abs(lines) / 50)) / 3
+  return Math.round(GLIDE_MIN + (GLIDE_MAX - GLIDE_MIN) * Math.min(1, _far))
+}
+
+export class FastScroll {
+  private isPressed = false
+  private timer = 0
+  private tipTimer = 0
+  private glide: Animation | null = null
+  private readonly tip: HTMLDivElement
+
+  constructor(private readonly scroll: HTMLElement, private readonly target: FastScrollTarget) {
+    this.tip = document.createElement('div')
+    this.tip.className = 'cg-scroll-tip'
+    this.tip.setAttribute('aria-hidden', 'true')
+    this.tip.hidden = true
+    scroll.addEventListener('pointerdown', this.onPress)
+    scroll.addEventListener('wheel', this.release, { passive: true })
+    scroll.addEventListener('keydown', this.release)
+  }
+
+  /** 스크롤바를 잡고 있는지 */
+  get isHeld(): boolean {
+    return this.isPressed
+  }
+
+  get el(): HTMLElement {
+    return this.tip
+  }
+
+  /** 스크롤했을 때. true면 멈출 때까지 그리지 않는다 */
+  handle(): boolean {
+    if (!this.isPressed) return false
+    this.showTip()
+    window.clearTimeout(this.timer)
+    if (!this.target.isFar()) return false
+    this.stopGlide()
+    this.timer = window.setTimeout(this.settle, SETTLE)
+    return true
+  }
+
+  destroy(): void {
+    this.isPressed = false
+    this.unlisten()
+    window.clearTimeout(this.timer)
+    window.clearTimeout(this.tipTimer)
+    this.stopGlide()
+    this.scroll.removeEventListener('pointerdown', this.onPress)
+    this.scroll.removeEventListener('wheel', this.release)
+    this.scroll.removeEventListener('keydown', this.release)
+  }
+
+  /** 세로 스크롤바를 눌렀는지. 스크롤바를 누르면 스크롤 칸 자신이 이벤트를 받는다 */
+  private readonly onPress = (event: PointerEvent): void => {
+    const { scroll } = this
+    if (event.target !== scroll || event.pointerType === 'touch') return
+    if (event.clientX < scroll.getBoundingClientRect().left + scroll.clientLeft + scroll.clientWidth) return
+    this.isPressed = true
+    this.target.hold()
+    window.addEventListener('pointerup', this.release, true)
+    window.addEventListener('pointermove', this.onMove, true)
+  }
+
+  /** 스크롤바에서 뗀 것을 알려 주지 않는 브라우저: 단추를 누르지 않고 움직이면 뗀 것이다 */
+  private readonly onMove = (event: PointerEvent): void => {
+    if (!event.buttons) this.release()
+  }
+
+  /** 잡고 있던 것을 끝낸다. 아직 안 그린 자리가 있으면 바로 그린다 */
+  readonly release = (): void => {
+    if (!this.isPressed) return
+    this.isPressed = false
+    this.unlisten()
+    window.clearTimeout(this.timer)
+    this.settle()
+    this.target.release()
+  }
+
+  private unlisten(): void {
+    window.removeEventListener('pointerup', this.release, true)
+    window.removeEventListener('pointermove', this.onMove, true)
+  }
+
+  private readonly settle = (): void => {
+    if (!this.target.isFar()) return
+    const _lines = this.target.draw()
+    if (_lines) this.slide(_lines)
+  }
+
+  /** 위아래로 더 그려 둔 만큼만 밀어 두었다가 제자리로: 미끄러지는 동안에도 빈 곳이 없다. moved = 옮겨 온 px (그보다 많이 밀지 않는다) */
+  slide(lines: number, moved = Infinity): void {
+    const _body = this.target.body()
+    if (!_body?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const _side = lines > 0 ? -1 : 1
+    const _shift = Math.floor(Math.min(this.target.spare(_side), this.scroll.clientHeight * 0.9, moved))
+    if (_shift < 1) return
+    this.stopGlide()
+    // 밀린 본문이 표 밖으로 나온 만큼 전체 높이가 늘면, 스크롤바를 잡고 있는 브라우저가 스크롤 자리를 다시 옮긴다
+    this.scroll.classList.add('cg-gliding')
+    this.glide = _body.animate([{ transform: `translateY(${-_side * _shift}px)` }, { transform: 'none' }], { duration: glideTime(lines), easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' })
+    this.glide.onfinish = () => this.stopGlide()
+  }
+
+  private stopGlide(): void {
+    this.glide?.cancel()
+    this.glide = null
+    this.scroll.classList.remove('cg-gliding')
+  }
+
+  /** 스크롤바 손잡이 옆에 */
+  private showTip(): void {
+    const { scroll, tip } = this
+    const _head = parseFloat(scroll.style.getPropertyValue('--cg-head-height')) || 0
+    const _foot = parseFloat(scroll.style.getPropertyValue('--cg-foot-height')) || 0
+    const _track = scroll.clientHeight - _head - _foot
+    const _thumb = Math.max(THUMB_MIN, _track * scroll.clientHeight / scroll.scrollHeight)
+    const _ratio = scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight)
+    tip.textContent = this.target.label()
+    tip.hidden = false
+    tip.style.top = `${Math.round(scroll.offsetTop + _head + _thumb / 2 + _ratio * (_track - _thumb))}px`
+    tip.style.left = `${scroll.offsetLeft + scroll.clientLeft + scroll.clientWidth - 8}px`
+    window.clearTimeout(this.tipTimer)
+    this.tipTimer = window.setTimeout(() => { tip.hidden = true }, TIP_STAY)
+  }
+}

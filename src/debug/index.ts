@@ -178,7 +178,10 @@ function eventText(entry: Entry, name: string, payload: Record<string, unknown>)
       const _regrouped = ((payload.settings as { columns?: ColumnSetting[] }).columns ?? []).filter((c) => c.group)
       return `저장 · ${Object.keys(payload.settings).filter((k) => k !== 'v').join(', ')}${_regrouped.length ? ` · 묶음 옮긴 컬럼 ${_regrouped.map((c) => `${c.key} → ${c.group!.join(' › ') || '묶음 없음'}`).join(', ')}` : ''}`
     }
-    case 'markChange': return `취소선 ${(payload.strike as string[]).length}행`
+    case 'markChange': return `취소선 ${(payload.strike as string[]).length}행, 색 ${Object.keys(payload.color as object).length}행`
+    case 'rowPickChange': return `행 번호로 ${(payload.keys as string[]).length}행 고름${(payload.keys as string[]).length ? `: ${(payload.keys as string[]).slice(0, 5).join(', ')}${(payload.keys as string[]).length > 5 ? ' …' : ''}` : ''}`
+    case 'rowKeepChange': return `모아 둔 행 ${(payload.keys as string[]).join(', ') || '없음'}`
+    case 'pinRightChange': return `오른쪽 고정 ${(payload.keys as string[]).join(', ') || '없음'}`
     case 'treeToggle': return `${keyText(entry, payload.rowKey as string)} ${payload.expanded ? '펼침' : '접음'}`
     case 'groupChange': return (payload.groupBy as string[]).join(' › ') || '묶지 않음'
     case 'groupToggle': return `${(payload.path as string[]).map((t) => valueText(entry, t)).join(' › ')} ${payload.expanded ? '펼침' : '접음'}`

@@ -6,8 +6,8 @@ A data grid for React, Vue 3 and plain web pages with per-user column personaliz
 
 - An administrator (or your code) decides which columns a screen offers; each user picks, orders and resizes the columns they want, and the choice is saved. Double-click (or double-tap) a column edge to fit it to its content (`maxFitWidth`, default 600px); `saveColumns: 'width'` keeps only the widths.
 - Sorting on the server, within the current page, or off.
-- One TypeScript core with no framework; a React component on top. A `<comb-grid>` web component is planned.
-- Planned: cell editing, and later a spreadsheet mode.
+- One TypeScript core with no framework; React and Vue 3 components and a `<comb-grid>` web component on top.
+- Cell editing and pasting from Excel, trees, row groups and a small pivot table. A spreadsheet mode is planned.
 
 Like cells in a honeycomb, it starts as a grid of cells and grows from there.
 
@@ -96,50 +96,6 @@ You can also use the core directly (`new CombGrid(div, options)` in `onMounted`,
 
 Angular: use `<comb-grid>` with `CUSTOM_ELEMENTS_SCHEMA`.
 
-## Lists: table, summary, card and gallery views
-
-For pages where people read and open rows rather than edit cells: news, photos, products. It is a separate entry point, so pages that do not use it stay the same size.
-
-```js
-import { CombGrid } from 'comb-grid'
-import { listOptions, titleColumn } from 'comb-grid/list'
-
-new CombGrid(el, listOptions({
-  rowKey: 'id',
-  rows,
-  settingsId: 'photos',
-  list: { view: 'gallery', remember: 'photos' },
-  isPinned: (row) => row.pinned,
-  onRowClick: (row) => router.push(`/photos/${row.id}`), // without it, the title's href opens
-  columns: [
-    { key: 'photo', title: 'Photo', type: 'image', image: { width: 56, height: 42 } },
-    titleColumn({ key: 'title', title: 'Title', href: (r) => `/photos/${r.id}`, tag: (r) => r.category, count: (r) => r.comments, isNew: (r) => r.isNew }),
-    { key: 'excerpt', title: 'Excerpt', card: 'text' }, // two lines under the title, never in the table
-    { key: 'date', title: 'Date' },
-  ],
-}))
-```
-
-Without a bundler, add `dist/comb-grid.list.iife.js` after the main script and use `CombGridList.listOptions(…)`.
-
-| `view` | Looks like |
-|---|---|
-| `table` | the usual table |
-| `webzine` | one row per line: image on the left, title, excerpt |
-| `card` | cards, several per line on wide screens |
-| `gallery` | large images in a grid, at least two per line on phones |
-
-- Users switch views with the buttons above the list. Their choice is saved with their other settings, separately for wide and narrow screens. `views: ['table', 'gallery']` limits the choices, `views: false` fixes the view. By default `webzine` appears when there is an image or excerpt column and `gallery` when there is an image column.
-- Views without a header row get a sort picker on the left. It lists the columns that can be sorted in the table, in both directions. *Default order* goes back to `defaultSort`, or to the order of your rows. With server sorting, mark the allowed columns with `sortable: true`. `sortPick: false` hides it.
-- `narrowView` sets the first view on narrow screens (default: the same as `view`, or `card` when that is `table`).
-- `listOptions` fills in defaults for lists (read-only, a click opens the row, paging, no image viewer). Any option you write wins. In React, wrap it in `useMemo`, because it makes a new `columns` array. To add only the views, use `plugins: [list({ … })]`.
-- `titleColumn` also takes `isLocked`, `hasFile` and `depth` (indented replies). The grid only draws the marks. Your code decides which rows are new, locked or pinned. The title is a real link, so Ctrl+click and the browser's own menu work.
-- `remember: 'photos'` brings the user back to the same page, sort, filters and scroll position after opening a row, and marks that row. It is kept in `sessionStorage` for 30 minutes (`rememberMinutes`) and holds row keys, not row data. With server paging, use `grid.getPage()`, `getSort()` and `getFilters()` for the first request. If you control `paging.page` yourself, read `readListPlace('photos')` first.
-- On the detail page, `listNeighbors('photos', id)` returns `{ prev, next, index, count }` in the order the list showed. With server paging that covers the current page only. Call `moveListPlace('photos', nextId)` when the user moves on, and `clearListPlace('photos')` to start over.
-- Gallery images fill the card width, so give `thumb` images of about 400 px. Sizes: `--cg-gallery-min`, `--cg-gallery-ratio`, `--cg-webzine-image-width`, `--cg-webzine-ratio`, `--cg-card-text-lines`, `--cg-pinned-bg`.
-
-See `examples/list.html`.
-
 ## Debug mode
 
 A separate plugin for tracking down problems. It is not in the main bundle, so production builds stay the same size.
@@ -176,7 +132,12 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 
 ## More options
 
-- **Freeze columns**: users drag the small ice icon above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`. `freezeMenu: true` also puts "Freeze up to this column" and "Unfreeze columns" in the ⋮ menu of each header.
+- **Search box**: `search: true` adds a box to the toolbar that keeps the rows containing every word, in the visible columns (`searchable: false` leaves a column out). It works together with the filters. The last 10 searches are kept in this browser under `settingsId` (`search: { recent: 'name' }` for another name, `false` for none). With `filterMode: 'server'` the grid does not search: Enter fires `searchChange`. `getSearch()`, `setSearch(text)`.
+- **Freeze from the header**: hovering a header shows a pin that freezes the columns up to that one (`headPin: false` hides it). `pinRight: true` on a column keeps it in view at the right edge, for example a total. With `freezeMenu: true` users pin and unpin on the right from the ⋮ menu. `setPinRight(key, on)`, `getPinnedRight()`, `pinRightChange`.
+- **Columns button** (`toolbar: ['columns']`): opens a small map of the table under the header. Press a column to go to it, drag to reorder, ✕ to hide, *+ name* to bring one back. `columnMap: false` opens the settings window instead. `toggleColumnMap()`, `setColumnVisible(key, visible)`.
+- **Header menu (⋮)**: sorting, hiding, copying, freezing and line count. `headMenu: (column) => [{ label, checked, run(column) }]` adds your own items at the end; it is called each time the menu opens.
+- **Links**: `link: (row) => url` on a column shows its text as a link (`linkNewTab: true` for a new tab). Rows that return `undefined` show plain text.
+- **Freeze columns**: users drag the small ↔ handle above the first header to a column edge; the columns to its left stay put while scrolling sideways. Saved per user. `defaultFreeze`, `freezable: false`. `freezeMenu: true` also puts "Freeze up to this column" and "Unfreeze columns" in the ⋮ menu of each header.
 - **Striped rows and colors**: rows alternate background by default (`striped: false` to turn off), `colors: { background, header, odd, even, hover, selected }` (or CSS variables).
 - **Row numbers**: `rowNumbers: true` adds a narrow numbered column at the left, like a code editor. Numbers follow the order on screen and continue across pages. They are not data: copying, Excel, sorting and column settings ignore them. Users can turn them on or off in Settings → Columns. Color: `--cg-num-bg`.
 - **Fixed header**: give `height` or `maxHeight`; the grid scrolls inside and the header stays.
@@ -184,7 +145,7 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 - **Sorting**: `sortMode: 'server' | 'page' | 'client' | 'none'`, `multiSort` (Shift+click), `isPinned` rows stay on top.
 - **Cell actions**: column `action: 'name'` + grid `actions: { name: fn }`.
 - **Card view (phones)**: `cardView: 600` draws cards instead of a table when the grid is narrower than 600px. Place columns with `card: 'title' | 'lead' | 'meta' | 'hidden'`. On an editable grid, tapping a card opens an edit sheet; on a grid with no row click (`onRowClick`, `rowHref`), it opens a read-only **detail sheet** listing every column with its name (`cardDetail: false` turns it off); `cardInline: true` (default for checkboxes) edits a short value right on the card. While narrow, a **Table view / Card view** button above the grid lets users see the same table as on a PC; the choice is saved as `view` in user settings (`getView()`, `setView()`, `viewChange` event). Grids that save no settings can pass `defaultView` and remember `onViewChange` themselves.
-- **Card view on wide screens (user's choice)**: under *Pages, totals & cards* in the settings window, users can turn on *Show the Card view button on wide screens too* (off by default, only on grids with `cardView`). The wide-screen choice is saved separately (`wideView`, `getWideView()`, `setWideView()`), so cards on a PC don't change the phone, and vice versa. Wide cards are laid out several per row (`--cg-card-min`, default 320px). Tapping a card on a read-only grid opens a **quick view panel** on the right (the cards narrow to one column; tap again, × or Esc closes); on phones it is the bottom detail sheet.
+- **Card view on wide screens (user's choice)**: under *View* in the settings window, users can turn on *Show the Card view button on wide screens too* (off by default, only on grids with `cardView`). The wide-screen choice is saved separately (`wideView`, `getWideView()`, `setWideView()`), so cards on a PC don't change the phone, and vice versa. Wide cards are laid out several per row (`--cg-card-min`, default 320px). Tapping a card on a read-only grid opens a **quick view panel** on the right (the cards narrow to one column; tap again, × or Esc closes); on phones it is the bottom detail sheet.
 - **Buttons per row state**: a button's `visible(row)` hides it for that row (table and cards), `disabled(row)` greys it out.
 - **Virtual scrolling**: with `height`/`maxHeight` and 200+ rows (`virtual`), only the visible rows are drawn. Keyboard, ranges, copy, frozen columns and editing still work across the whole list. `virtual: false` turns it off.
 - **Theme**: colors are CSS variables, set on the grid's container or `:root`. `--cg-accent` alone derives stripes, hover, current and selected row colors. Others: `--cg-bg`, `--cg-head-bg`, `--cg-head-color`, `--cg-text`, `--cg-muted`, `--cg-border`, `--cg-line`, `--cg-line-v`, `--cg-radius`, `--cg-hover-bg`, `--cg-selected-bg`, `--cg-range-bg`, `--cg-error`, `--cg-error-bg`, `--cg-added`, `--cg-modified`, `--cg-freeze`, `--cg-primary`, `--cg-cell-padding`.
@@ -328,9 +289,9 @@ See `examples/layout.html`.
 
 CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'expand', 'settings', 'excel', 'csv', 'columns']`). `'expand'` opens or closes every tree row.
 
-**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, and choose which buttons show (*Style* → *Toolbar buttons*). They can always add the filter, one-line and columns buttons. Excel and CSV are offered only if you list them, and **Settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
+**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, or hide the toolbar, and choose which buttons show (*Appearance* → *Toolbar buttons*). They can always add the filter, one-line, columns and go-to-row buttons (the last one where row numbers are shown). Excel and CSV are offered only if you list them, and **Settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
 
-- `defaultAppearance: { toolbarStyle: 'bar' | 'icons' | 'buttons' }` sets the starting look (`'bar'` by default). Users can pick `'buttons'` only where you set it.
+- `defaultAppearance: { toolbarStyle: 'bar' | 'icons' | 'none' | 'buttons' }` sets the starting look (`'bar'` by default). `'none'` hides the toolbar: its buttons are in the ☰ menu above the row numbers, so turn row numbers on with it, and *Settings* is also in the header ⋮ menu. The ↔ freeze handle is hidden too (the pin in the header still freezes). Phones and narrow screens still show the toolbar. Users can pick `'buttons'` only where you set it.
 - `toolbarStart` fills the left side: a title (string) or your own element with buttons. React takes JSX, Vue the `#toolbar-start` slot.
 
 **Every table keeps its own settings.** For each item the grid uses the first value it finds:
@@ -345,22 +306,23 @@ So every item starts with **Default (…)**, which shows the value it currently 
 The window works like a phone's settings app: a list of sections on the left, the chosen section on the right (on phones, a list screen and a section screen with *‹ All settings*). Only what applies to that grid is shown:
 
 - **My presets**: save the look of this table under a name, then click the name on any other table to give it that look. Applying copies the values, so changing the preset later does not touch tables that already use it, and *Undo* puts the table back. Star (★) one preset to make it the user's default for every table and item left on *Default*. Presets hold the look only: no columns, widths or rows per page. What is done here is saved at once, without **Save**.
-- **Columns** (opens first), **Style**, **Text & values**, **Pages, totals & cards**, **Behavior**
-- **General**: language, move my settings, *Reset all* (clears this table's columns, widths and look; filters, sort and strike-outs stay)
+- **Columns** (opens first), **Appearance** (theme, colors, lines, corners, sort icons, toolbar), **Text** (fonts, sizes, row height, long text, values), **View** (scrolling, freezing, totals, pages, cards, input). Less used items are folded under *More*.
+- *My presets* also holds *Move my settings* and *Reset all* (clears this table's columns, widths and look; filters, sort and strike-outs stay)
 
 Every change previews on the grid right away. **Save** and **Cancel** sit in a footer that never scrolls away: Save keeps everything, Cancel (or Esc, or a click outside) puts everything back as it was when the window opened. *Reset*, next to the section title, resets only the open section. Sections that differ from the defaults get a dot in the list, and *Find a setting* searches every section. `openSettings('look')` opens a given section (`'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'`; the older `'view'`, `'paging'`, `'table'` and `'card'` still work).
 
 - **Columns**: order, show/hide, width, line count and freezing. The visible columns are a numbered list, with header groups drawn as merged cells just like the table header. Drag a column, or a group name to move the whole group (mouse: anywhere on the row; touch: the number or the group name; keyboard: ↑ ↓ on either). The eye button hides a column or a whole group; hidden columns wait in a box below, and clicking one puts it back at the end of its group. *Options* opens the width box (empty = the developer's width, shown as `Default 120`), a *Fit* button, the line count (text columns only) and ▲ ▼ buttons; *All default widths* clears every width. Widths are per user and per table. A column with `resizable: false` keeps its width. Tick *Freeze left columns* to get a line that can be dragged to where the frozen part ends. A search box appears above 15 columns. *Header* picks the topmost header row to show: *Groups* (all rows), *Subgroups* (with two levels) or *Columns* (column names only). The table behind the window previews every change; **Cancel** (or Esc) restores it and **Save** keeps it.
   By default a column moves only inside its own header group, both here and in the table header. `groupMove: 'free'` lets it go anywhere; it still belongs to its group, so the group name shows again above it in the new place.
   *Move to other groups* (off each time the window opens) lets the user drop a column, or a whole inner group, onto another group. The new group is saved per user (`ColumnSetting.group`), used by the table header and Excel, and undone by *Reset*. Groups are matched by name: if a saved name is no longer in `columns` (renamed, or shown in another language), the column goes back to its own group. `columnRegroup: false` turns this off.
-- **Style**: theme, per-item colors (header, second row, hover, current row, selected row — only colors that suit the theme are offered), stripes, "always show sort icons", "highlight current row", **merge same values** (cells merged with `mergeSame` show one value per row, on screen and in Excel; `setMerge()`) and tree or flat.
-- **Text & values**: font size (the site's size, or 12 · 13 · 14 · 16 · 18 · 20 px), font (only fonts installed on this PC), row height (3 steps), minimum row height in px (`defaultAppearance: { rowHeight: 40 }`, 20–200; rows still grow with wrapped text), one-line view and long text (next paragraph).
+  Users can also format each column: bold, italic, text color, alignment, thousands separator and what the total row shows. The starting look comes from the column options `bold`, `italic`, `color`, `align`, `comma` and `summary`. `columnFormat: false` turns this off and shows every column as you defined it.
+- **Appearance**: theme, per-item colors (header, second row, hover, current row, selected row — only colors that suit the theme are offered), stripes, "always show sort icons", "highlight current row", **merge same values** (cells merged with `mergeSame` show one value per row, on screen and in Excel; `setMerge()`) and tree or flat.
+- **Text**: font, size (the site's size, or 9–20 px) and bold, separately for the header and the rows (only fonts installed on this PC are offered), row height (3 steps), minimum row height in px (`defaultAppearance: { rowHeight: 40 }`, 20–200; rows still grow with wrapped text), one-line view and long text (next paragraph).
 
-**One-line view** (`toolbar` item `'oneLine'`, or `setOneLine(true)`) widens the columns whose text does not fit on one line, up to a maximum width (`maxFitWidth`, 600 by default; users can pick 300–800, and a column's own `maxFitWidth` wins). Turning it off brings the original widths back. Text that still does not fit wraps, or is cut with … if the user (or `defaultAppearance: { cellText: 'clip' }`) chose so. Cut text shows in full when the mouse rests on the cell or a finger taps it. Hovering the header of a cut column shows a small button that steps through 1, 2 and 3 lines (`setColumnLines(key, 0–3)`, 0 = show all); the ⋮ menu and the column list offer the same. `noClip: true` on a column keeps it from being cut by the long-text setting.
+**One-line view** (`toolbar` item `'oneLine'`, or `setOneLine(true)`) widens the columns whose text does not fit on one line, up to a maximum width (`maxFitWidth`, 600 by default; users can pick 300–800, and a column's own `maxFitWidth` wins). Turning it off brings the original widths back. Text columns without a line count show at most 3 lines. Text that still does not fit wraps, or is cut with … if the user (or `defaultAppearance: { cellText: 'clip' }`) chose so. Cut text shows in full when the mouse rests on the cell or a finger taps it. Hovering the header of a cut column shows a small button that steps through 1, 2 and 3 lines (`setColumnLines(key, 0–3)`, 0 = show all); the ⋮ menu and the column list offer the same. `noClip: true` on a column keeps it from being cut by the long-text setting.
 
-Users can also pick: page numbers in blocks, around the current page, or first · last with … between (`paging: { style: 'block' | 'slide' | 'ellipsis' }`); freeze handle size (12 · 18 · 24 px, `handleSize: 'small' | 'normal' | 'large'`, never below 20 px on touch screens); grid lines (all · rows only · none) and line strength; empty values as blank, `-` or *(none)*; date format (2026-12-20 · 2026.12.20 · 2026/12/20 · 26.12.20 — display only, copy and Excel keep the value); negative numbers in red; header bold and wrapping; where Enter goes after editing (down · right · stay); pager above or below; whether to ask before actions like delete (a button with `confirmAlways: true` always asks); card width on wide screens; and whether to show the total row. **Move my settings** shows this table's look as text to copy into another PC's or a colleague's settings window (works on plain-http sites too).
+Users can also pick: page numbers in blocks, around the current page, or first · last with … between (`paging: { style: 'block' | 'slide' | 'ellipsis' }`); freeze handle size (18 · 24 · 30 px, `handleSize: 'small' | 'normal' | 'large'`, never below 20 px on touch screens); vertical lines (`gridLines: 'all' | 'inner' | 'ticks' | 'rows'`) and line strength; corners (`radius: 0 | 4 | 8`); sort icon shape (`sortIcon: 'arrow' | 'tri' | 'both'`); row number style (`rowMark: 'plain' | 'check' | 'box'`); column names on cards (`cardLabel`); empty values as blank, `-` or *(none)*; date format (2026-12-20 · 2026.12.20 · 2026/12/20 · 26.12.20 — display only, copy and Excel keep the value); negative numbers in red; header bold and wrapping; where Enter goes after editing (down · right · stay); pager above or below; whether to ask before actions like delete (a button with `confirmAlways: true` always asks); card width on wide screens; and whether to show the total row. **Move my settings** shows this table's look as text to copy into another PC's or a colleague's settings window (works on plain-http sites too).
 
-*Style* also offers a **sort icon color** (text color by default, theme accent and 14 more — `SORT_COLORS` — or any color from the browser's color picker; saved as `sortColor`, CSS variable `--cg-sort-color`). With *always show sort icons* on, the mark works like a traffic light: both dim when unsorted, only the top or bottom lit when sorted.
+*Appearance* also offers a **sort icon color** (text color by default, six more, or any color from the browser's color picker; `defaultAppearance` takes every name in `SORT_COLORS`; saved as `sortColor`, CSS variable `--cg-sort-color`). With *always show sort icons* on, the mark works like a traffic light: both dim when unsorted, only the top or bottom lit when sorted.
 
 Themes: `basic` (default), `gray`, `nature`, `warm`, `navy` (dark header), `vivid`. Give only `--cg-accent` and the stripe, hover, current-row and selected colors are mixed from it automatically. `examples/theme.html` lets you pick colors, preview them and copy the CSS variables or a `themes` entry. Developers pick a starting theme with `theme: 'nature'`, add company themes with `themes: [...]`, keep separate presets by screen type with `appearanceGroup: 'input'`, or hide everything about the look with `appearanceSettings: false`. Until a user picks a theme, your own CSS variables stay in charge.
 
@@ -381,8 +343,8 @@ A table's look is saved with its other settings (`settingsId`, `settings`). Pres
 
 - **Floating header** (default on): when the page scrolls past the header, the real header (sorting, resizing, filters still work) sticks to the top. `stickyTop: 56` or a function for sites with a fixed top bar.
 - **Floating horizontal scrollbar** (default on): a wide table's scrollbar stays at the bottom of the window. `height: 'fill'` fits the table to the rest of the window instead.
-- **Total row position**: users pick *Total row: Pinned to the bottom* (default) or *At the end of the table* under Settings → Behavior (`summaryPosition`). Pinned keeps the total rows at the bottom of an inner-scrolling table, and on page-scrolling tables floats them at the bottom of the screen (above the floating scrollbar) until the table's end comes into view. Excel output is the same either way.
-- **Freeze rows**: off by default — users turn on *Freeze rows (drag ❄ down)* under Settings → Behavior, then drag the handle on the left edge down (`freezeRows` in settings). It needs scrolling inside the table, so turning it on also switches *Scrolling* to *Inside the table (fits the screen)*. Users pick *Scrolling: Whole page / Inside the table* themselves (`scrollMode`); the default follows your `height`/`maxHeight`. `defaultFreezeRows` turns row freezing on by default. Column freezing stays on by default (*Freeze columns*).
+- **Total row position**: users pick *Total row: Pinned to the bottom* (default) or *At the end of the table* under Settings → View (`summaryPosition`). Pinned keeps the total rows at the bottom of an inner-scrolling table, and on page-scrolling tables floats them at the bottom of the screen (above the floating scrollbar) until the table's end comes into view. Excel output is the same either way.
+- **Freeze rows**: off by default — users turn on *Freeze rows* under Settings → View, then drag the ↕ handle on the left edge down (`freezeRows` in settings). Merged cells are never split: the handle stops only where a merged group ends. It needs scrolling inside the table, so turning it on also switches *Scrolling* to *Inside the table (fits the screen)*. Users pick *Scrolling: Whole page / Inside the table* themselves (`scrollMode`); the default follows your `height`/`maxHeight`. `defaultFreezeRows` turns row freezing on by default. Column freezing stays on by default (*Freeze columns*).
 - **Merged cell text** follows the scroll inside long merged blocks, both in inner-scroll tables and when the page scrolls (it stays under the floating header and stops at the end of the block).
 
 ## Selection, copying and marks
@@ -391,6 +353,9 @@ A table's look is saved with its other settings (`settingsId`, `settings`). Pres
 - `rowHref: (row) => url` makes rows behave like links: Ctrl/⌘+click (except in `rows` / `cells`, where Ctrl+click adds to the selection) or middle-click opens a new tab.
 - **Quick copy**: Alt+click copies a cell, Alt+Shift+click a row, Alt+double-click selects a cell's text. Double-click and **hold** (mouse only; on phones use the system long-press copy): at 700 ms the whole cell text is selected, at 1300 ms it is copied. *Why 700 and 1300? Both are primes. The author's first program printed primes, and 13 felt just right.* Ctrl+Space selects the column, Shift+Space the row.
 - Excel keys: Ctrl+arrows, Ctrl+Shift+arrows, Ctrl+D / Ctrl+R (fill), Ctrl+Enter (fill the range), Ctrl+; (today).
+- **Picking rows by number** (`rowPick`, on by default in grids with `rowNumbers`): click, drag, Shift+click or Ctrl+click the row numbers. A small button bar and a right-click menu then copy, strike out, color or export those rows. This is separate from checkbox selection. `rowMenu: (rows, keys) => [{ label, run(rows, keys) }]` adds items; `rowEditMenu: true` adds *add*, *duplicate* and *remove* on editable grids. `getPickedRows()`, `setPickedRows(keys)`, `rowPickChange`. Colors: `setRowColor(keys, 'yellow' | 'green' | 'red' | null)`, `getRowColors()`, saved per user like the strikethrough.
+- **Go to a row number** (`rowGo`, on by default with `rowNumbers`): Ctrl+G, the right-click menu of the row numbers, or a toolbar button (`toolbar: ['goRow']`). Numbers on other pages work too. `goToRow(no)` does the same from code.
+- **Keeping rows on top** (`rowKeep`, on by default with `rowPick`): double-click a row number, or drag it up to the header, and the row stays under the header while the rest scrolls, up to half of the table height. Kept rows are not saved, and their cells cannot be edited there. Not available in trees, row groups and cards. `getKeptRows()`, `setKeptRows(keys)`, `rowKeepChange`.
 - **Strikethrough** (Ctrl+5, as in Excel): users strike out rows they have finished. Saved per user by row key, so it survives paging and sorting (`marks: false` to turn off, `markChange` / `onMarkChange` to store it in your own database).
 - **Summary row**: column `summary: 'sum' | 'avg' | 'count' | 'min' | 'max' | fn`, extra `summaryRows`, and `rangeSummary` shows count / sum / average of the selected cells.
 

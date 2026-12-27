@@ -29,7 +29,7 @@ export interface ExportColumn {
   kind: ExportKind
   /** number·money 소수 자릿수 (없으면 값대로) */
   decimals?: number
-  /** number: 천 단위 쉼표 (기본 true) */
+  /** number·money: 천 단위 쉼표 (기본 true) */
   comma?: boolean
   /** 같은 값 세로 병합 */
   mergeSame?: boolean
@@ -122,8 +122,8 @@ export function exportCellOf<R>(column: CombGridColumn<R>, row: R): ExportCell {
   }
   if (typeof _value === 'number' && Number.isFinite(_value)) {
     const _kind = exportKindOf(column as CombGridColumn<AnyRow>)
-    const _comma = _kind === 'money' || (_kind === 'number' && column.comma !== false)
-    return { value: _value, text: _comma ? formatNumber(_value, { maximumFractionDigits: column.decimals ?? 10 }) : String(_value) }
+    const _comma = column.comma !== false && (_kind === 'money' || _kind === 'number')
+    return { value: _value, text: _comma || _kind === 'money' ? formatNumber(_value, { maximumFractionDigits: column.decimals ?? 10, useGrouping: _comma }) : String(_value) }
   }
   if (_value instanceof Date) {
     const _text = dateText(_value)

@@ -1,7 +1,9 @@
+import { wrapLink } from './link.js'
 import { cellValue, groupOf } from '../core/columns.js'
 import { addSheetGrip } from './SheetGrip.js'
 import { closeOnBackdrop } from './popup.js'
-import { boolOf, formatValue, displayText, isNumeric, type DisplayOptions } from '../core/edit.js'
+import { paintFormat } from '../core/columnFormat.js'
+import { boolOf, formatValue, displayText, numberIn, type DisplayOptions } from '../core/edit.js'
 import type { AnyRow, CombGridColumn, GridView } from '../core/types.js'
 import type { ViewState } from './TableView.js'
 import { buildGroupCard } from './rowGroups.js'
@@ -54,12 +56,15 @@ export function fillCell<R>(state: ViewState<R>, node: HTMLElement, row: R, rowK
   }
   const _value = cellValue(column, row)
   if (column.spark) return fillSpark(node, _value, column.spark)
-  if (column.editor === 'checkbox' && typeof _value === 'boolean') node.textContent = _value ? '✓' : ''
+  const _bool = column.editor === 'checkbox' ? boolOf(column as CombGridColumn<AnyRow>, _value) : null
+  if (_bool !== null) node.textContent = _bool ? '✓' : ''
   else node.textContent = displayText(column as CombGridColumn<AnyRow>, _value, _display)
-  if (typeof _value === 'number' && _value < 0 && isNumeric(column as CombGridColumn<AnyRow>)) node.classList.add('cg-negative')
+  if ((numberIn(column as CombGridColumn<AnyRow>, _value) ?? 0) < 0) node.classList.add('cg-negative')
+  if (column.link) wrapLink(node, column, row)
 }
 
-export function renderCards<R>(state: ViewState<R>, view: GridView = 'card'): HTMLElement[] {
+/** from ~ to 번째 행의 카드만 만든다 (행 묶음이 있으면 늘 모두) */
+export function renderCards<R>(state: ViewState<R>, view: GridView = 'card', from = 0, to = Infinity): HTMLElement[] {
   const _hasGroups = !!state.groups?.length
   if (!state.rows.length && !_hasGroups && state.loading) {
     return Array.from({ length: view === 'gallery' ? 8 : 4 }, () => {
@@ -80,7 +85,9 @@ export function renderCards<R>(state: ViewState<R>, view: GridView = 'card'): HT
   const _selectCol = state.columns.find((c) => c.column.type === 'check' || c.column.type === 'radio')?.column
   // 갤러리: 그림이 없는 행도 같은 높이의 빈 자리를 둔다
   const _needsImage = view === 'gallery' && _layout.some((x) => x.place === 'image')
-  const _cards = state.rows.map((row, rowIndex) => {
+  const _start = _hasGroups ? 0 : from
+  const _cards = (_hasGroups ? state.rows : state.rows.slice(from, to)).map((row, index) => {
+    const rowIndex = _start + index
     const _rowKey = state.rowKeyOf(row)
     const _selected = state.selection.mode !== 'none' && state.selection.isSelected(_rowKey)
     const _status = state.edit?.statusOf(_rowKey, row)
@@ -113,6 +120,7 @@ export function renderCards<R>(state: ViewState<R>, view: GridView = 'card'): HT
       const _part = document.createElement('span')
       _part.className = ['cg-card-part', _column.cellClassName].filter(Boolean).join(' ')
       _part.dataset.colKey = _column.key
+      paintFormat(_part, _column)
       if (_column.action) _part.classList.add('cg-action')
       if (state.edit?.errorOf(_rowKey, _column.key)) {
         _part.classList.add('cg-invalid')
@@ -135,7 +143,8 @@ export function renderCards<R>(state: ViewState<R>, view: GridView = 'card'): HT
       } else if (isImageColumn(_column) && !_column.render) fillImages(state, _value, row, _rowKey, _column, 'card')
       else fillCell(state, _value, row, _rowKey, rowIndex, _column)
       if (!_value.childNodes.length && !_column.render) continue // 빈 값은 카드에서 뺀다
-      if (_column.label && _place === 'meta' && _column.type !== 'button') _part.appendChild(Object.assign(document.createElement('span'), { className: 'cg-card-label', textContent: `${_column.label} ` }))
+      const _name = _column.label ?? (state.display.cardLabel ? _column.title : '')
+      if (_name && _place === 'meta' && _column.type !== 'button') _part.appendChild(Object.assign(document.createElement('span'), { className: 'cg-card-label', textContent: `${_name} ` }))
       _part.appendChild(_value)
       _lines[_place] ??= Object.assign(document.createElement('div'), { className: `cg-card-${_place}` })
       _lines[_place]!.appendChild(_part)

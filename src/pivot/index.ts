@@ -291,6 +291,12 @@ function groupOthers<R>(group: Group, fields: PivotField<R>[], level: number, ki
   return _merged
 }
 
+/** 행 항목 이름을 이은 제목이 고정 핀과 겹치지 않는 폭. 너무 길면 줄을 바꾼다 */
+function labelWidth(title: string): number {
+  const _text = [...title].reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e7f ? 15 : 8), 0)
+  return Math.min(280, Math.max(150, _text + 56))
+}
+
 /** 행 목록 → 피벗 표의 그리드 옵션 */
 export function pivot<R = AnyRow>(data: readonly R[], options: PivotOptions<R>): PivotResult {
   const _start = Date.now()
@@ -391,8 +397,9 @@ export function pivot<R = AnyRow>(data: readonly R[], options: PivotOptions<R>):
   })))
   const percentText = (value: unknown, decimals = 1) => (typeof value === 'number' ? `${formatNumber(value, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}%` : '')
   const classOf = (path: string) => [path === TOTAL && _columnFields.length ? 'cg-pivot-total' : '', options.pressable ? 'cg-pivot-press' : ''].filter(Boolean).join(' ')
+  const _label = _rowFields.map((f) => f.title ?? f.key).join(' / ')
   const _columns: CombGridColumn<PivotRow>[] = [
-    { key: LABEL, title: _rowFields.map((f) => f.title ?? f.key).join(' / '), hideable: false, movable: false, width: 150, card: 'title' },
+    { key: LABEL, title: _label, hideable: false, movable: false, width: labelWidth(_label), card: 'title' },
     ..._outputs.map(({ path, key, title, groups, kind, value }): CombGridColumn<PivotRow> => ({
       // 열은 자료에 따라 생기므로, 저장된 컬럼 설정에 없는 새 열도 바로 보이게 한다
       key, title, editor: 'number', align: 'right', width: value.width ?? 100, firstDirection: 'DESC', newVisible: true,
