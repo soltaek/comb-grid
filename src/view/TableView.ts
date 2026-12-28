@@ -3284,6 +3284,7 @@ export class TableView<R = AnyRow> implements View<R> {
     _button.tabIndex = -1
     _button.setAttribute('aria-label', this.lastRender?.state.texts.datePick ?? 'Calendar')
     _button.title = _button.getAttribute('aria-label')!
+    _button.appendChild(icon('calendar'))
     const _openOwn = () => {
       if (this.calendar) { this.calendar.close(); return }
       const _texts = this.lastRender?.state.texts
