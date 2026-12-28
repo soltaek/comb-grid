@@ -114,6 +114,15 @@ export function convertText(column: CombGridColumn<AnyRow>, text: string, texts:
       const _error = findDecimalsError(column, _number, texts)
       return _error ? { value: _source, error: _error } : { value: _number }
     }
+    case 'datetime': {
+      const _trimmed = _source.trim()
+      const _time = /^(.*\d)[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(_trimmed)
+      const _day = convertText({ ...column, editor: 'date' }, _time ? _time[1] : _source, texts)
+      if (_day.error || _day.value === null) return _day.error ? { value: _source, error: _day.error } : _day
+      if (!_time) return /^\d{4}[-./\s]\s*\d{1,2}[-./\s]\s*\d{1,2}\.?$|^\d{8}$/.test(_trimmed) ? _day : { value: _source, error: texts.notDate }
+      if (Number(_time[2]) > 23 || Number(_time[3]) > 59 || Number(_time[4] ?? 0) > 59) return { value: _source, error: texts.notDate }
+      return { value: `${_day.value} ${_time[2].padStart(2, '0')}:${_time[3]}${_time[4] ? `:${_time[4]}` : ''}` }
+    }
     case 'date': {
       const _cleaned = _source.trim().replace(/\.$/, '')
       if (_cleaned === '') return { value: null }
@@ -242,7 +251,7 @@ export interface DisplayOptions {
 }
 
 /** 날짜 칸인지 (편집기가 date이거나 거르기가 date) */
-export const isDateColumn = (column: CombGridColumn<any>) => column.editor === 'date' || column.filter === 'date'
+export const isDateColumn = (column: CombGridColumn<any>) => column.editor === 'date' || column.editor === 'datetime' || column.filter === 'date'
 
 /** 화면에 보일 글자: formatValue + 날짜 모양 + 빈 값 표시 */
 export function displayText(column: CombGridColumn<AnyRow>, value: unknown, display?: DisplayOptions): string {
@@ -269,7 +278,7 @@ export function checkValue<R>(column: CombGridColumn<R>, value: unknown, row: R,
   // 형식 검사: 이미 바뀐 값(숫자·참거짓·Date)은 통과, 글자로 남은 값은 다시 바꿔 보고 안 되면 그 오류
   if (!isBlank(value) && !column.setValue && _edit !== 'text' && _edit !== 'image') {
     const _numeric = _edit === 'number' || _edit === 'money'
-    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean') || (_edit === 'date' && value instanceof Date && !Number.isNaN(value.getTime()))
+    const _typed = (_numeric && typeof value === 'number') || (_edit === 'checkbox' && typeof value === 'boolean') || ((_edit === 'date' || _edit === 'datetime') && value instanceof Date && !Number.isNaN(value.getTime()))
     const _error = _typed
       ? _numeric ? findDecimalsError(column as CombGridColumn<AnyRow>, value as number, texts) : undefined
       : convertText(column as CombGridColumn<AnyRow>, String(value), texts).error

@@ -8,9 +8,10 @@ import { ColumnPins } from './ColumnPins.js'
 import { openHeaderMenu, type HeaderMenuItem } from './HeaderMenu.js'
 import { RowPicker, type KeptRow, type RowPickState } from './RowPicker.js'
 import { renderPager, type PagerModel } from './Pager.js'
+import { closeCalendar, openCalendar, parseDay, type CalendarHandle, type CalendarTexts } from './Calendar.js'
 import { closeFilterPopup, openFilterPopup } from './FilterPopup.js'
 import { isSearchable } from '../core/search.js'
-import { isFilterTextValid, type ColumnFilter, type FilterKind, type GridFilters } from '../core/filter.js'
+import { isFilterTextValid, normalizeDateText, type ColumnFilter, type FilterKind, type GridFilters } from '../core/filter.js'
 import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, requiredMark, setupInput } from './CardView.js'
 import { fillImages, type ImageUploadView } from './images.js'
 import { isImageColumn } from '../core/images.js'
@@ -286,7 +287,7 @@ export interface ViewState<R = AnyRow> {
   virtual: number
   /** 페이지 전체를 스크롤할 때도 보이는 행만 그리는지 */
   isPageVirtual: boolean
-  texts: SearchTexts & { menuSortAsc: string; menuSortDesc: string; menuSortNone: string; menuHide: string; menuLines: string; rowNumber: string; scrollRow: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeToHere: string; pinHere: string; pinnedRight: string; pinRight: string; unpinRight: string; unpinRightAll: string; freezeNone: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
+  texts: SearchTexts & CalendarTexts & { filterDatePick: string; menuSortAsc: string; menuSortDesc: string; menuSortNone: string; menuHide: string; menuLines: string; rowNumber: string; scrollRow: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeToHere: string; pinHere: string; pinnedRight: string; pinRight: string; unpinRight: string; unpinRightAll: string; freezeNone: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -686,6 +687,8 @@ export class TableView<R = AnyRow> implements View<R> {
   private hold: { td: HTMLTableCellElement; timers: number[]; cancel: () => void } | null = null
   /** 고치는 중인 칸 */
   private editing: EditSession | null = null
+  /** 날짜 칸에 열어 둔 달력 */
+  private calendar: CalendarHandle | null = null
   /** 붙여 둔 편집 모드의 화면 조각 */
   private editParts: { bar: HTMLElement; panel: HTMLElement } | null = null
   /** 고칠 수 있는 칸을 보이는 행 (편집 모드) */
@@ -3181,7 +3184,7 @@ export class TableView<R = AnyRow> implements View<R> {
       _input.spellcheck = false
       _input.autocomplete = 'off'
       _node = _input
-      if (_rowCol.col.editor === 'date') _box = this.buildDatePicker(_input, () => _editSession)
+      if (_rowCol.col.editor === 'date' || _rowCol.col.editor === 'datetime') _box = this.buildDatePicker(_input, _rowCol.col.editor, () => _editSession)
     }
     _node.className = 'cg-editor'
     _node.setAttribute('aria-label', _rowCol.col.title)
@@ -3255,7 +3258,8 @@ export class TableView<R = AnyRow> implements View<R> {
     _node.addEventListener('blur', (event) => {
       if (this.editing !== _editSession || _editSession.el !== _node || this.isRelocating) return
       const _relatedTarget = (event as FocusEvent).relatedTarget as Node | null
-      // 창 밖(달력 팝업·다른 프로그램)으로 포커스가 나간 것은 편집을 끝내지 않는다
+      if (this.calendar?.contains(_relatedTarget)) return // 달력의 시각 칸
+      // 창 밖(휴대폰의 달력·다른 프로그램)으로 포커스가 나간 것은 편집을 끝내지 않는다
       if (!_relatedTarget && !document.hasFocus()) return
       this.finishEdit(true, null, !!_relatedTarget && this.table.contains(_relatedTarget))
     })
@@ -3264,13 +3268,13 @@ export class TableView<R = AnyRow> implements View<R> {
 
   /**
    * 날짜 칸: 글자 입력(2026.12.17·20261217도 받음) 옆에 달력 단추. Alt+↓도 달력.
-   * 달력에서 고르면 그 날짜로 확정한다.
+   * 달력에서 고르면 그 날짜로 확정한다. 손가락으로 쓰는 화면에서는 그 기기의 달력을 연다.
    */
-  private buildDatePicker(input: HTMLInputElement, current: () => { done: boolean } | null): HTMLElement {
+  private buildDatePicker(input: HTMLInputElement, kind: 'date' | 'datetime', current: () => { done: boolean } | null): HTMLElement {
     const _box = document.createElement('span')
     _box.className = 'cg-editor-box cg-date-box'
     const _pick = document.createElement('input')
-    _pick.type = 'date'
+    _pick.type = kind === 'date' ? 'date' : 'datetime-local'
     _pick.className = 'cg-date-pick'
     _pick.tabIndex = -1
     _pick.setAttribute('aria-hidden', 'true')
@@ -3280,7 +3284,27 @@ export class TableView<R = AnyRow> implements View<R> {
     _button.tabIndex = -1
     _button.setAttribute('aria-label', this.lastRender?.state.texts.datePick ?? 'Calendar')
     _button.title = _button.getAttribute('aria-label')!
+    const _openOwn = () => {
+      if (this.calendar) { this.calendar.close(); return }
+      const _texts = this.lastRender?.state.texts
+      const _isMine = () => !!this.editing && this.editing === current()
+      if (!_texts || !_isMine()) return
+      const _calendar = openCalendar({
+        input, anchor: _box, mode: kind, texts: _texts,
+        done: () => { if (_isMine()) this.finishEdit(true, null) },
+        left: (to) => { if (_isMine()) this.finishEdit(true, null, !!to && this.table.contains(to)) },
+        closed: () => { if (this.calendar === _calendar) this.calendar = null },
+      })
+      this.calendar = _calendar
+    }
     const _open = () => {
+      if (!window.matchMedia?.('(pointer: coarse)').matches) return _openOwn()
+      if (kind === 'datetime') {
+        const _found = parseDay(input.value)
+        _pick.value = _found?.time ? `${normalizeDateText(input.value).slice(0, 10)}T${_found.time}` : ''
+        try { _pick.showPicker() } catch { _pick.focus() }
+        return
+      }
       const _match = input.value.trim().match(/^(\d{4})[-./]?\s*(\d{1,2})[-./]?\s*(\d{1,2})$/)
       _pick.value = _match ? `${_match[1]}-${_match[2].padStart(2, '0')}-${_match[3].padStart(2, '0')}` : ''
       try { _pick.showPicker() } catch { _pick.focus() }
@@ -3291,7 +3315,7 @@ export class TableView<R = AnyRow> implements View<R> {
     _pick.addEventListener('change', () => {
       const _editSession = this.editing
       if (!_pick.value || !_editSession || _editSession !== current()) return
-      input.value = _pick.value
+      input.value = _pick.value.replace('T', ' ')
       this.finishEdit(true, null)
     })
     _box.append(input, _button, _pick)
@@ -3361,6 +3385,7 @@ export class TableView<R = AnyRow> implements View<R> {
     if (!_editSession || _editSession.done) return
     _editSession.done = true
     this.editing = null
+    this.calendar?.close()
     const _value = _editSession.el.value
     // 옮길 칸을 먼저 정해 둔다 (다시 그린 뒤에도 같은 자리)
     if (move) this.stepFrom(_editSession.td, move)
@@ -4457,6 +4482,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.searchBox.destroy()
     this.searchMarks.clear()
     closeFilterPopup()
+    closeCalendar()
     this.headMenu?.close()
     for (const timer of this.filterTimers.values()) window.clearTimeout(timer)
     this.filterTimers.clear()
@@ -4749,7 +4775,28 @@ export class TableView<R = AnyRow> implements View<R> {
         if (event.key === 'Enter') { event.preventDefault(); _apply() }
         else if (event.key === 'Escape' && _input.value) { event.preventDefault(); _input.value = ''; _apply() }
       })
-      _th.appendChild(_input)
+      if (_kind !== 'date') { _th.appendChild(_input); return }
+      const _box = document.createElement('span')
+      _box.className = 'cg-filter-date'
+      const _pick = document.createElement('button')
+      _pick.type = 'button'
+      _pick.className = 'cg-filter-date-btn'
+      _pick.title = _texts.filterDatePick
+      _pick.setAttribute('aria-label', `${_name}: ${_texts.filterDatePick}`)
+      _pick.setAttribute('aria-haspopup', 'dialog')
+      _pick.appendChild(icon('calendar'))
+      let _calendar: CalendarHandle | null = null
+      const _open = () => {
+        if (_calendar) { _calendar.close(); return }
+        // 손가락이면 글자판이 올라와 달력을 가리므로 입력칸에 포커스를 두지 않는다
+        if (!window.matchMedia?.('(pointer: coarse)').matches) _input.focus({ preventScroll: true })
+        _calendar = openCalendar({ input: _input, anchor: _box, mode: 'range', texts: _texts, done: _apply, closed: () => { _calendar = null } })
+      }
+      _pick.addEventListener('pointerdown', (event) => event.preventDefault())
+      _pick.addEventListener('click', _open)
+      _input.addEventListener('keydown', (event) => { if (event.altKey && event.key === 'ArrowDown') { event.preventDefault(); _open() } })
+      _box.append(_input, _pick)
+      _th.appendChild(_box)
     })
     return _tr
   }

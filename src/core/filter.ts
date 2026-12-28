@@ -36,7 +36,7 @@ export function filterKindOf(column: CombGridColumn<any>): FilterKind | null {
   if (_filter !== true) return _filter
   if (column.editor === 'select' || column.editor === 'checkbox') return 'select'
   if (column.editor === 'number' || column.editor === 'money') return 'number'
-  if (column.editor === 'date') return 'date'
+  if (column.editor === 'date' || column.editor === 'datetime') return 'date'
   return 'text'
 }
 
