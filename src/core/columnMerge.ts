@@ -1,4 +1,5 @@
 import { isFormattable } from './columnFormat.js'
+import { cellValue } from './columns.js'
 import { isNumeric } from './edit.js'
 import type { AnyRow, CombGridColumn } from './types.js'
 
@@ -33,3 +34,30 @@ export function applyMergePick<R>(column: CombGridColumn<R>, isOn: boolean | und
 
 /** 지금 합쳐 보이는 컬럼인지. 사용자가 바꿀 수 없게 한 컬럼(mergeable: false)은 표 전체를 꺼도 정한 대로 */
 export const isMergedColumn = (column: CombGridColumn<any>, isOn: boolean): boolean => !!column.mergeSame && (isOn || column.mergeable === false)
+
+/**
+ * 그 컬럼의 합치기를 끊는 앞쪽 컬럼: 보이는 순서로 앞에 있는, 지금 합쳐 보이는 컬럼. 앞 묶음이 끝나면 뒤 컬럼도 끊는다(같은 품목이라도 거래처가 바뀌면 다른 칸).
+ * 합치지 않는 컬럼(번호·금액)은 보지 않는다. 보면 맨 앞에 번호가 있는 표는 아무것도 합쳐지지 않는다. columns = 보이는 컬럼을 보이는 순서로
+ */
+export const mergeParents = <R>(column: CombGridColumn<R>, columns: CombGridColumn<R>[], isOn: boolean): CombGridColumn<R>[] =>
+  columns.slice(0, Math.max(0, columns.findIndex((c) => c.key === column.key))).filter((c) => isMergedColumn(c, isOn))
+
+/**
+ * 합치기를 견줄 열쇠를 만드는 함수: 이어진 두 행의 열쇠가 같으면 한 칸이다. 화면과 엑셀이 함께 쓴다.
+ * null = 합치지 않는다 (그 칸이나 앞쪽 합친 컬럼의 칸이 빈 값). all = mergeBy가 가리키는 숨은 컬럼까지
+ */
+export function mergeKeyer<R>(column: CombGridColumn<R>, columns: CombGridColumn<R>[], all: CombGridColumn<R>[], isOn: boolean): (row: R) => string | null {
+  const _chain = [...mergeParents(column, columns, isOn), column]
+  const _by = [...new Set(_chain.flatMap((c) => listOf(c.mergeBy)))].flatMap((key) => all.find((c) => c.key === key) ?? [])
+  return (row) => {
+    const _values = _chain.map((c) => cellValue(c, row))
+    if (_values.some((v) => v === null || v === undefined || v === '')) return null
+    return [..._values, ..._by.map((c) => cellValue(c, row))].map((v) => String(v ?? '')).join('\u0001')
+  }
+}
+
+/** 서버에서 엑셀을 만들 때 넘길 기준: 앞쪽 합친 컬럼과 모든 mergeBy. 값과 이것만 견주면 화면과 같다 */
+export function mergeByKeys<R>(column: CombGridColumn<R>, columns: CombGridColumn<R>[], isOn: boolean): string[] {
+  const _parents = mergeParents(column, columns, isOn)
+  return [...new Set([..._parents.map((c) => c.key), ...[..._parents, column].flatMap((c) => listOf(c.mergeBy))])].filter((key) => key !== column.key)
+}

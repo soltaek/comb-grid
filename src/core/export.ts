@@ -3,6 +3,7 @@
  * DOM을 쓰지 않는다. 표(ExportTable) → toCsv / toXlsx(xlsx.ts).
  * 서버에서 만들 때는 모양(ExportLayout)만 서버로 보내면 된다(JSON 그대로 보낼 수 있음).
  */
+import { mergeByKeys, mergeKeyer } from './columnMerge.js'
 import { cellValue } from './columns.js'
 import { dateText, optionLabel } from './edit.js'
 import { imageText } from './images.js'
@@ -33,7 +34,7 @@ export interface ExportColumn {
   comma?: boolean
   /** 같은 값 세로 병합 */
   mergeSame?: boolean
-  /** 병합 조건에 더할 칸 키 (그 칸 값도 같아야 병합) */
+  /** 병합 조건에 더할 칸 키 (그 칸 값도 같아야 병합). 앞쪽의 합친 칸도 들어 있다 */
   mergeBy?: string[]
   /** 합계 행에 넣을 계산 ('sum' 등, 서버가 전체 합계를 낼 때 씀) */
   summary?: SummaryKind
@@ -199,7 +200,8 @@ export function buildExportTable<R>(input: {
     if (c.comma === false || (_kind === 'text' && !c.value)) _column.comma = false
     if (c.mergeSame && !c.editable) {
       _column.mergeSame = true
-      if (c.mergeBy !== undefined) _column.mergeBy = Array.isArray(c.mergeBy) ? [...c.mergeBy] : [c.mergeBy]
+      const _by = mergeByKeys(c, input.columns, true)
+      if (_by.length) _column.mergeBy = _by
     }
     if (typeof c.summary === 'string') _column.summary = c.summary
     return _column
@@ -211,17 +213,11 @@ export function buildExportTable<R>(input: {
     return exportCellOf(_sum === undefined ? c : { ...c, exportValue: () => _sum }, row)
   }))
 
-  // 같은 값 세로 병합: 화면과 같은 규칙(빈 값은 안 합침, mergeBy 칸 값도 같아야)
+  // 같은 값 세로 병합: 화면과 같은 규칙(빈 값은 안 합침, 앞쪽 합친 칸과 mergeBy 칸 값도 같아야)
   const _merges: ExportMerge[] = []
   _defs.forEach((column, colIndex) => {
     if (!_columns[colIndex].mergeSame) return
-    const _by = column.mergeBy === undefined ? [] : Array.isArray(column.mergeBy) ? column.mergeBy : [column.mergeBy]
-    const _byColumns = _by.map((key) => input.allColumns.find((c) => c.key === key)).filter((c): c is CombGridColumn<R> => !!c)
-    const _keyOf = (row: R) => {
-      const _value = cellValue(column, row)
-      if (_value === null || _value === undefined || _value === '') return null
-      return [_value, ..._byColumns.map((c) => cellValue(c, row))].map((v) => String(v ?? '')).join('\u0001')
-    }
+    const _keyOf = mergeKeyer(column, input.columns, input.allColumns, true)
     let _start = 0
     let _startKey: string | null = null
     const _close = (end: number) => {
