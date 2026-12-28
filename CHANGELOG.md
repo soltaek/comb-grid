@@ -19,6 +19,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Fixed
 
+- A merged group much longer than the screen looked empty where it starts, because its text was centered below the visible part. Groups longer than half of the visible rows area now start their text at the top, also in columns with `valign: 'middle'`. Short groups keep their alignment.
 - With whole-page scrolling, moving up with the arrow keys could leave the cell hidden under the floating header.
 - With whole-page scrolling, selecting rows by dragging past the edge of the screen did not scroll.
 - *Freeze rows* did nothing when the first rows shared one long merged cell.

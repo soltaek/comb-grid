@@ -12,7 +12,7 @@ _dom.window.HTMLDialogElement.prototype.showModal ??= function () { this.open = 
 _dom.window.HTMLDialogElement.prototype.close ??= function () { this.open = false }
 globalThis.CSS ??= { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }
 Object.defineProperty(_dom.window.HTMLElement.prototype, 'clientHeight', { get() { return this.classList.contains('cg-scroll') ? 600 : 0 }, configurable: true })
-const heightOf = (el) => (el.tagName === 'TR' ? (el.classList.contains('cg-pad') ? parseFloat(el.cells[0].style.height) || 0 : 30) : 0)
+const heightOf = (el) => (el.tagName === 'TR' ? (el.classList.contains('cg-pad') ? parseFloat(el.cells[0].style.height) || 0 : 30) : el.classList.contains('cg-merged') ? el.rowSpan * 30 : 0)
 Object.defineProperty(_dom.window.HTMLElement.prototype, 'offsetHeight', { get() { return heightOf(this) }, configurable: true })
 Object.defineProperty(_dom.window.HTMLElement.prototype, 'offsetTop', { get() { return this.tagName === 'TR' && this.parentElement ? [...this.parentElement.rows].slice(0, this.sectionRowIndex).reduce((sum, tr) => sum + heightOf(tr), 0) : 0 }, configurable: true })
 Object.defineProperty(_dom.window.HTMLElement.prototype, 'scrollHeight', { get() { return this.classList.contains('cg-scroll') ? [...this.querySelectorAll('tr')].reduce((sum, tr) => sum + heightOf(tr), 0) : 0 }, configurable: true })
@@ -114,6 +114,20 @@ test('합친 칸은 고정선에서 나누고, 고정한 묶음을 멀리 있는
   assert.equal(_span('r1'), frozen().length)
   grid.setFreezeRows(0)
   assert.ok(_span('r1') > 10)
+})
+
+test('긴 묶음의 글자는 위에서 시작하고, 어디로 스크롤해도 그대로. 짧은 묶음은 가운데', async () => {
+  const _columns = [{ key: 'name', title: '이름' }, { key: 'kind', title: '종류', mergeSame: true }]
+  const _long = makeGrid({ rows: rowsOf(5000, (i) => `묶음${Math.floor(i / 40)}`), columns: _columns, defaultFreezeRows: 0 })
+  const _cells = (host) => [...host.querySelectorAll('tbody td.cg-merged')].map((td) => td.classList.contains('cg-merged-long'))
+  for (const _top of [0, 1000, 1170, 60000, 0]) { // 그린 범위에 묶음이 몇 행만 걸쳐도 묶음 전체로 정한다
+    await _long.to(_top)
+    assert.ok(_cells(_long.host).length > 0 && _cells(_long.host).every(Boolean), `자리 ${_top}`)
+  }
+  _long.grid.setMerge(false)
+  assert.equal(_long.host.querySelector('.cg-merged-long'), null)
+  const _short = makeGrid({ rows: rowsOf(5000, (i) => `묶음${Math.floor(i / 3)}`), columns: _columns, defaultFreezeRows: 0 })
+  assert.ok(_cells(_short.host).length > 5 && !_cells(_short.host).some(Boolean))
 })
 
 test('번호로 찾아간 행이 고정한 행에 가리지 않고, 고정한 행으로 가면 스크롤하지 않는다', async () => {

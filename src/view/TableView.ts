@@ -1575,6 +1575,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.layoutHeadRows()
     this.layoutFreeze()
     this.layoutRowFreeze()
+    this.layoutMerged()
     this.syncGroupNames()
     const _map = this.columnMap
     if (_map && _cardMode) queueMicrotask(() => _map.close()) // 닫으면 새 컬럼을 본 것으로 저장하며 다시 그릴 수 있다
@@ -2017,6 +2018,55 @@ export class TableView<R = AnyRow> implements View<R> {
     })
   }
 
+  /**
+   * 보이는 높이의 절반보다 긴 묶음은 글자를 위에서 시작한다. 가운데 두면 묶음이 시작하는 곳에서 글자가 화면 밖이라 빈칸으로 보인다
+   * (따라오기는 글자를 아래로만 옮긴다). 짧은 묶음은 정한 세로 맞춤 그대로
+   */
+  private layoutMerged(): void {
+    const _state = this.lastRender?.state
+    if (!_state || this.isCardMode) return
+    const _cells = [...this.table.querySelectorAll<HTMLTableCellElement>('tbody td:is(.cg-merged, .cg-merged-long)')]
+    if (!_cells.length) return
+    const _foot = this.isFootSticky(_state) ? this.table.tFoot?.offsetHeight ?? 0 : 0
+    const _half = (this.rowScroll.height - (this.table.tHead?.offsetHeight ?? 0) - this.frozenHeight - _foot) / 2
+    if (_half <= 0) return // 숨겨져 있어 못 잰다
+    const _isLong = _cells.map((td) => td.classList.contains('cg-merged')
+      && !td.parentElement!.classList.contains('cg-frozen-row') // 고정한 칸은 늘 다 보인다
+      && !!td.querySelector(':scope > :is(.cg-merge-text, .cg-lines)') // 따라오지 않는 칸(개발자가 그린 것)은 그대로
+      && this.isMergeOver(_state, td, _half))
+    if (_isLong.some(Boolean)) {
+      const _plain = this.table.querySelector('tbody td.cg-td:not(.cg-merged)')
+      if (_plain) this.table.style.setProperty('--cg-cell-top', getComputedStyle(_plain).paddingTop)
+    }
+    let _isChanged = false
+    _cells.forEach((td, i) => {
+      if (td.classList.contains('cg-merged-long') === _isLong[i]) return
+      td.classList.toggle('cg-merged-long', _isLong[i])
+      _isChanged = true
+    })
+    if (_isChanged && !this.rowScroll.isInner) this.updateFloating()
+  }
+
+  /** 묶음이 height보다 긴지. 보이는 행만 그리는 표는 안 그린 행까지 센다: 그린 만큼만 재면 스크롤할 때 글자 자리가 바뀐다 */
+  private isMergeOver(state: ViewState<R>, td: HTMLTableCellElement, height: number): boolean {
+    let _height = td.offsetHeight
+    if (_height > height || !this.virtualWindow.isOn) return _height > height
+    const { column: _column } = this.resolvedVisible[Number(td.dataset.col)] ?? {}
+    if (!_column) return false
+    const _by = this.mergeByColumns(state, _column)
+    const _first = Number((td.parentElement as HTMLElement).dataset.row)
+    const _key = this.mergeKeyOf(_column, _by, state.rows[_first])
+    const _isSame = (line: number) => {
+      const _index = this.lines ? this.lines.at[line] : line
+      return _index !== undefined && _index >= 0 && _index < state.rows.length && this.mergeKeyOf(_column, _by, state.rows[_index]) === _key
+    }
+    const _line = this.lineOfRow(_first)
+    const _cut = Math.max(this.mergeCut, this.virtualWindow.frozen)
+    for (let at = _line - 1; at >= _cut && _height <= height && _isSame(at); at--) _height += this.lineHeights.heightOf(at)
+    for (let at = _line + td.rowSpan; _height <= height && _isSame(at); at++) _height += this.lineHeights.heightOf(at)
+    return _height > height
+  }
+
   private mergeByColumns(state: ViewState<R>, column: CombGridColumn<R>): CombGridColumn<R>[] {
     const _by = column.mergeBy === undefined ? [] : Array.isArray(column.mergeBy) ? column.mergeBy : [column.mergeBy]
     return _by.map((key) => state.columns.find((c) => c.column.key === key)?.column).filter((c): c is CombGridColumn<R> => !!c)
@@ -2265,6 +2315,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.restoreFocus(_focus)
     this.layoutFreeze()
     this.layoutRowFreeze()
+    this.layoutMerged()
     this.handlers.rendered()
   }
 
@@ -3581,6 +3632,7 @@ export class TableView<R = AnyRow> implements View<R> {
       if (this.fitted.isPending) this.applyFit()
       this.layoutFreeze(true)
       this.layoutRowFreeze()
+      this.layoutMerged()
       this.updateFloating()
       this.syncGroupNames()
       this.columnMap?.sync()
