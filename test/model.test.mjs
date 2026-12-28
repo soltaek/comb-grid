@@ -701,6 +701,11 @@ test('플러그인: 한 번만 붙고 destroy 때 거꾸로 떼며, 본체는 sh
   const { exports } = JSON.parse(fs.readFileSync('package.json', 'utf8'))
   const { sheet, SHEET_PLUGIN } = await import('../dist/sheet/index.js')
   const { list, LIST_PLUGIN } = await import('../dist/list/index.js')
+  // 편집 모드: 본체에는 연결 자리만 있다
+  const editImports = /^\s*(import|export)\b[^\n]*from\s+['"][^'"]*\/edit\/[^'"]*['"]/m
+  assert.deepEqual(walk('src').filter((f) => f.endsWith('.ts') && !f.split(path.sep).includes('edit')).filter((f) => editImports.test(fs.readFileSync(f, 'utf8'))), [])
+  assert.ok(!fs.readFileSync('dist/comb-grid.iife.js', 'utf8').includes('cg-edit-line-input'), '본체 번들에 edit 코드가 없어야 함')
+  assert.ok(fs.existsSync(exports['./edit'].default) && fs.existsSync(exports['./edit'].types))
   for (const { folder, plugin, name, mark } of [
     { folder: 'sheet', plugin: sheet(), name: SHEET_PLUGIN, mark: 'cg-spreadsheet' },
     { folder: 'list', plugin: list(), name: LIST_PLUGIN, mark: 'cg-list' },

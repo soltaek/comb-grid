@@ -133,7 +133,7 @@ test('디버그: 못 그린 까닭을 남기고, 숫자는 values를 켰을 때�
     assert.match(hidden, /n 막대 그림/)
     assert.match(hidden, /z 막대 못 그림 \(숫자가 없거나 모두 0\)/)
     assert.match(hidden, /t 작은 선 못 그림 \(값이 배열이 아닌 행 1\)/)
-    assert.doesNotMatch(hidden, /77/)
+    assert.doesNotMatch(hidden, /~ 77/) // 기록의 시각에 77이 들어갈 수 있다
     assert.match(read(true), /n 막대 0 ~ 77/)
   } finally { console.warn = log; console.log = info }
 })

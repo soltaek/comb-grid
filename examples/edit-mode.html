@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CombGrid — 편집 모드, 행·컬럼 추가 예제</title>
+  <title>CombGrid — 편집 모드 예제</title>
   <link rel="stylesheet" href="../src/comb-grid.css">
   <style>
     body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
@@ -16,7 +16,7 @@
 <main>
   <!-- comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 -->
   <h1>편집 모드</h1>
-  <p class="muted">평소에는 보기만 합니다. 표 위의 [편집]을 누르면 고칠 수 있고, [저장]은 바뀐 행을 한꺼번에 넘기고, [취소]는 편집 전으로 돌아갑니다. 편집 중에는 [행 추가]와 [컬럼 추가]도 나옵니다(머리글 ⋮에도 있음). 저장은 흉내만 냅니다(0.8초).</p>
+  <p class="muted">평소에는 보기만 합니다. [편집 모드]를 누르면 셀을 한 번 눌러 고치고, 표 위의 긴 입력창에서도 고칠 수 있습니다. [저장]은 바뀐 것을 한꺼번에 넘기고, [취소]는 켰을 때로 돌아갑니다. 켜져 있는 동안 [행 추가]와 [컬럼 추가]도 나옵니다. 저장은 흉내만 냅니다(0.8초).</p>
   <div class="bar">
     <label><input type="checkbox" id="fail"> 저장 실패 흉내</label>
   </div>
@@ -26,19 +26,16 @@
 </main>
 <script type="module">
   import { CombGrid } from '../dist/index.js'
+  import { edit, editOf } from '../dist/edit/index.js'
 
   let seq = 0
   const $ = (id) => document.getElementById(id)
   const grid = new CombGrid($('grid'), {
     rowKey: 'id',
-    editMode: true,
     trackChanges: true,
-    columnAdd: true,
-    toolbar: ['addRow', 'addColumn', 'filter', 'columns', 'settings'],
+    toolbar: ['filter', 'columns', 'settings'],
     search: true,
     toolbarStart: '품목',
-    rowNumbers: true,
-    rowEditMenu: true,
     cardView: 560,
     createRow: () => ({ id: `n${++seq}`, item: '', qty: null, price: null, due: null, state: null, urgent: false }),
     rows: [
@@ -55,13 +52,19 @@
       { key: 'state', title: '상태', editable: true, editor: 'select', options: [{ value: 'OPEN', label: '진행' }, { value: 'DONE', label: '완료' }], width: 100 },
       { key: 'urgent', title: '긴급', editable: true, editor: 'checkbox', width: 70 },
     ],
-    onEditSave: async (changes) => {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      if ($('fail').checked) throw new Error('저장 실패 흉내')
-      $('out').textContent = JSON.stringify(changes, null, 2)
-    },
+    plugins: [edit({
+      rowEdit: true,
+      columnAdd: true,
+      onSave: async (changes) => {
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        if ($('fail').checked) throw new Error('저장 실패 흉내')
+        $('out').textContent = JSON.stringify(changes, null, 2)
+      },
+    })],
   })
   window.grid = grid
+  window.mode = editOf(grid)
+  window.ready = true
 </script>
 </body>
 </html>

@@ -30,22 +30,15 @@ export type IconName =
   | 'hide'
   | 'pin'
   | 'undo'
-  | 'edit'
-  | 'addRow'
-  | 'addColumn'
   | 'bold' | 'italic' | 'alignLeft' | 'alignCenter' | 'alignRight'
 
 /** 아이콘 안쪽 그림 (svg 태그 안). 바깥 svg는 icon()이 붙인다 */
 const BUILT_IN: Record<IconName, string> = {
   menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
   // hash
-  addRow: '<rect x="4" y="4" width="16" height="8" rx="1"/><path d="M12 4v8"/><path d="M12 15v6"/><path d="M9 18h6"/>',
-  addColumn: '<rect x="4" y="4" width="8" height="16" rx="1"/><path d="M4 12h8"/><path d="M15 12h6"/><path d="M18 9v6"/>',
   goRow: '<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>',
   // pin
   pin: '<path d="M12 17v5"/><path d="M9 10.8V4h6v6.8l3 3.2v3H6v-3z"/>',
-  // pencil
-  edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   // undo-2
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   // bold, italic, text-align-start·center·end

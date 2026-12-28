@@ -1,4 +1,16 @@
-import type { AddedColumn, AddedColumnType, AnyRow, CombGridColumn } from './types.js'
+import type { AnyRow, CombGridColumn } from '../core/types.js'
+
+/** 사용자가 더한 컬럼의 종류 */
+export type AddedColumnType = 'text' | 'number' | 'date' | 'checkbox'
+
+/** 사용자가 더한 컬럼 (저장할 수 있는 JSON). 값은 행의 key 필드에 들어간다 */
+export interface AddedColumn {
+  key: string
+  title: string
+  type: AddedColumnType
+  /** 이 컬럼 바로 뒤에 놓는다. 없거나 그 컬럼이 없어졌으면 맨 끝 */
+  after?: string
+}
 
 export const ADDED_TYPES: readonly AddedColumnType[] = ['text', 'number', 'date', 'checkbox']
 /** 사용자가 적는 컬럼 이름의 최대 글자 수 */

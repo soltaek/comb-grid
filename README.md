@@ -154,7 +154,7 @@ Clicking a selection cell never fires `rowClick`. Selection columns stay first a
 
 ## Data grid: editing and Excel paste
 
-Mark columns `editable` and users edit in place (for a grid that is read-only until the user presses *Edit*, see [Edit mode](#edit-mode-next-version)): double-click, Enter, F2 or just start typing (a tap on phones). Enter commits and moves down, Tab moves right, Esc cancels.
+Mark columns `editable` and users edit in place (for a grid with an on/off edit mode and a Save button, see [Edit mode](#edit-mode-comb-gridedit)): double-click, Enter, F2 or just start typing (a tap on phones). Enter commits and moves down, Tab moves right, Esc cancels.
 
 ```js
 const grid = new CombGrid(el, {
@@ -171,7 +171,8 @@ const grid = new CombGrid(el, {
   ],
 })
 grid.validate()      // marks invalid cells, returns [{ rowKey, colKey, message }]
-grid.getChanges()    // { added, modified, removed } since load / acceptChanges()
+grid.getChanges()    // { added, modified, removed } rows since load / acceptChanges()
+grid.getChangeList() // the same with keys, and old and new values per cell
 grid.setRows(data, { reset: true })   // newly loaded: start change tracking over
 ```
 
@@ -181,44 +182,63 @@ Copy a range in Excel, click a cell and press Ctrl+V: cells fill from there and 
 
 Pasting 100+ lines (`pastePreview`) first shows which Excel column goes where and the first rows, with Paste / Cancel. Server-side row errors after saving: `grid.setErrors([{ rowKey, colKey, message }])`. Date cells have a calendar button (Alt+↓); select lists longer than 10 become type-to-search.
 
-### Edit mode (next version)
+### Saving edits
 
-With `editMode: true` the grid is read-only until the user presses **Edit** above it. **Save** hands over all changed rows at once, **Cancel** puts back the rows as they were when editing started (it asks first when rows have changed). Without the option nothing changes: `editable` cells are edited in place.
-
-```js
-new CombGrid(el, {
-  rowKey: 'id', rows, columns, editMode: true,
-  onEditSave: async ({ added, modified, removed }) => {
-    const res = await api.save({ added, modified, removed })
-    return res.errors   // nothing = saved · [{ rowKey, colKey, message }] or false = not saved, keep editing
-  },
-})
-```
-
-- Save checks the changed rows first. An invalid cell stops it and gets the focus; `onEditSave` is not called. Untouched rows are not checked. With no changes it just leaves editing.
-- While `onEditSave` runs, cells and buttons are locked. If it throws, a message is shown, the error goes to the console and the edits stay.
-- `isEditing()`, `startEdit()`, `cancelEdit()` (does not ask) and `await saveEdit()` (true when saved; passes on what `onEditSave` throws) do the same from code. `onEditModeChange` / `editModeChange` gives `{ editing, reason: 'start' | 'save' | 'cancel', changes }`.
-- `onRowsChange` still fires for each edit; its reason is `'cancel'` when Cancel puts the rows back. Undo does not reach past the start of editing.
-- The buttons stay visible when the toolbar is hidden. `readOnly: true` removes them. Web component: `<comb-grid edit-mode>`, with `onEditSave` in `options`.
-
-### Adding rows and columns (next version)
+Save each edit as it happens, or everything at once from your own button (since 0.4.1):
 
 ```js
+// 1. as it happens: when a cell editor closes, on paste, on clear …
 new CombGrid(el, {
   rowKey: 'id', rows, columns,
-  toolbar: ['addRow', 'addColumn', 'settings'],
-  columnAdd: true,                       // users may add, rename and delete their own columns
-  addedColumns: saved,                   // the list you stored: [{ key, title, type, after }]
-  onAddedColumnsChange: (list) => store(list),
+  onCellChange: async (changes) => {        // [{ rowKey, row, column, oldValue, value }]
+    await api.update(changes.map((c) => ({ id: c.rowKey, field: c.column.key, value: c.value })))
+    grid.acceptChanges(changes.map((c) => c.rowKey))   // only these rows are saved
+  },
+  onRowsRemove: (rows) => api.remove(rows.filter((r) => !r.isNew).map((r) => r.rowKey)),
 })
+
+// 2. all at once
+const { added, modified, removed } = grid.getChangeList()
+// added, removed: [{ rowKey, row }] · modified: [{ rowKey, oldRow, row, cells: [{ key, oldValue, value }] }]
+await api.save({ added, modified, removed })
+grid.acceptChanges()
 ```
 
-- `'addRow'` adds a row below the picked rows or the current cell (else at the end) and moves to its first editable cell. `createRow` makes the row. The right-click menu on row numbers has the same with `rowEditMenu: true`.
-- `'addColumn'` and the header ⋮ menu ask for a name and a type (`text`, `number`, `date`, `checkbox`). Only added columns can be renamed or deleted; the columns you define stay as they are.
-- Values are stored in the row under the column's `key` (`col1`, `col2` …). Deleting a column leaves those values in the rows, so your server decides whether to drop them.
-- The grid holds the list. Passing the same `addedColumns` again (a re-render) keeps what the user added; passing it with a new `rowsVersion`, or `setAddedColumns(list)`, replaces it.
-- With `editMode`, both work only while editing. When the columns changed, `onEditSave` gets the whole list as `changes.columns`, and Cancel puts the columns back.
-- From code: `addColumn({ title, type, after })`, `renameColumn(key, title)`, `removeColumn(key)`, `getAddedColumns()`. Ctrl+Z undoes rows and values, not columns.
+- `onRowsRemove(rows)` gets `[{ rowKey, row, isNew }]` right after rows are removed. Return `false`, throw or reject when the server refused: the rows go back where they were, and a message is shown. Otherwise they count as deleted: undo does not bring them back and `getChangeList()` leaves them out. Without the option, removed rows wait in `getChangeList().removed`.
+- `acceptChanges(keys)` marks only those rows as saved. A row whose key itself was edited is listed as the old key removed and the new key added.
+
+### Edit mode (`comb-grid/edit`)
+
+For grids that are mostly read, loaded separately (since 0.4.1). The toolbar gets an **Edit mode** button. While it is off, nothing can be changed. While it is on, one click opens a cell with its text selected, a long input above the table shows and edits the current cell, and edits are collected until **Save**.
+
+```js
+import { edit, editOf } from 'comb-grid/edit'
+
+const grid = new CombGrid(el, {
+  rowKey: 'id', rows, columns,             // columns decide what can be edited, with `editable`
+  plugins: [edit({
+    onSave: async (changes) => {           // the shape of getChangeList()
+      const res = await api.save(changes)
+      return res.errors                    // nothing = saved · [{ rowKey, colKey, message }] or false = not saved
+    },
+    rowEdit: true,                         // Add row, and add / duplicate / delete in the row number menu
+    columnAdd: true,                       // users may add, rename and delete their own columns
+    addedColumns: saved,                   // the list you stored: [{ key, title, type, after }]
+  })],
+})
+editOf(grid).start()                       // isOn, start, stop, save, cancel, hasChanges, addColumn …
+```
+
+- **Save** checks the changed rows first; an invalid cell stops it and gets the focus. Cells are locked while `onSave` runs. If it throws, a message is shown, the error goes to the console and the edits stay. Edit mode stays on after saving.
+- **Cancel** asks, then puts back the rows as they were when edit mode was turned on or last saved. Turning edit mode off with unsaved changes asks: save, discard or keep editing.
+- Deleted rows also wait for Save; `onRowsRemove` is not called. `onRowsChange` still fires for each edit, with the reason `'cancel'` when Cancel puts the rows back.
+- A click that opens a cell does not fire `onRowClick` or `onCellClick`. Drag and Shift+click still select a range. Row numbers are always shown.
+- In the long input, Enter saves the cell and moves on, Alt+Enter starts a new line, Esc cancels. It takes no formulas. Phones have no long input: use the card's edit sheet.
+- **Add row** goes below the picked rows or the current cell, else at the end. `createRow` makes the row.
+- **Add column** and the header ⋮ menu ask for a name and a type (`text`, `number`, `date`, `checkbox`). Double-click the header of an added column to rename it. Columns you define cannot be renamed or deleted.
+- Values of added columns are stored in the row under the column's `key` (`col1`, `col2` …). Deleting a column leaves those values in the rows, so your server decides whether to drop them. When the columns changed, `onSave` gets the whole list as `changes.columns`; `onAddedColumnsChange(list, reason)` tells you right away. Ctrl+Z undoes rows and values, not columns.
+- Passing the same `addedColumns` again (a re-render) keeps what the user added; passing it with a new `rowsVersion` replaces it. In React and Vue, `plugins: [edit({ ... })]` may be created on every render.
+- Script tag: `comb-grid.edit.iife.js` after the grid's own file, then `CombGridEdit.edit({ ... })`. Wording: `texts: { mode: 'Edit' }`.
 
 ### Cell events (since 0.2.0)
 
@@ -236,7 +256,7 @@ new CombGrid(el, {
 new CombGrid(el, { rowKey: 'id', rows, columns, select: 'row', onRowDblClick: (row) => choose(row) })
 ```
 
-Examples: `examples/plain.html` (list), `examples/datagrid.html` (editing), `examples/edit-mode.html` (Edit / Save / Cancel), `examples/element.html` (single script / web component), `examples/react.html` (React, build with `npm run example:react`).
+Examples: `examples/plain.html` (list), `examples/datagrid.html` (editing), `examples/edit-mode.html` (edit mode with Save / Cancel), `examples/element.html` (single script / web component), `examples/react.html` (React, build with `npm run example:react`).
 
 ## Column types and button columns
 
@@ -392,7 +412,7 @@ A table's look is saved with its other settings (`settingsId`, `settings`). Pres
 - `rowHref: (row) => url` makes rows behave like links: Ctrl/⌘+click (except in `rows` / `cells`, where Ctrl+click adds to the selection) or middle-click opens a new tab.
 - **Quick copy**: Alt+click copies a cell, Alt+Shift+click a row, Alt+double-click selects a cell's text. Double-click and **hold** (mouse only; on phones use the system long-press copy): at 700 ms the whole cell text is selected, at 1300 ms it is copied. *Why 700 and 1300? Both are primes. The author's first program printed primes, and 13 felt just right.* Ctrl+Space selects the column, Shift+Space the row.
 - Excel keys: Ctrl+arrows, Ctrl+Shift+arrows, Ctrl+D / Ctrl+R (fill), Ctrl+Enter (fill the range), Ctrl+; (today).
-- **Picking rows by number** (`rowPick`, on by default in grids with `rowNumbers`): click, drag, Shift+click or Ctrl+click the row numbers. A small button bar and a right-click menu then copy, strike out, color or export those rows. This is separate from checkbox selection. `rowMenu: (rows, keys) => [{ label, run(rows, keys) }]` adds items; `rowEditMenu: true` adds *add*, *duplicate* and *remove* on editable grids. `getPickedRows()`, `setPickedRows(keys)`, `rowPickChange`. Colors: `setRowColor(keys, 'yellow' | 'green' | 'red' | null)`, `getRowColors()`, saved per user like the strikethrough.
+- **Picking rows by number** (`rowPick`, on by default in grids with `rowNumbers`): click, drag, Shift+click or Ctrl+click the row numbers. A small button bar and a right-click menu then copy, strike out, color or export those rows. This is separate from checkbox selection. `rowMenu: (rows, keys) => [{ label, run(rows, keys) }]` adds items; [edit mode](#edit-mode-comb-gridedit) adds *add*, *duplicate* and *delete* with `rowEdit: true`. `getPickedRows()`, `setPickedRows(keys)`, `rowPickChange`. Colors: `setRowColor(keys, 'yellow' | 'green' | 'red' | null)`, `getRowColors()`, saved per user like the strikethrough.
 - **Go to a row number** (`rowGo`, on by default with `rowNumbers`): Ctrl+G, the right-click menu of the row numbers, or a toolbar button (`toolbar: ['goRow']`). Numbers on other pages work too. `goToRow(no)` does the same from code.
 - **Keeping rows on top** (`rowKeep`, on by default with `rowPick`): double-click a row number, or drag it up to the header, and the row stays under the header while the rest scrolls, up to half of the table height. Kept rows are not saved, and their cells cannot be edited there. Not available in trees, row groups and cards. `getKeptRows()`, `setKeptRows(keys)`, `rowKeepChange`.
 - **Strikethrough** (Ctrl+5, as in Excel): users strike out rows they have finished. Saved per user by row key, so it survives paging and sorting (`marks: false` to turn off, `markChange` / `onMarkChange` to store it in your own database).
@@ -545,7 +565,7 @@ Names: `columns`, `settings`, `filter`, `download`, `chevronRight`, `chevronLeft
 
 ## Plugins
 
-Features that don't belong in a general-purpose grid plug in from outside: `new CombGrid(el, { ..., plugins: [myPlugin] })`, where a plugin is `{ name, install(grid, host) }` and `install` may return a cleanup function (called on `destroy()`, in reverse order). The same name attaches once; check with `grid.hasPlugin(name)`. Spreadsheet features (formulas and the like) will live in their own entry point this way, so grids that don't use them never load that code.
+Features that don't belong in a general-purpose grid plug in from outside: `new CombGrid(el, { ..., plugins: [myPlugin] })`, where a plugin is `{ name, install(grid, host) }` and `install` may return a cleanup function (called on `destroy()`, in reverse order). The same name attaches once; when a new object with that name comes through `setOptions()`, the attached plugin's optional `update(next, grid)` is called so it can take new callbacks. Check with `grid.hasPlugin(name)`. Spreadsheet features (formulas and the like) will live in their own entry point this way, so grids that don't use them never load that code.
 
 ## User manual
 

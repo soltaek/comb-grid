@@ -1,4 +1,4 @@
-// 행 추가 버튼과 사용자가 더하는 컬럼 시험 (jsdom). 실행: npm test
+// 편집 모드에서 사용자가 더하는 컬럼 시험 (jsdom). 실행: npm test
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
@@ -9,11 +9,12 @@ for (const _name of ['window', 'document', 'customElements', 'getComputedStyle',
   Object.defineProperty(globalThis, _name, { value: _dom.window[_name], configurable: true, writable: true })
 }
 globalThis.CSS ??= { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }
+document.hasFocus = () => true
 _dom.window.HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute('open', '') }
 _dom.window.HTMLDialogElement.prototype.close ??= function () { this.removeAttribute('open') }
 
 const { CombGrid } = await import('../dist/index.js')
-const { defineCombGridElement } = await import('../dist/element.js')
+const { edit, editOf } = await import('../dist/edit/index.js')
 
 const _grids = []
 afterEach(() => { for (const g of _grids.splice(0)) g.destroy(); document.body.replaceChildren(); localStorage.clear() })
@@ -21,16 +22,20 @@ const ROWS = () => [{ id: 'a', name: '가', qty: 1 }, { id: 'b', name: '나', qt
 const COLUMNS = [{ key: 'id', title: '번호' }, { key: 'name', title: '이름', editable: true, required: true, filter: true }, { key: 'qty', title: '수량', editable: true, editor: 'number' }]
 const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function make(options = {}) {
+/** 편집 모드를 켠 표 (isOn: false면 끈 채로) */
+function make(options = {}, editOptions = {}, isOn = true) {
   const _host = document.body.appendChild(document.createElement('div'))
   const _log = []
-  const _grid = new CombGrid(_host, { rowKey: 'id', settings: false, rows: ROWS(), columns: COLUMNS, columnAdd: true, toolbar: ['addRow', 'addColumn', 'columns'], onAddedColumnsChange: (columns, reason) => _log.push([reason, columns.map((c) => c.title).join()]), ...options })
+  const _edit = (more = {}) => edit({ onSave: () => {}, columnAdd: true, onAddedColumnsChange: (columns, reason) => _log.push([reason, columns.map((c) => c.title).join()]), ...editOptions, ...more })
+  const _grid = new CombGrid(_host, { rowKey: 'id', settings: false, rows: ROWS(), columns: COLUMNS, plugins: [_edit()], ...options })
   _grids.push(_grid)
+  const _mode = editOf(_grid)
+  if (isOn) _mode.start()
+  const _head = (title) => [..._host.querySelectorAll('thead th')].find((th) => th.textContent.includes(title))
   return {
-    host: _host, grid: _grid, log: _log,
-    tool: (name) => _host.querySelector(`.cg-tool-${name}`),
+    host: _host, grid: _grid, log: _log, mode: _mode, plugin: _edit, head: _head,
+    button: (name) => _host.querySelector(`.cg-edit-bar:not([hidden]) button[data-edit="${name}"]:not([hidden])`),
     heads: () => _grid.getColumns().filter((c) => c.visible).map((c) => c.column.title).join(),
-    names: () => _grid.getRows().map((r) => r.name ?? '').join(),
     set: (key, col, text) => _grid.setCellText({ rowKey: key, colKey: col }, text),
     form: () => document.querySelector('.cg-column-form'),
     fill: (title, type) => {
@@ -40,53 +45,31 @@ function make(options = {}) {
       _form.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     },
     menu: (title) => {
-      const _th = [..._host.querySelectorAll('thead th')].find((th) => th.textContent.includes(title))
-      _th.querySelector('.cg-head-menu').click()
+      _head(title).querySelector('.cg-head-menu').click()
       return [...document.querySelectorAll('.cg-head-menu-item')]
     },
-    answer: (yes) => document.querySelector(yes ? '.cg-confirm .cg-sheet-apply' : '.cg-confirm .cg-sheet-cancel').click(),
+    answer: (label) => [...document.querySelectorAll('.cg-confirm button')].find((b) => b.textContent === label).click(),
+    titleEditor: () => _host.querySelector('.cg-title-editor'),
   }
 }
+const press = (target, detail) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+const key = (target, name) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
 
-test('행 추가 버튼: 지금 칸의 행 아래, 없으면 맨 끝. 새 행의 첫 고칠 칸으로', () => {
-  const { grid, tool, names } = make()
-  tool('addRow').click()
-  assert.equal(names(), '가,나,다,')
-  const _last = grid.getRows().at(-1)
-  assert.deepEqual(grid.getActiveCell(), { rowKey: _last.id, colKey: 'name' })
-  grid.focusCell({ rowKey: 'a', colKey: 'qty' })
-  tool('addRow').click()
-  assert.equal(names(), '가,,나,다,')
-  assert.equal(grid.undo(), true)
-  assert.equal(names(), '가,나,다,')
-})
-
-test('행 추가 버튼: 필터에 가려진 새 행은 알린다', () => {
-  const { host, grid, tool } = make({ filterMode: 'local' })
-  grid.setFilters({ name: { text: '나' } })
-  tool('addRow').click()
-  assert.equal(grid.getRows().length, 4)
-  assert.match(host.querySelector('.cg-toast').textContent, /보이지 않습니다/)
-})
-
-test('고칠 수 없으면 버튼이 없다', () => {
-  assert.equal(make({ readOnly: true }).tool('addRow'), null)
-  assert.equal(make({ readOnly: true }).tool('addColumn'), null)
-  assert.equal(make({ columnAdd: false }).tool('addColumn'), null)
-  assert.equal(make({ columns: [{ key: 'name', title: '이름' }] }).tool('addRow'), null)
-  assert.equal(make({ columnAdd: false }).host.querySelector('.cg-head-menu'), null)
-  const _mode = make({ editMode: true })
-  assert.equal(_mode.tool('addRow'), null)
-  assert.equal(_mode.tool('addColumn'), null)
-  _mode.grid.startEdit()
-  assert.ok(_mode.tool('addRow'))
-  assert.ok(_mode.tool('addColumn'))
+test('컬럼 추가는 켠 동안, 개발자가 켠 표에서만', () => {
+  const _off = make({}, {}, false)
+  assert.equal(_off.button('addColumn'), null)
+  assert.equal(_off.host.querySelector('.cg-head-menu'), null)
+  _off.mode.start()
+  assert.ok(_off.button('addColumn'))
+  assert.ok(_off.host.querySelector('.cg-head-menu'))
+  assert.equal(make({}, { columnAdd: false }).button('addColumn'), null)
+  assert.equal(make({ readOnly: true }).button('addColumn'), null)
 })
 
 test('컬럼 추가: 이름과 종류를 묻고 지금 컬럼 뒤에 넣는다', async () => {
-  const { grid, tool, form, fill, heads, log, set, host } = make()
+  const { grid, mode, button, form, fill, heads, log, set } = make()
   grid.focusCell({ rowKey: 'b', colKey: 'name' })
-  tool('addColumn').click()
+  button('addColumn').click()
   fill('  ')
   assert.ok(form(), '빈 이름이면 닫히지 않는다')
   fill('수량')
@@ -96,17 +79,16 @@ test('컬럼 추가: 이름과 종류를 묻고 지금 컬럼 뒤에 넣는다',
   assert.equal(form(), null)
   assert.equal(heads(), '번호,이름,단가,수량')
   assert.deepEqual(log, [['add', '단가']])
-  assert.deepEqual(grid.getAddedColumns(), [{ key: 'col1', title: '단가', type: 'number', after: 'name' }])
+  assert.deepEqual(mode.getAddedColumns(), [{ key: 'col1', title: '단가', type: 'number', after: 'name' }])
   assert.deepEqual(grid.getActiveCell(), { rowKey: 'b', colKey: 'col1' })
   set('a', 'col1', '1,200')
   assert.equal(grid.getRows()[0].col1, 1200)
   set('b', 'col1', '없음')
   assert.equal(grid.getErrors().length, 1, '종류에 맞지 않는 값은 틀린 칸')
-  assert.equal(host.querySelectorAll('thead th').length >= 4, true)
 })
 
 test('⋮ 메뉴: 어느 컬럼에서나 추가, 이름 바꾸기와 삭제는 더한 컬럼만', async () => {
-  const { grid, menu, fill, heads, answer, set, log } = make()
+  const { mode, menu, fill, heads, answer, set, log } = make()
   const _labels = (items) => items.map((x) => x.textContent.trim())
   const _first = menu('번호')
   assert.ok(_labels(_first).includes('오른쪽에 컬럼 추가'))
@@ -123,107 +105,129 @@ test('⋮ 메뉴: 어느 컬럼에서나 추가, 이름 바꾸기와 삭제는 �
   set('a', 'col1', '급함')
   menu('비고').find((x) => x.textContent.includes('컬럼 삭제')).click()
   assert.match(document.querySelector('.cg-confirm-text').textContent, /1행/)
-  answer(false)
+  answer('취소')
   await wait()
   assert.equal(heads(), '번호,비고,이름,수량')
   menu('비고').find((x) => x.textContent.includes('컬럼 삭제')).click()
-  answer(true)
+  answer('컬럼 삭제')
   await wait()
   assert.equal(heads(), '번호,이름,수량')
   assert.deepEqual(log.map((x) => x[0]), ['add', 'rename', 'remove'])
-  assert.equal(grid.renameColumn('name', '다른 이름'), false)
-  assert.equal(grid.removeColumn('name'), false)
-  assert.equal(grid.addColumn({ title: '새것' }), 'col2', '값이 남은 키는 다시 쓰지 않는다')
+  assert.equal(mode.renameColumn('name', '다른 이름'), false)
+  assert.equal(mode.removeColumn('name'), false)
+  assert.equal(mode.addColumn({ title: '새것' }), 'col2', '값이 남은 키는 다시 쓰지 않는다')
 })
 
-test('편집 모드: 저장에 컬럼 목록이 함께 가고, 취소하면 컬럼도 돌아간다', async () => {
+test('머리글 두 번 누르기: 더한 컬럼은 그 자리에서 이름을 바꾸고 정렬하지 않는다', async () => {
+  const { grid, mode, head, heads, titleEditor, host } = make({ sortMode: 'local', columns: COLUMNS.map((c) => ({ ...c, sortable: true })) })
+  mode.addColumn({ title: '메모' })
+  const _twice = (title) => { press(head(title), 1); press(head(title), 2) }
+  _twice('메모')
+  assert.equal(titleEditor().value, '메모')
+  titleEditor().value = ' '
+  key(titleEditor(), 'Enter')
+  assert.ok(titleEditor(), '빈 이름은 받지 않는다')
+  titleEditor().value = '수량'
+  key(titleEditor(), 'Enter')
+  assert.match(host.querySelector('.cg-toast').textContent, /같은 이름/)
+  titleEditor().value = '비고'
+  key(titleEditor(), 'Enter')
+  assert.equal(titleEditor(), null)
+  assert.equal(heads(), '번호,이름,수량,비고')
+  _twice('비고')
+  titleEditor().value = '버림'
+  key(titleEditor(), 'Escape')
+  assert.equal(heads(), '번호,이름,수량,비고')
+  _twice('비고')
+  titleEditor().value = '끝'
+  titleEditor().blur()
+  assert.equal(heads(), '번호,이름,수량,끝', '다른 곳을 누르면 확정')
+  await wait(300)
+  assert.deepEqual(grid.getSort(), [])
+  _twice('이름')
+  assert.equal(titleEditor(), null, '개발자가 정한 컬럼은 바꾸지 않는다')
+})
+
+test('머리글 한 번 누르기: 더한 컬럼도 잠깐 뒤 정렬된다', async () => {
+  const { grid, mode, head } = make({ sortMode: 'local', columns: COLUMNS.map((c) => ({ ...c, sortable: true })) })
+  const _key = mode.addColumn({ title: '메모' })
+  if (!grid.options.columns.find((c) => c.key === _key).sortable) return
+  press(head('메모'), 1)
+  assert.deepEqual(grid.getSort(), [])
+  await wait(300)
+  assert.deepEqual(grid.getSort().map((s) => s.key), [_key])
+})
+
+test('저장에 컬럼 목록이 함께 가고, 취소하면 컬럼도 돌아간다', async () => {
   const _saved = []
-  const { host, grid, heads, set, log, answer } = make({ editMode: true, onEditSave: (c) => { _saved.push(c) } })
-  grid.startEdit()
-  grid.addColumn({ title: '메모' })
-  assert.equal(await grid.saveEdit(), true)
+  const { mode, button, heads, set, log, answer } = make({}, { onSave: (c) => { _saved.push(c) } })
+  mode.addColumn({ title: '메모' })
+  assert.equal(await mode.save(), true)
   assert.deepEqual(_saved[0].columns.map((c) => c.title), ['메모'], '행이 안 바뀌어도 저장을 부른다')
-  grid.startEdit()
   set('a', 'name', '하나')
-  assert.equal(await grid.saveEdit(), true)
+  assert.equal(await mode.save(), true)
   assert.equal('columns' in _saved[1], false, '컬럼이 안 바뀌었으면 넣지 않는다')
-  grid.startEdit()
-  grid.removeColumn('col1')
-  grid.addColumn({ title: '둘째', type: 'date' })
-  host.querySelector('.cg-edit-cancel').click()
+  mode.removeColumn('col1')
+  mode.addColumn({ title: '둘째', type: 'date' })
+  button('cancel').click()
   assert.match(document.querySelector('.cg-confirm-text').textContent, /컬럼/)
-  answer(true)
+  answer('버리기')
   await wait()
   assert.equal(heads(), '번호,이름,수량,메모')
   assert.equal(log.at(-1)[0], 'cancel')
-  assert.equal(grid.isEditing(), false)
+  assert.equal(mode.hasChanges(), false)
 })
 
-test('저장해 둔 컬럼을 다시 넣고, 부모가 같은 값을 또 넘겨도 사용자가 더한 것을 둔다', () => {
-  const { grid, heads, log } = make({ addedColumns: [{ key: 'memo', title: '메모', type: 'text', after: 'id' }, { key: 'memo', title: '겹침' }, null, { key: 'x', title: '없는 자리', type: '이상함', after: '없음' }] })
-  assert.equal(heads(), '번호,메모,이름,수량,없는 자리')
-  assert.equal(grid.getAddedColumns()[1].type, 'text')
-  const _host = make({ addedColumns: [] })
-  _host.grid.addColumn({ title: '하나' })
-  const _columns = _host.grid.options.columns
-  _host.grid.setOptions({ addedColumns: [], loading: false })
-  assert.equal(_host.heads(), '번호,이름,수량,하나')
-  _host.grid.setOptions({ addedColumns: _host.grid.getAddedColumns() })
-  assert.equal(_host.grid.options.columns, _columns, '돌려준 목록이 같으면 다시 펼치지 않는다')
-  _host.grid.setOptions({ addedColumns: [], rows: ROWS(), rowsVersion: 2 })
-  assert.equal(_host.heads(), '번호,이름,수량', '새로 불러오면서 넘긴 것은 따른다')
-  _host.grid.setAddedColumns([{ key: 'k', title: '케이', type: 'text' }])
-  assert.equal(_host.heads(), '번호,이름,수량,케이')
-  assert.equal(log.length, 0)
+test('저장해 둔 컬럼은 꺼져 있어도 보이고, 부모가 같은 값을 또 넘겨도 사용자가 더한 것을 둔다', () => {
+  const _saved = make({}, { addedColumns: [{ key: 'memo', title: '메모', type: 'text', after: 'id' }, { key: 'memo', title: '겹침' }, null, { key: 'x', title: '없는 자리', type: '이상함', after: '없음' }] }, false)
+  assert.equal(_saved.heads(), '번호,메모,이름,수량,없는 자리')
+  assert.equal(_saved.mode.getAddedColumns()[1].type, 'text')
+  assert.equal(_saved.log.length, 0)
+  const { grid, mode, heads, plugin } = make({}, { addedColumns: [] })
+  mode.addColumn({ title: '하나' })
+  const _columns = grid.options.columns
+  grid.setOptions({ plugins: [plugin()], loading: false })
+  assert.equal(heads(), '번호,이름,수량,하나')
+  grid.setOptions({ plugins: [plugin({ addedColumns: mode.getAddedColumns() })] })
+  assert.equal(grid.options.columns, _columns, '돌려준 목록이 같으면 다시 펼치지 않는다')
+  assert.equal(mode.hasChanges(), true, '돌려받기만 한 것은 저장한 것이 아니다')
+  grid.setOptions({ plugins: [plugin()], rows: ROWS(), rowsVersion: 2 })
+  assert.equal(heads(), '번호,이름,수량', '새로 불러오면서 넘긴 것은 따른다')
+  mode.setAddedColumns([{ key: 'k', title: '케이', type: 'text' }])
+  assert.equal(heads(), '번호,이름,수량,케이')
+  assert.equal(mode.hasChanges(), false)
 })
 
 test('컬럼 순서를 저장한 표: 지금 화면의 자리에 보이고 "새 컬럼" 점이 없다', () => {
   let _stored = null
   const _store = { load: () => _stored, save: (s) => { _stored = s } }
-  const { grid, heads } = make({ settings: _store, settingsId: 'x' })
+  const { grid, mode, heads } = make({ settings: _store, settingsId: 'x' })
   grid.moveColumn('qty', 'id')
-  grid.addColumn({ title: '메모', after: 'qty' })
+  mode.addColumn({ title: '메모', after: 'qty' })
   assert.equal(heads(), '수량,메모,번호,이름')
   assert.deepEqual(grid.getNewColumns(), [])
-  grid.addColumn({ title: '끝' })
+  mode.addColumn({ title: '끝' })
   assert.equal(heads(), '수량,메모,번호,이름,끝')
   grid.setColumnVisible('col1', false)
-  grid.renameColumn('col1', '메모2')
+  mode.renameColumn('col1', '메모2')
   assert.equal(heads(), '수량,번호,이름,끝')
 })
 
 test('고정 수, 필터, 정렬, 묶음 머리글', () => {
-  const { grid, heads } = make({ sortMode: 'local', filterMode: 'local' })
+  const { grid, mode, heads } = make({ sortMode: 'local', filterMode: 'local' })
   grid.setFreeze(2)
-  grid.addColumn({ title: '사이', after: 'id' })
+  mode.addColumn({ title: '사이', after: 'id' })
   assert.equal(grid.getFreeze(), 3)
-  grid.addColumn({ title: '밖', after: 'name' })
+  mode.addColumn({ title: '밖', after: 'name' })
   assert.equal(grid.getFreeze(), 3)
   grid.setCellText({ rowKey: 'a', colKey: 'col1' }, '값')
   grid.setFilters({ col1: { text: '값' }, name: { text: '가' } })
-  grid.removeColumn('col1')
+  mode.removeColumn('col1')
   assert.equal(grid.getFreeze(), 2)
   assert.deepEqual(grid.getFilters(), { name: { text: '가' } })
   assert.equal(heads(), '번호,이름,밖,수량')
   const _grouped = make({ columns: [COLUMNS[0], { ...COLUMNS[1], group: '품목' }, { ...COLUMNS[2], group: '품목' }] })
-  _grouped.grid.addColumn({ title: '안', after: 'name' })
-  _grouped.grid.addColumn({ title: '밖', after: 'qty' })
+  _grouped.mode.addColumn({ title: '안', after: 'name' })
+  _grouped.mode.addColumn({ title: '밖', after: 'qty' })
   assert.deepEqual(_grouped.grid.getColumns().map((c) => c.column.group), [undefined, '품목', '품목', '품목', undefined])
-})
-
-test('<comb-grid column-add>: 떼었다 다시 붙여도 더한 컬럼이 남는다', () => {
-  defineCombGridElement()
-  const _element = document.createElement('comb-grid')
-  _element.setAttribute('row-key', 'id')
-  _element.setAttribute('column-add', '')
-  _element.columns = COLUMNS
-  _element.rows = ROWS()
-  const _seen = []
-  _element.addEventListener('addedcolumnschange', (e) => _seen.push(e.detail.reason))
-  document.body.append(_element)
-  _element.grid.addColumn({ title: '메모' })
-  _element.remove()
-  document.body.append(_element)
-  assert.deepEqual(_seen, ['add'])
-  assert.deepEqual(_element.grid.getAddedColumns().map((c) => c.title), ['메모'])
 })

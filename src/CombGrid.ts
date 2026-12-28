@@ -18,12 +18,11 @@ import { searchRows } from './core/search.js'
 import type { SearchView } from './view/SearchBox.js'
 import { activeFilters, filterKindOf, filterOptionsOf, filterRows, isFilterActive, type ColumnFilter, type FilterKind, type GridFilters } from './core/filter.js'
 import type {
-  ActivateEvent, AddedColumn, AddedColumnsReason, AddedColumnType, CellAddress, CellChange, CellError, AnyRow, CopyEvent, ColumnSetting, CombGridColumn, CombGridEvents, CombGridOptions, CombGridTexts, GridSettings, PasteResult, ResolvedColumn,
-  EditSaveResult, GridView, GridViewSet, PagingOptions, PagingStyle, RowChanges, RowGroupInfo, RowsChangeReason, SelectionMode, SettingsStore, RowColor, SortItem, ToolbarItem, TreeView } from './core/types.js'
+  ActivateEvent, CellAddress, CellChange, CellError, AnyRow, ChangeList, CombGridPlugin, CopyEvent, ColumnSetting, CombGridColumn, CombGridEvents, CombGridOptions, CombGridTexts, GridSettings, PasteResult, ResolvedColumn,
+  GridEditMode, GridView, GridViewSet, PagingOptions, PagingStyle, RemovedRow, RowGroupInfo, RowsChangeReason, SelectionMode, SettingsStore, RowColor, SortItem, ToolbarItem, TreeView } from './core/types.js'
 import type { HeaderMenuItem } from './view/HeaderMenu.js'
 import { colorName, MARK_LIMIT, ROW_COLORS, type KeptRow } from './view/RowPicker.js'
 import { openPastePreview } from './view/PastePreview.js'
-import { insertAdded, newColumnKey, normalizeAdded } from './core/addedColumns.js'
 import { defineColumnType, expandColumns } from './core/columnTypes.js'
 import { BUTTON_TYPE } from './view/buttons.js'
 import { imageText, isImageColumn } from './core/images.js'
@@ -31,10 +30,9 @@ import { barOptionsOf, barScaleOf, sparkText, type BarScale } from './core/cellC
 import { SPARK_TYPE } from './view/cellCharts.js'
 import { ImageCells } from './view/ImageCells.js'
 import { IMAGE_TYPE } from './view/images.js'
-import { openColumnForm } from './view/ColumnForm.js'
 import { openChoice, openConfirm } from './view/ConfirmDialog.js'
 import { openSettingsDialog, type SettingsTab, type SettingsTarget } from './view/SettingsDialog.js'
-import { TableView, type EditButton, type EditButtonView, type RowGroupView, type TreeViewState, type View } from './view/TableView.js'
+import { TableView, type RowGroupView, type TreeViewState, type View } from './view/TableView.js'
 import { addLocale, applyUserLocale, currentLocale, formatNumber, getLocale, getLocales, ko, linkLocale, localePickable, onLocaleChange, pickLocale, setLocale } from './i18n/index.js'
 import { setIcons } from './icons.js'
 
@@ -183,9 +181,6 @@ export class CombGrid<R = AnyRow> {
   private baseline = new Map<string, R>()
   private undoStack: R[][] = []
   private redoStack: R[][] = []
-  /** 편집 모드에서 편집 중일 때: 시작할 때의 행과 칸 오류, 그 뒤 바뀐 행 키 (처음 키 → 지금 키). [취소]가 이것으로 돌아간다 */
-  private editSession: { rows: R[]; errors: Map<string, string>; moved: Map<string, string>; added: AddedColumn[] } | null = null
-  private isSavingEdit = false
   /** 그리드가 마지막으로 낸 rows (호스트가 그대로 돌려주면 되돌리기 기록을 지우지 않는다) */
   private lastEmitted: R[] | null = null
   /** setRows(rows, { reset: true })가 setOptions에 넘기는 표시 */
@@ -196,14 +191,11 @@ export class CombGrid<R = AnyRow> {
   /** 빈 키 행 → 임시 키 (호스트가 준 행 객체는 고치지 않는다) */
   private tempKeys = new WeakMap<object, string>()
   private isDuplicateWarned = false
-  /** 호스트가 마지막으로 넘긴 addedColumns (같은 값을 또 넘기면 사용자가 더한 것을 둔다) */
-  private givenAdded = '[]'
   private formatted: { base: CombGridColumn<R>[]; sig: string; columns: CombGridColumn<R>[] } | null = null
 
   constructor(host: HTMLElement, options: CombGridOptions<R>) {
     if (!host) throw new Error('CombGrid: host element is required')
-    this.options = { ...options, addedColumns: normalizeAdded(options.addedColumns) }
-    this.givenAdded = JSON.stringify(options.addedColumns ?? [])
+    this.options = { ...options }
     this.options.columns = this.expand(options.columns)
     this.store = pickStore(options.settings)
     this.ownSort = options.defaultSort ? [...options.defaultSort] : []
@@ -239,12 +231,9 @@ export class CombGrid<R = AnyRow> {
         else if (item === 'csv') void this.exportCsv()
         else if (item === 'filter') this.toggleFilterRow()
         else if (item === 'goRow') this.view.openGoRow(true)
-        else if (item === 'addRow') this.addRowHere()
-        else if (item === 'addColumn') void this.askNewColumn()
         else if (item === 'oneLine') this.setOneLine(!this.isOneLine())
         else if (item === 'expand') this.treeOpenState() ? this.collapseAll() : this.expandAll()
       },
-      editPress: (name) => void this.handleEditButton(name),
       columnLines: (key, lines) => this.setColumnLines(key, lines),
       filterChange: (key, filter) => this.setFilter(key, filter),
       filterClear: () => this.clearFilters(),
@@ -295,7 +284,7 @@ export class CombGrid<R = AnyRow> {
       goRange: () => this.goRange(),
       goToRow: (no) => { this.goToRow(no) },
       columnHide: (key) => { const _column = this.findColumn(key); if (_column) this.hideWithUndo(_column) },
-      headItems: (column) => [...this.columnEditItems(column), ...(this.options.headMenu?.(column) ?? []).map((item) => ({ label: item.label, checked: item.checked, run: () => item.run(column) }))],
+      headItems: (column) => [...(this.editMode?.headItems(column) ?? []), ...(this.options.headMenu?.(column) ?? []).map((item) => ({ label: item.label, checked: item.checked, run: () => item.run(column) }))],
       treeToggle: (rowKey, expanded) => this.expandRow(rowKey, expanded),
       groupToggle: (path) => this.toggleGroup(path),
       groupColumn: (key, on) => this.setGroupBy(on ? [...this.getGroupBy(), key] : this.getGroupBy().filter((k) => k !== key)),
@@ -326,22 +315,29 @@ export class CombGrid<R = AnyRow> {
     this.installPlugins(host)
   }
 
-  /** 아직 안 붙은 플러그인을 붙인다. 같은 이름은 한 번만 (다시 그릴 때마다 새로 만들어 넘겨도 처음 것이 남는다) */
+  /** 아직 안 붙은 플러그인을 붙인다. 같은 이름은 한 번만 (다시 그릴 때마다 새로 만들어 넘기면 처음 것이 남고, update가 있으면 새 것을 알려 준다) */
   private installPlugins(host: HTMLElement): void {
     this.pluginHost = host
     for (const plugin of this.options.plugins ?? []) {
-      if (!plugin || this.plugins.has(plugin.name)) continue
-      this.plugins.set(plugin.name, null)
+      if (!plugin) continue
+      const _installed = this.plugins.get(plugin.name)
+      if (_installed) {
+        if (_installed.last !== plugin) _installed.plugin.update?.(plugin, this)
+        _installed.last = plugin
+        continue
+      }
+      const _entry = { plugin, last: plugin, dispose: null as (() => void) | null }
+      this.plugins.set(plugin.name, _entry)
       const _dispose = plugin.install(this, host)
-      if (typeof _dispose === 'function') this.plugins.set(plugin.name, _dispose)
+      if (typeof _dispose === 'function') _entry.dispose = _dispose
     }
   }
 
   /** 플러그인에 넘기는 자리. 만드는 중(첫 그림 전)에는 null */
   private pluginHost: HTMLElement | null = null
 
-  /** 붙은 플러그인 이름 → 떼기 함수 */
-  private readonly plugins = new Map<string, (() => void) | null>()
+  /** 붙은 플러그인: last = 마지막으로 넘겨받은 것, dispose = 떼기 함수 */
+  private readonly plugins = new Map<string, { plugin: CombGridPlugin<R>; last: CombGridPlugin<R>; dispose: (() => void) | null }>()
 
   /** 이 이름의 플러그인이 붙었는지 */
   hasPlugin(name: string): boolean {
@@ -420,7 +416,7 @@ export class CombGrid<R = AnyRow> {
 
   /** 툴바도 ☰도 없는 모양인지 */
   private isToolbarGone(): boolean {
-    return this.view.isToolbarHidden() && !(this.appearance.rowNumbers ?? this.options.rowNumbers)
+    return this.view.isToolbarHidden() && !this.hasRowNumbers
   }
 
   // ------------------------------------------------------------------ 내 세팅 (이름을 붙여 저장한 보기 설정)
@@ -500,11 +496,8 @@ export class CombGrid<R = AnyRow> {
     const _again = 'rows' in patch && patch.rows === this.options.rows && !this.pendingRows
     if (this.pendingRows) this.forgetRows()
     this.pendingRows = false
-    const _added = this.takeAdded(patch, _load)
-    this.options = { ...this.options, ...patch, addedColumns: _added ?? this.options.addedColumns }
-    if (_added && this.editSession) this.editSession.added = _added
-    this.options.columns = _columnsChanged || _added ? this.expand(_source) : _expanded
-    if (!this.options.editMode) this.editSession = null
+    this.options = { ...this.options, ...patch }
+    this.options.columns = _columnsChanged ? this.expand(_source) : _expanded
     this.rowsDecision = null
     if ('rows' in patch || _load) {
       this.claimTempKeys(this.options.rows ?? [])
@@ -520,10 +513,11 @@ export class CombGrid<R = AnyRow> {
       // 비교 기준은 새로 불러왔다고 알렸을 때만 새로 잡는다 (가공한 새 배열로 돌려줘도 바뀐 행이 남게).
       // 아무 행도 없고 편집한 적도 없으면 처음 들어온 행이 기준 (빈 표로 만든 뒤 불러온 행이 "추가"로 잡히지 않게)
       const _first = !_load && this.baseline.size === 0 && this.lastEmitted === null
-      if (_load || _first) {
-        this.resetBaseline()
-        if (this.editSession) this.editSession = { rows: this.options.rows ?? [], errors: new Map(), moved: new Map(), added: this.getAddedColumns() }
-      }
+      // 편집 모드가 꺼져 있는 동안 호스트가 넘긴 행에는 사용자가 고친 것이 없다: 그것이 기준이다 (다시 조회한 행이 저장할 때 바뀐 것으로 잡히지 않게)
+      const _viewed = !_same && !_again && !!this.editMode && !this.editMode.isOn()
+      if (_load || _first || _viewed) this.resetBaseline()
+      if (_load || _first) this.editMode?.loaded()
+      if (_load) this.loadCount++
       if (_load) this.images.clear()
       this.rowsDecision = _load ? 'load' : _first ? 'first' : _same ? 'same' : 'keep'
       this.pruneErrors()
@@ -645,6 +639,16 @@ export class CombGrid<R = AnyRow> {
   /** 고를 수 있는 보기를 정한다 (`comb-grid/list`가 부른다). null이면 카드 ↔ 표로 돌아간다 */
   setViews(set: GridViewSet<R> | null): void {
     this.viewSet = set
+    this.render()
+  }
+
+  /** 붙인 편집 모드 (없으면 editable인 칸을 바로 고친다) */
+  private editMode: GridEditMode<R> | null = null
+
+  /** 편집 모드를 붙이거나 뗀다 (`comb-grid/edit`이 부른다) */
+  setEditMode(mode: GridEditMode<R> | null): void {
+    this.editMode = mode
+    this.options.columns = this.expand(this.sourceColumns)
     this.render()
   }
 
@@ -864,7 +868,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   private isRowPickable(): boolean {
-    return this.options.rowPick !== false && !!(this.appearance.rowNumbers ?? this.options.rowNumbers)
+    return this.options.rowPick !== false && this.hasRowNumbers
   }
 
   /**
@@ -925,8 +929,8 @@ export class CombGrid<R = AnyRow> {
     return keys.flatMap((k) => _rows.get(k) ?? [])
   }
 
-  /** 고른 행 바로 아래에 새 행 하나나 고른 행의 복사본을 넣는다 (되돌리기 한 번에). 복사본은 키만 새로 받는다 */
-  private addRowsBelow(keys: string[], isCopy: boolean): R[] {
+  /** 고른 행 바로 아래에 새 행 하나나 고른 행의 복사본을 넣는다 (되돌리기 한 번에). 복사본은 키만 새로 받는다. 편집 모드가 쓴다 */
+  protected addRowsBelow(keys: string[], isCopy: boolean): R[] {
     const _rows = [...(this.options.rows ?? [])]
     const _picked = new Set(keys)
     const _at = _rows.reduce((last, r, i) => (_picked.has(this.rowKeyOf(r)) ? i + 1 : last), 0) || _rows.length
@@ -944,20 +948,6 @@ export class CombGrid<R = AnyRow> {
     for (const _row of _new) this.openGroupsOf(_row)
     this.commitRows(_rows, 'add')
     return _new
-  }
-
-  /** 툴바의 [행 추가]: 고른 행(없으면 지금 칸의 행) 아래, 둘 다 없으면 맨 끝. 새 행의 첫 고칠 칸으로 옮긴다 */
-  private addRowHere(): void {
-    this.view.closeEditor(true)
-    const _picked = this.getPickedRows()
-    const [_row] = this.addRowsBelow(_picked.length ? _picked : this.activeCell ? [this.activeCell.rowKey] : [], false)
-    if (!this.filteredRows.includes(_row)) { this.view.showToast(this.texts.rowAddedHidden); return }
-    const _column = this.getVisibleDataColumns().find((c) => this.canEdit(_row, c))
-    if (_column) this.focusCell({ rowKey: this.rowKeyOf(_row), colKey: _column.key })
-  }
-
-  private get canAddRow(): boolean {
-    return this.hasEdit && (!!this.options.createRow || typeof this.options.rowKey === 'string')
   }
 
   /** 행 번호 오른쪽 클릭 메뉴 */
@@ -1015,13 +1005,7 @@ export class CombGrid<R = AnyRow> {
         ...(!this.getFreezeRows() ? [] : [{ label: _texts.rowFreezeNone, run: () => this.setFreezeRows(0) }]),
       ])
     }
-    if (this.options.rowEditMenu && !this.isLocked && !isAll) {
-      _part([
-        { label: _texts.rowAdd, run: () => this.addRowsBelow(keys, false) },
-        ...(typeof this.options.rowKey !== 'string' ? [] : [{ label: _texts.rowDuplicate, run: () => this.addRowsBelow(keys, true) }]),
-        { label: _texts.rowRemove.replace('{n}', keys.length.toLocaleString()), run: () => this.removeRows(keys) },
-      ])
-    }
+    if (!isAll) _part(this.editMode?.rowItems(keys) ?? [])
     if (this.goRange()) _part([{ label: `${_texts.rowGo} (Ctrl+G)`, run: () => this.view.openGoRow() }])
     _part((this.options.rowMenu?.(this.rowsOf(keys), keys) ?? []).map((item) => ({ label: item.label, run: () => item.run(this.rowsOf(keys), keys) })))
     return _items
@@ -2006,13 +1990,8 @@ export class CombGrid<R = AnyRow> {
     const _more = (['filter', 'oneLine', 'columns', 'goRow'] as const).filter((item) => !_listed.includes(item) && (item !== 'filter' || this.options.columns.some((c) => !!c.filter)))
     const _at = _listed.indexOf('settings')
     const _all = _at < 0 ? [..._listed, ..._more] : [..._listed.slice(0, _at), ..._more, ..._listed.slice(_at)]
-    return _all.filter((item) => {
-      // 행 이동은 행 번호를 켠 표에서만
-      if (item === 'goRow') return this.options.rowGo !== false && !!(this.appearance.rowNumbers ?? this.options.rowNumbers)
-      if (item === 'addRow') return !this.options.readOnly && this.hasEditable
-      if (item === 'addColumn') return !this.options.readOnly && !!this.options.columnAdd
-      return true
-    })
+    // 행 이동은 행 번호를 켠 표에서만
+    return this.options.rowGo !== false && this.hasRowNumbers ? _all : _all.filter((item) => item !== 'goRow')
   }
 
   /** 설정의 [툴바 버튼]에 나오는 것. 창을 연 채로 행 번호를 켜고 끄면 달라진다 */
@@ -2026,8 +2005,6 @@ export class CombGrid<R = AnyRow> {
     const _picked = this.appearance.tools ?? {}
     return this.toolChoices().filter((item) => {
       if (item === 'settings') return true
-      if (item === 'addRow' && !this.canAddRow) return false
-      if (item === 'addColumn' && !this.canAddColumn) return false
       if (item === 'filter' && _listed.includes(item) && Object.keys(this.getFilters()).length) return true
       return _picked[item] ?? _listed.includes(item)
     })
@@ -2379,10 +2356,78 @@ export class CombGrid<R = AnyRow> {
       const _index = this.treeIndex()
       for (const key of keys) for (const k of descendantKeys(_index, this.rowKeyOf, key)) _drop.add(k)
     }
-    const _rows = (this.options.rows ?? []).filter((r) => !_drop.has(this.rowKeyOf(r)))
-    if (_rows.length === (this.options.rows ?? []).length) return
+    const _before = this.options.rows ?? []
+    const _rows = _before.filter((r) => !_drop.has(this.rowKeyOf(r)))
+    if (_rows.length === _before.length) return
     for (const key of _drop) this.kept.delete(key)
+    const _removed = _before.filter((r) => _drop.has(this.rowKeyOf(r))).map((row) => ({ rowKey: this.rowKeyOf(row), row, isNew: !this.baseline.has(this.rowKeyOf(row)) }))
     this.commitRows(_rows, 'remove')
+    if (this.options.onRowsRemove && !this.editMode?.isOn()) this.tellRemoved(_removed, _before)
+  }
+
+  /** 새로 불러온 횟수 (서버 답을 기다리는 동안 다른 행이 들어왔는지 본다) */
+  private loadCount = 0
+
+  /** 지운 행을 onRowsRemove로 알리고, 답에 따라 지운 것으로 끝내거나 되살린다. before = 지우기 전 행 */
+  private tellRemoved(removed: RemovedRow<R>[], before: R[]): void {
+    const _load = this.loadCount
+    const _finish = (isRemoved: boolean) => {
+      if (this.isDestroyed || this.loadCount !== _load) return
+      if (isRemoved) this.forgetRemoved(new Set(removed.map((r) => r.rowKey)))
+      else this.putBackRemoved(removed, before)
+    }
+    const _fail = (error: unknown) => { console.error(error); _finish(false) }
+    try {
+      const _answer = this.options.onRowsRemove!(removed)
+      if (_answer instanceof Object && typeof _answer.then === 'function') _answer.then((ok) => _finish(ok !== false), _fail)
+      else _finish(_answer !== false)
+    } catch (error) {
+      _fail(error)
+    }
+  }
+
+  /** 서버에서도 지워진 행: 바뀐 것에서 빼고, 되돌리기 기록에서도 지워 되살아나지 않게 한다 */
+  private forgetRemoved(keys: ReadonlySet<string>): void {
+    this.baseline = new Map([...this.baseline].filter(([key]) => !keys.has(key)))
+    const _without = (rows: R[]) => {
+      const _left = rows.filter((r) => !keys.has(this.rowKeyOf(r)))
+      return _left.length === rows.length ? rows : _left
+    }
+    const _isSame = (a: R[], b: R[]) => a.length === b.length && a.every((row, i) => row === b[i])
+    const _rows = _without(this.options.rows ?? [])
+    // 지운 것만 달랐던 기록은 이제 옆 기록과 같다: 되돌리기를 눌러도 아무 일이 없는 것처럼 보이므로 뺀다
+    const _clean = (stack: R[][]) => {
+      const _next = [...stack.map(_without), _rows]
+      return _next.slice(0, -1).filter((rows, i) => !_isSame(rows, _next[i + 1]))
+    }
+    this.undoStack = _clean(this.undoStack)
+    this.redoStack = _clean(this.redoStack)
+    // 기다리는 동안 되돌리기로 되살려 둔 행
+    if (_rows !== this.options.rows) this.applyRows(_rows, 'remove')
+  }
+
+  /** 서버가 거절한 행을 제자리에 되살린다: before에서 바로 앞에 있던 행 뒤로 */
+  private putBackRemoved(removed: RemovedRow<R>[], before: R[]): void {
+    const _keys = new Set(removed.map((r) => r.rowKey))
+    const _putBack = (rows: R[]) => {
+      const _present = new Set(rows.map(this.rowKeyOf))
+      /** 앞 행의 키 (맨 앞이면 null) → 그 뒤에 넣을 행 */
+      const _after = new Map<string | null, R[]>()
+      let _previous: string | null = null
+      for (const _row of before) {
+        const _key = this.rowKeyOf(_row)
+        if (_present.has(_key)) _previous = _key
+        else if (_keys.has(_key)) _after.set(_previous, [...(_after.get(_previous) ?? []), _row])
+      }
+      return _after.size ? [...(_after.get(null) ?? []), ...rows.flatMap((row) => [row, ...(_after.get(this.rowKeyOf(row)) ?? [])])] : rows
+    }
+    // 지운 뒤의 기록에도 넣는다: 그 뒤에 고친 것을 되돌려도 행이 다시 사라지지 않게
+    const _at = this.undoStack.indexOf(before)
+    if (_at >= 0) this.undoStack = [...this.undoStack.slice(0, _at), ...this.undoStack.slice(_at + 1).map(_putBack)]
+    this.redoStack = this.redoStack.map(_putBack)
+    const _rows = _putBack(this.options.rows ?? [])
+    if (_rows !== this.options.rows) this.applyRows(_rows, 'restore')
+    this.view.showToast(this.texts.rowsRestored.replace('{n}', formatNumber(removed.length)))
   }
 
   /** 되돌리기 (Ctrl+Z) */
@@ -2470,7 +2515,7 @@ export class CombGrid<R = AnyRow> {
   }
 
   /** 처음(또는 acceptChanges) 뒤로 바뀐 행. 빈 새 줄은 added에서 뺀다 */
-  getChanges(): RowChanges<R> {
+  getChanges(): { added: R[]; modified: R[]; removed: R[] } {
     const _rows = this.options.rows ?? []
     const _currentKeys = new Set(_rows.map(this.rowKeyOf))
     const _added: R[] = []
@@ -2485,258 +2530,46 @@ export class CombGrid<R = AnyRow> {
     return { added: _added, modified: _modified, removed: _removed }
   }
 
-  /** 저장이 끝났을 때: 지금 행을 새 기준으로 (바뀐 행 표시가 사라짐) */
-  acceptChanges(): void {
-    this.resetBaseline()
-    this.render()
-  }
-
-  // ------------------------------------------------------------------ 사용자가 더한 컬럼 (columnAdd)
-
-  /** 사용자가 더한 컬럼 (저장했다가 옵션 addedColumns나 setAddedColumns로 다시 넣는다) */
-  getAddedColumns(): AddedColumn[] {
-    return (this.options.addedColumns ?? []).map((c) => ({ ...c }))
-  }
-
-  /** 저장해 둔 목록으로 바꾼다 (이벤트는 내지 않는다) */
-  setAddedColumns(columns: AddedColumn[]): void {
-    this.givenAdded = ''
-    this.setOptions({ addedColumns: columns })
-  }
-
-  /** 컬럼을 더하고 키를 돌려준다. after = 이 컬럼 바로 뒤 (기본: 보이는 마지막 컬럼 뒤). 키를 안 주면 col1, col2 … */
-  addColumn(column: { title: string; type?: AddedColumnType; key?: string; after?: string }): string {
-    const _all = this.getColumns()
-    if (column.key !== undefined && this.options.columns.some((c) => c.key === column.key)) throw new Error(`CombGrid: column key "${column.key}" is already used`)
-    const _key = column.key ?? newColumnKey(this.options.columns, this.options.rows ?? [])
-    const _after = column.after ?? _all.filter((r) => r.visible && isTableColumn(r.column) && (r.column.type ?? 'data') === 'data').pop()?.column.key
-    this.applyAdded([...this.getAddedColumns(), ...normalizeAdded([{ key: _key, title: column.title, type: column.type, after: _after }])], 'add')
-    return _key
-  }
-
-  /** 더한 컬럼의 이름을 바꾼다. 개발자가 정한 컬럼이면 false */
-  renameColumn(key: string, title: string): boolean {
-    const _list = this.getAddedColumns()
-    const _column = _list.find((c) => c.key === key)
-    if (!_column || _column.title === title) return false
-    _column.title = title
-    this.applyAdded(_list, 'rename')
-    return true
-  }
-
-  /** 더한 컬럼을 지운다. 행에 적은 값은 행에 그대로 남는다. 개발자가 정한 컬럼이면 false */
-  removeColumn(key: string): boolean {
-    const _list = this.getAddedColumns()
-    const _column = _list.find((c) => c.key === key)
-    if (!_column) return false
-    // 이 컬럼 뒤에 놓은 것은 이 컬럼의 앞 컬럼 뒤로
-    this.applyAdded(_list.filter((c) => c !== _column).map((c) => (c.after === key ? { ...c, after: _column.after } : c)), 'remove')
-    return true
-  }
-
-  private get canAddColumn(): boolean {
-    return !!this.options.columnAdd && !this.isLocked
-  }
-
-  /** 편집 모드에서 편집을 시작한 뒤로 더한 컬럼이 달라졌는지 */
-  private get isAddedChanged(): boolean {
-    return !!this.editSession && JSON.stringify(this.editSession.added) !== JSON.stringify(this.getAddedColumns())
-  }
-
-  /** 호스트가 넘긴 addedColumns를 따를지. 따르면 그 목록, 지금 것을 그대로 두면 null */
-  private takeAdded(patch: Partial<CombGridOptions<R>>, isLoad: boolean): AddedColumn[] | null {
-    if (!('addedColumns' in patch)) return null
-    const _given = JSON.stringify(patch.addedColumns ?? [])
-    const _isSame = _given === this.givenAdded && !(isLoad && patch.addedColumns)
-    this.givenAdded = _given
-    const _next = normalizeAdded(patch.addedColumns)
-    return _isSame || JSON.stringify(_next) === JSON.stringify(this.getAddedColumns()) ? null : _next
-  }
-
-  private applyAdded(next: AddedColumn[], reason: AddedColumnsReason): void {
-    const _shown = () => this.getColumns().filter((r) => r.visible && isTableColumn(r.column)).map((r) => r.column.key)
-    const _frozen = _shown().slice(0, this.getFreeze())
-    const _own = new Set(next.map((c) => c.key))
-    const _gone = new Set(this.getAddedColumns().map((c) => c.key).filter((k) => !_own.has(k)))
-    this.options = { ...this.options, addedColumns: next }
-    this.options.columns = this.expand(this.sourceColumns)
-    // 저장한 컬럼 설정이 있으면 자리를 바로 적는다 ([컬럼] 버튼에 "새 컬럼" 점이 생기지 않게)
-    if (this.settings?.columns) this.saveSettings({ ...this.settings, columns: toColumnSettings(this.getColumns().filter((r) => !r.isNew || _own.has(r.column.key))) })
-    // 고정한 컬럼은 그대로 고정: 그 사이에 더하면 함께 고정하고, 지우면 그만큼 줄인다
-    const _now = _shown()
-    if (_frozen.length) this.setFreeze(Math.max(0, ..._frozen.map((k) => _now.indexOf(k) + 1)))
-    // 없어진 컬럼에 걸린 필터와 정렬도 푼다
-    const _filters = Object.entries(this.getFilters())
-    if (_filters.some(([k]) => _gone.has(k))) this.setFilters(Object.fromEntries(_filters.filter(([k]) => !_gone.has(k))))
-    const _sort = this.getSort()
-    if (_sort.some((s) => _gone.has(s.key))) this.changeSort(_sort.filter((s) => !_gone.has(s.key)))
-    if (this.activeCell && _gone.has(this.activeCell.colKey)) this.activeCell = this.cellAnchor = null
-    for (const _id of [...this.errors.keys()]) if (_gone.has(_id.slice(_id.indexOf('\u0000') + 1))) this.errors.delete(_id)
-    this.render()
-    const _event = { columns: this.getAddedColumns(), reason }
-    this.events.emit('addedColumnsChange', _event)
-    this.options.onAddedColumnsChange?.(_event.columns, reason)
-  }
-
-  /** 머리글 ⋮ 메뉴의 컬럼 추가, 이름 바꾸기, 삭제 */
-  private columnEditItems(column: CombGridColumn<R>): { label: string; run(): void }[] {
-    if (!this.canAddColumn) return []
-    const _texts = this.texts
-    return [
-      { label: _texts.columnAddRight, run: () => void this.askNewColumn(column.key) },
-      ...(!this.getAddedColumns().some((c) => c.key === column.key) ? [] : [
-        { label: _texts.columnRename, run: () => void this.askColumnName(column) },
-        { label: _texts.columnRemove, run: () => void this.askColumnRemove(column) },
-      ]),
-    ]
-  }
-
-  private openColumnForm(heading: string, ok: string, column?: CombGridColumn<R>): Promise<{ title: string; type: AddedColumnType } | null> {
-    const _t = this.texts
-    return openColumnForm({
-      heading, title: column?.title, used: this.options.columns.filter((c) => c.key !== column?.key).map((c) => c.title),
-      texts: {
-        name: _t.columnName, type: _t.columnType, empty: _t.columnNameEmpty, used: _t.columnNameUsed, ok, cancel: _t.confirmCancel,
-        types: { text: _t.columnTypeText, number: _t.columnTypeNumber, date: _t.columnTypeDate, checkbox: _t.columnTypeCheck },
-      },
-    }, this.openWindows)
-  }
-
-  /** after가 없으면(툴바) 지금 칸의 컬럼 뒤, 그것도 없으면 맨 끝 */
-  private async askNewColumn(after = this.activeCell?.colKey): Promise<void> {
-    this.view.closeEditor(true)
-    const _answer = await this.openColumnForm(this.texts.columnAddTitle, this.texts.columnAddOk)
-    if (!_answer || this.isDestroyed || !this.canAddColumn) return
-    const _key = this.addColumn({ ..._answer, after })
-    const _rowKey = this.activeCell?.rowKey ?? (this.arrangedRows.length ? this.rowKeyOf(this.arrangedRows[0]) : undefined)
-    if (_rowKey !== undefined) this.focusCell({ rowKey: _rowKey, colKey: _key })
-  }
-
-  private async askColumnName(column: CombGridColumn<R>): Promise<void> {
-    const _answer = await this.openColumnForm(this.texts.columnRename, this.texts.columnRenameOk, column)
-    if (_answer && !this.isDestroyed && this.canAddColumn) this.renameColumn(column.key, _answer.title)
-  }
-
-  /** 적은 값이 있으면 묻고 지운다 */
-  private async askColumnRemove(column: CombGridColumn<R>): Promise<void> {
-    this.view.closeEditor(true)
-    const _count = (this.options.rows ?? []).filter((r) => { const _value = cellValue(column, r); return !isBlank(_value) && _value !== false }).length
-    if (_count) {
-      const _text = this.texts.columnRemoveAsk.replace('{name}', () => column.title).replace('{n}', formatNumber(_count))
-      if (!await openConfirm(_text, { ok: this.texts.columnRemove, cancel: this.texts.confirmCancel, danger: true }, this.openWindows) || this.isDestroyed || !this.canAddColumn) return
+  /**
+   * 바뀐 것만, 바꾸기 전 값과 함께: 추가한 행, 고친 행(전과 후, 달라진 필드마다 값), 지운 행.
+   * 한꺼번에 저장하는 화면에서 저장할 때 부르고, 저장이 끝나면 acceptChanges()를 부른다.
+   * 키 칸을 고친 행은 옛 키를 지우고 새 키를 추가한 것으로 나온다. 빈 새 줄은 뺀다
+   */
+  getChangeList(): ChangeList<R> {
+    const _changes = this.getChanges()
+    const _pair = (row: R) => ({ rowKey: this.rowKeyOf(row), row })
+    return {
+      added: _changes.added.map(_pair),
+      modified: _changes.modified.map((row) => {
+        const _rowKey = this.rowKeyOf(row)
+        const _oldRow = this.baseline.get(_rowKey)!
+        const [_old, _new] = [_oldRow, row] as Record<string, unknown>[]
+        const _keys = [...new Set([...Object.keys(_old), ...Object.keys(_new)])]
+        return {
+          rowKey: _rowKey, oldRow: _oldRow, row,
+          cells: _keys.filter((key) => !Object.is(_old[key], _new[key])).map((key) => ({ key, oldValue: _old[key], value: _new[key] })),
+        }
+      }),
+      removed: _changes.removed.map(_pair),
     }
-    this.removeColumn(column.key)
-  }
-
-  // ------------------------------------------------------------------ 편집 모드 (editMode)
-
-  /** 편집 모드에서 편집 중인지. editMode를 켜지 않은 표는 늘 false */
-  isEditing(): boolean {
-    return !!this.editSession
-  }
-
-  /** 편집 시작 ([편집] 단추와 같다). 이미 편집 중이거나 편집 모드가 아니면 false */
-  startEdit(): boolean {
-    if (!this.options.editMode || this.options.readOnly || this.editSession) return false
-    this.editSession = { rows: this.options.rows ?? [], errors: new Map(this.errors), moved: new Map(), added: this.getAddedColumns() }
-    this.changeEditMode({ editing: true, reason: 'start' })
-    return true
   }
 
   /**
-   * 바뀐 행을 저장하고 편집을 마친다 ([저장] 단추와 같다). 바뀐 행에 틀린 칸이 있으면 그 칸으로 옮기고 false,
-   * onEditSave가 저장하지 못했다고 알려도 false. onEditSave가 던진 오류는 그대로 던진다. 어느 때나 고친 내용은 남는다
+   * 저장이 끝났을 때: 지금 행을 새 기준으로 (바뀐 행 표시가 사라짐).
+   * 키 목록을 주면 그 행만: 한 행씩 바로 저장하는 화면에서 저장한 행만 넘긴다. 이미 지운 행의 키면 지운 것으로 끝낸다
    */
-  async saveEdit(): Promise<boolean> {
-    if (!this.editSession || this.isSavingEdit) return false
-    this.view.closeEditor(true)
-    const _changes = this.getChanges()
-    if (this.isAddedChanged) _changes.columns = this.getAddedColumns()
-    const _changed = new Set([..._changes.added, ..._changes.modified])
-    // 바뀐 행만 본다: 손대지 않은 옛 행의 틀린 값 때문에 저장이 막히지 않게
-    const _invalid = [...this.checkRows(this.rowsInOrder().filter((r) => _changed.has(r))), ...this.images.pendingErrors()]
-    if (_invalid.length) { this.showInvalid(_invalid); return false }
-    if (this.options.onEditSave && (_changed.size || _changes.removed.length || _changes.columns)) {
-      this.isSavingEdit = true
-      this.render()
-      let _result: EditSaveResult
-      try {
-        _result = await this.options.onEditSave(_changes)
-      } finally {
-        this.isSavingEdit = false
-        if (!this.isDestroyed) this.render()
+  acceptChanges(rowKeys?: string[]): void {
+    if (!Array.isArray(rowKeys)) this.resetBaseline()
+    else {
+      const _byKey = new Map((this.options.rows ?? []).map((r) => [this.rowKeyOf(r), r]))
+      this.baseline = new Map(this.baseline)
+      for (const _key of rowKeys.map(String)) {
+        const _row = _byKey.get(_key)
+        if (_row === undefined) this.baseline.delete(_key)
+        else this.baseline.set(_key, _row)
       }
-      // 기다리는 동안 표가 없어졌거나 편집 모드가 꺼졌으면 할 일이 없다
-      if (this.isDestroyed || !this.editSession) return false
-      if (Array.isArray(_result) && _result.length) this.setErrors(_result)
-      if (_result === false || (Array.isArray(_result) && _result.length)) return false
     }
-    this.editSession = null
-    // 채우지 않은 새 줄은 저장한 것이 아니므로 보기에 남기지 않는다
-    const _rows = this.options.rows ?? []
-    const _filled = _rows.filter((r) => this.baseline.has(this.rowKeyOf(r)) || !this.isBlankRow(r))
-    if (_filled.length < _rows.length) this.applyRows(_filled, 'remove')
-    this.resetBaseline()
-    this.changeEditMode({ editing: false, reason: 'save', changes: _changes })
-    return true
-  }
-
-  /** 편집을 그만두고 시작하기 전 행으로 돌아간다. 묻지 않는다 ([취소] 단추는 바뀐 행이 있으면 묻는다) */
-  cancelEdit(): boolean {
-    const _session = this.editSession
-    if (!_session || this.isSavingEdit) return false
-    this.view.closeEditor(false)
-    this.images.clear()
-    const _isAddedChanged = this.isAddedChanged
-    this.editSession = null
-    if (_isAddedChanged) this.applyAdded(_session.added, 'cancel')
-    if (this.options.rows !== _session.rows) this.applyRows(_session.rows, 'cancel', [], new Map([..._session.moved].map(([from, to]) => [to, from])))
-    this.errors = _session.errors
-    this.pruneErrors()
-    this.changeEditMode({ editing: false, reason: 'cancel' })
-    return true
-  }
-
-  private changeEditMode(event: CombGridEvents<R>['editModeChange']): void {
-    // 되돌리기로 편집을 시작하기 전이나 저장한 뒤를 넘나들지 않게
-    this.undoStack = []
-    this.redoStack = []
     this.render()
-    this.events.emit('editModeChange', event)
-    this.options.onEditModeChange?.(event)
-  }
-
-  /** 편집 모드의 단추. 고칠 수 있는 컬럼이 없으면 없음 */
-  private editButtons(): EditButtonView[] {
-    if (!this.options.editMode || this.options.readOnly || !(this.hasEditable || this.options.columnAdd)) return []
-    if (!this.editSession) return [{ name: 'start', label: this.texts.editStart }]
-    return [
-      { name: 'save', label: this.isSavingEdit ? this.texts.editSaving : this.texts.editSave, busy: this.isSavingEdit },
-      { name: 'cancel', label: this.texts.editCancel, busy: this.isSavingEdit },
-    ]
-  }
-
-  private async handleEditButton(name: EditButton): Promise<void> {
-    if (name === 'start') { this.startEdit(); return }
-    if (name === 'save') {
-      try {
-        await this.saveEdit()
-      } catch (error) {
-        console.error(error)
-        if (!this.isDestroyed) this.view.showToast(this.texts.editSaveFailed)
-      }
-      return
-    }
-    this.view.closeEditor(true)
-    const _changes = this.getChanges()
-    const _count = _changes.added.length + _changes.modified.length + _changes.removed.length
-    if (_count || this.isAddedChanged) {
-      const _focus = document.activeElement as HTMLElement | null
-      const _ok = await openConfirm(this.isAddedChanged ? this.texts.editCancelAskColumns : this.texts.editCancelAsk.replace('{n}', formatNumber(_count)), { ok: this.texts.editDiscard, cancel: this.texts.editKeep, danger: true }, this.openWindows)
-      _focus?.isConnected && _focus.focus()
-      if (!_ok || this.isDestroyed) return
-    }
-    this.cancelEdit()
   }
 
   /** 이미지 칸에서 올리는 중인 파일이 있는지 (저장 단추를 막을 때) */
@@ -2928,9 +2761,9 @@ export class CombGrid<R = AnyRow> {
     for (const _close of [...this.openWindows]) _close() // 열어 둔 창은 취소로 닫는다
     this.isDestroyed = true
     // 플러그인을 붙인 거꾸로 떼기 (하나가 실패해도 나머지는 뗌)
-    for (const _dispose of [...this.plugins.values()].reverse()) {
+    for (const _entry of [...this.plugins.values()].reverse()) {
       try {
-        _dispose?.()
+        _entry.dispose?.()
       } catch {
         // 플러그인 정리 실패는 무시
       }
@@ -3026,16 +2859,17 @@ export class CombGrid<R = AnyRow> {
 
   /** 고칠 수 있는 컬럼이 하나라도 있는지 (없으면 게시판 목록: 편집 키·붙여넣기 없음) */
   private get hasEdit(): boolean {
-    return !this.isLocked && this.hasEditable
+    return !this.isLocked && this.options.columns.some((c) => !!c.editable && (c.type ?? 'data') === 'data')
   }
 
-  private get hasEditable(): boolean {
-    return this.options.columns.some((c) => !!c.editable && (c.type ?? 'data') === 'data')
-  }
-
-  /** 지금 고칠 수 없는 표: 읽기 전용이거나, 편집 모드인데 편집을 시작하지 않았거나 저장하는 중 */
+  /** 지금 고칠 수 없는 표인지: 읽기 전용이거나, 편집 모드를 붙였는데 꺼져 있거나 저장하는 중 */
   private get isLocked(): boolean {
-    return !!this.options.readOnly || (!!this.options.editMode && (!this.editSession || this.isSavingEdit))
+    return !!this.options.readOnly || (!!this.editMode && (!this.editMode.isOn() || this.editMode.isBusy()))
+  }
+
+  /** 행 번호를 보이는지. 편집 모드가 켜져 있으면 늘 보인다 */
+  private get hasRowNumbers(): boolean {
+    return !!(this.appearance.rowNumbers ?? this.options.rowNumbers) || !!this.editMode?.isOn()
   }
 
   private findColumn(key: string): CombGridColumn<R> | undefined {
@@ -3191,12 +3025,7 @@ export class CombGrid<R = AnyRow> {
     }
     const _repeated = repeated(next.map(this.rowKeyOf))
     for (const [_from, _to] of [..._moved]) if (_repeated.has(_to)) _moved.delete(_from)
-    if (this.editSession) {
-      // 편집을 취소하면 처음 키로 돌아가야 하므로 이어 적는다 (A → B, B → C면 A → C)
-      const _origins = new Map([...this.editSession.moved].map(([from, to]) => [to, from]))
-      const _steps = [..._moved].map(([from, to]) => [_origins.get(from) ?? from, to] as const)
-      for (const [_origin, _to] of _steps) this.editSession.moved.set(_origin, _to)
-    }
+    this.editMode?.keysMoved(_moved)
     const _keyOf = (key: string) => _moved.get(key) ?? key
     if (this.activeCell) this.activeCell = { ...this.activeCell, rowKey: _keyOf(this.activeCell.rowKey) }
     if (this.cellAnchor) this.cellAnchor = { ...this.cellAnchor, rowKey: _keyOf(this.cellAnchor.rowKey) }
@@ -3255,6 +3084,7 @@ export class CombGrid<R = AnyRow> {
     }
   }
 
+  /** moved = 바뀐 행 키를 이미 알 때 (옛 키 → 새 키). 없으면 before와 자리로 짝지어 찾는다 */
   private applyRows(next: R[], reason: RowsChangeReason, before = this.options.rows ?? [], moved?: Map<string, string>): void {
     this.claimTempKeys(next)
     const _changes = this.events.has('cellChange') || this.options.onCellChange ? this.diffCells(this.options.rows ?? [], next) : []
@@ -3668,7 +3498,7 @@ export class CombGrid<R = AnyRow> {
 
   /** 행 번호 (끄면 null). offset = 앞 페이지들에 보이는 행 수, digits = 가장 큰 번호의 자릿수 (페이지를 넘겨도 칸 폭이 그대로이게 전체 건수로) */
   private rowNumbering(): { offset: number; digits: number } | null {
-    if (!(this.appearance.rowNumbers ?? this.options.rowNumbers)) return null
+    if (!this.hasRowNumbers) return null
     const _paging = this.pagingOptions()
     let _offset = 0
     let _total = 0
@@ -3684,6 +3514,7 @@ export class CombGrid<R = AnyRow> {
 
   private render(): void {
     if (this.isDestroyed) return
+    this.editMode?.draw(getLocale(this.options.locale).code)
     const _cardWidth = this.cardWidth()
     const _sort = this.getSort()
     const _mode = this.options.sortMode ?? 'server'
@@ -3723,7 +3554,7 @@ export class CombGrid<R = AnyRow> {
         const _size = this.pageLength()
         this.currentPage = Math.min(Math.max(1, this.currentPage), Math.max(1, Math.ceil(_roots.length / _size)))
         const _earlier = _roots.slice(0, (this.currentPage - 1) * _size)
-        if (_earlier.length && (this.appearance.rowNumbers ?? this.options.rowNumbers)) this.treeRowsBefore = flattenTree(_index, this.rowKeyOf, { roots: _earlier, isCollapsed: (k) => !this.isExpanded(k) }).length
+        if (_earlier.length && this.hasRowNumbers) this.treeRowsBefore = flattenTree(_index, this.rowKeyOf, { roots: _earlier, isCollapsed: (k) => !this.isExpanded(k) }).length
         _roots = _roots.slice((this.currentPage - 1) * _size, this.currentPage * _size)
       }
       const _flat = { roots: _roots, ...(_sortSiblings ? { sortSiblings: _sortSiblings } : {}) }
@@ -3785,13 +3616,13 @@ export class CombGrid<R = AnyRow> {
       treeOpen: this.treeOpenState(),
       toolbarStyle: this.appearance.toolbarStyle ?? 'bar',
       toolbarStart: this.options.toolbarStart,
-      editButtons: this.editButtons(),
       filter: this.buildFilterState(),
       hasNewColumns: this.getNewColumns().length > 0,
       longPressMs: this.options.longPressMs ?? [700, 1300],
       columnSelect: !!this.options.columnSelect,
       freezeMenu: !!this.options.freezeMenu && (this.isFreezable() || this.isRightFreezable()),
-      headMenu: !!this.options.headMenu || this.canAddColumn,
+      headMenu: !!this.options.headMenu || !!this.editMode?.isOn(),
+      editMode: this.editMode ? { bar: this.editMode.bar, line: this.editMode.line, oneClick: this.editMode.isOn() } : null,
       headPin: this.options.headPin !== false && this.isFreezable(),
       pinRight: this.isRightFreezable() ? this.getPinnedRight() : null,
       summaryRows: this.isSummaryShown() ? this.buildSummaryRows() : [],
@@ -3866,7 +3697,7 @@ export class CombGrid<R = AnyRow> {
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
-      texts: { menuSortAsc: this.texts.menuSortAsc, menuSortDesc: this.texts.menuSortDesc, menuSortNone: this.texts.menuSortNone, menuHide: this.texts.menuHide, toolbarAddRow: this.texts.toolbarAddRow, toolbarAddColumn: this.texts.toolbarAddColumn, menuLines: this.texts.menuLines, searchPlaceholder: this.texts.searchPlaceholder, searchClear: this.texts.searchClear, searchRecent: this.texts.searchRecent, searchForget: this.texts.searchForget, rowNumber: this.texts.rowNumber, scrollRow: this.texts.scrollRow, toolbarOneLine: this.texts.toolbarOneLine, toolbarExpandAll: this.texts.toolbarExpandAll, toolbarCollapseAll: this.texts.toolbarCollapseAll, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeToHere: this.texts.freezeToHere, pinHere: this.texts.pinHere, pinnedRight: this.texts.pinnedRight, pinRight: this.texts.pinRight, unpinRight: this.texts.unpinRight, unpinRightAll: this.texts.unpinRightAll,freezeNone: this.texts.freezeNone, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, viewWebzine: this.texts.viewWebzine, viewGallery: this.texts.viewGallery, viewPick: this.texts.viewPick, sortPick: this.texts.sortPick, sortPickNone: this.texts.sortPickNone, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick, groupThis: this.texts.groupThis, groupExpandAll: this.texts.groupExpandAll, groupCollapseAll: this.texts.groupCollapseAll },
+      texts: { menuSortAsc: this.texts.menuSortAsc, menuSortDesc: this.texts.menuSortDesc, menuSortNone: this.texts.menuSortNone, menuHide: this.texts.menuHide, menuLines: this.texts.menuLines, searchPlaceholder: this.texts.searchPlaceholder, searchClear: this.texts.searchClear, searchRecent: this.texts.searchRecent, searchForget: this.texts.searchForget, rowNumber: this.texts.rowNumber, scrollRow: this.texts.scrollRow, toolbarOneLine: this.texts.toolbarOneLine, toolbarExpandAll: this.texts.toolbarExpandAll, toolbarCollapseAll: this.texts.toolbarCollapseAll, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeToHere: this.texts.freezeToHere, pinHere: this.texts.pinHere, pinnedRight: this.texts.pinnedRight, pinRight: this.texts.pinRight, unpinRight: this.texts.unpinRight, unpinRightAll: this.texts.unpinRightAll,freezeNone: this.texts.freezeNone, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, viewWebzine: this.texts.viewWebzine, viewGallery: this.texts.viewGallery, viewPick: this.texts.viewPick, sortPick: this.texts.sortPick, sortPickNone: this.texts.sortPickNone, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick, groupThis: this.texts.groupThis, groupExpandAll: this.texts.groupExpandAll, groupCollapseAll: this.texts.groupCollapseAll },
     })
     this.events.emit('render', { grid: this })
     this.options.onRender?.()
@@ -4019,7 +3850,8 @@ export class CombGrid<R = AnyRow> {
   /** 컬럼 정의 펼치기 (등록 타입) */
   private expand(columns: CombGridColumn<R>[]): CombGridColumn<R>[] {
     this.sourceColumns = columns
-    return insertAdded(expandColumns(columns, this.options.columnTypes), this.options.addedColumns ?? [])
+    const _expanded = expandColumns(columns, this.options.columnTypes)
+    return this.editMode ? this.editMode.columns(_expanded) : _expanded
   }
 
   /** 행 이름 (화면 읽기용 단추 이름 등): 카드 제목 칸 → 숨길 수 없는 칸 → 첫 data 칸의 글자 */

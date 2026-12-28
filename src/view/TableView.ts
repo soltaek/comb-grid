@@ -45,14 +45,26 @@ import { ToolsCorner } from './ToolsCorner.js'
 
 const HOST_CONTROLS = 'a[href],button,input,select,textarea,label'
 let listSeq = 0
+/** 여러 줄 편집창이 한 번에 보이는 줄 수의 한도 */
+const EDITOR_LINES = 8
 
-/** 편집 모드의 단추 */
-export type EditButton = 'start' | 'save' | 'cancel'
-export interface EditButtonView {
-  name: EditButton
-  label: string
-  /** 저장하는 중이라 누를 수 없음 */
-  busy?: boolean
+/** 고치는 중인 칸 */
+interface EditSession {
+  td: HTMLTableCellElement
+  el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+  /** 칸에 넣은 것 (입력칸이거나, 입력칸과 단추를 담은 상자) */
+  box: HTMLElement
+  cell: CellAddress
+  /** 바로 타자로 열었는지: 네 방향키가 모두 옆 칸으로 */
+  typed: boolean
+  /** 한 번 눌러 열었는지: ↑↓가 옆 행으로 */
+  clicked: boolean
+  /** 줄바꿈을 넣을 수 있는 글자 칸인지 */
+  isText: boolean
+  done: boolean
+  saved: Node[]
+  /** 이 값 그대로 닫으면 고치지 않은 것 */
+  start: string
 }
 
 export interface ViewEdit<R = AnyRow> {
@@ -128,6 +140,8 @@ export interface ViewState<R = AnyRow> {
   freezeMenu: boolean
   /** ⋮ 메뉴에 화면이 더한 항목이 있을 수 있는지 */
   headMenu: boolean
+  /** 붙인 편집 모드의 화면 조각과, 한 번 누르면 고치는지 (켜져 있을 때) */
+  editMode: { bar: HTMLElement; line: HTMLElement; oneClick: boolean } | null
   /** 머리글 핀으로 왼쪽 고정 */
   headPin: boolean
   /** 오른쪽 고정한 컬럼 키 (null = 오른쪽 고정을 쓰지 않는 표) */
@@ -244,8 +258,6 @@ export interface ViewState<R = AnyRow> {
   toolbarStyle: ToolbarStyle
   /** 툴바 왼쪽 개발자 자리 */
   toolbarStart?: string | HTMLElement
-  /** 편집 모드 단추 (없으면 빈 목록) */
-  editButtons: EditButtonView[]
   /** 카드에 놓을 컬럼 (정의 순서, 선택 컬럼 제외) */
   cardColumns: CombGridColumn<R>[]
   /** 행 이름 (화면 읽기용 단추 이름 등) */
@@ -264,7 +276,7 @@ export interface ViewState<R = AnyRow> {
   freezeRows: number
   /** 가상 스크롤: 행이 이 수 이상이고 표 안 세로 스크롤(height·maxHeight)이 있으면 보이는 행만 그린다 (0 = 끔) */
   virtual: number
-  texts: SearchTexts & { menuSortAsc: string; menuSortDesc: string; menuSortNone: string; menuHide: string; toolbarAddRow: string; toolbarAddColumn: string; menuLines: string; rowNumber: string; scrollRow: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeToHere: string; pinHere: string; pinnedRight: string; pinRight: string; unpinRight: string; unpinRightAll: string; freezeNone: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
+  texts: SearchTexts & { menuSortAsc: string; menuSortDesc: string; menuSortNone: string; menuHide: string; menuLines: string; rowNumber: string; scrollRow: string; pageSortHint: string; resizeHint: string; selectAll: string; selectRow: string; freezeHint: string; freezeLabel: string; freezeToHere: string; pinHere: string; pinnedRight: string; pinRight: string; unpinRight: string; unpinRightAll: string; freezeNone: string; freezeRowsHint: string; freezeRowsLabel: string; viewTable: string; viewCard: string; viewWebzine: string; viewGallery: string; viewPick: string; sortPick: string; sortPickNone: string; toolbarColumns: string; toolbarSettings: string; toolbarColumnsNew: string; toolbarExcel: string; toolbarCsv: string; toolbarFilter: string; filterClear: string; filterText: string; filterNumber: string; filterDate: string; filterAll: string; filterPicked: string; filterExcept: string; filterSelectAll: string; filterEmptyValue: string; filterSearch: string; filterInvalid: string; filterLabel: string; copied: string; copiedRow: string; copyFailed: string; copiedLines: string; headMenu: string; selectColumn: string; copyColumn: string; copyColumnWithTitle: string; summaryLabel: string; rangeCount: string; rangeSum: string; rangeAvg: string; sheetTitle: string; sheetCancel: string; sheetApply: string; detailTitle: string; detailClose: string; imageOpen: string; imageAdd: string; imageBusy: string; imageFailed: string; treeExpand: string; treeCollapse: string; treeChildren: string; datePick: string; toolbarOneLine: string; toolbarExpandAll: string; toolbarCollapseAll: string; linesDefault: string; linesCount: string; linesAll: string; linesNext: string; groupThis: string; groupExpandAll: string; groupCollapseAll: string }
 }
 
 export interface ViewHandlers<R = AnyRow> {
@@ -368,7 +380,6 @@ export interface ViewHandlers<R = AnyRow> {
   headItems(column: CombGridColumn<R>): { label: string; checked?: boolean; run(): void }[]
   /** 도구 줄 단추 누름 */
   toolbarPress(item: ToolbarItem): void
-  editPress(name: EditButton): void
   /** 결과 내 검색어 */
   searchChange(text: string): void
   /** 쪽 넘김 */
@@ -399,13 +410,20 @@ export interface View<R = AnyRow> {
   unkeepRows(keys: string[]): void
   copyRows(keys: string[], withTitle: boolean): void
   focusActive(): void
+  /** 활성 셀을 옆으로 옮긴다 (포커스는 그대로) */
+  moveActive(rowStep: number, colStep: number): void
+  /** 셀 편집창을 닫는다. commit = 적던 값을 넣는다 */
+  closeEditor(commit: boolean): void
+  /** 열린 셀 편집창 (없으면 null) */
+  openEditor(): { cell: CellAddress; el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement } | null
+  /** 지금 그려진 셀 (표가 아니거나 가려진 행이면 null) */
+  cellElement(cell: CellAddress): HTMLTableCellElement | null
   /** 카드로 보고 있는지 */
   isCards(): boolean
   /** 이 행이 보이게 스크롤하고 잠깐 강조한다 */
   goToRow(key: string): void
   /** 행 번호를 넣는 칸을 연다. fromTool = 툴바 버튼 아래에 (버튼이 안 보이면 행 번호 머리글 아래) */
   openGoRow(fromTool?: boolean): void
-  closeEditor(commit: boolean): void
   /** 화면 읽기 알림 */
   announce(text: string): void
   /** 화면 아래 짧은 알림 */
@@ -475,7 +493,7 @@ function todayText(): string {
 }
 
 /** 도구 줄 단추 아이콘 (icons.ts, Lucide 모양) */
-const TOOLBAR_ICONS: Record<ToolbarItem, IconName> = { columns: 'columns', settings: 'settings', filter: 'filter', oneLine: 'oneLine', goRow: 'goRow', addRow: 'addRow', addColumn: 'addColumn', expand: 'expandAll', excel: 'download', csv: 'download' }
+const TOOLBAR_ICONS: Record<ToolbarItem, IconName> = { columns: 'columns', settings: 'settings', filter: 'filter', oneLine: 'oneLine', goRow: 'goRow', expand: 'expandAll', excel: 'download', csv: 'download' }
 
 /** 한 줄로 보기에서 폭을 재는 행 수 상한, 컬럼마다 실제로 재는 긴 글자 수, 그려진 칸 중 재는 수 */
 const FIT_ROW_LIMIT = 5000
@@ -561,7 +579,6 @@ export class TableView<R = AnyRow> implements View<R> {
   private searchMarks = new SearchMarks()
   /** 툴바 왼쪽 개발자 자리 (제목·업무 단추) */
   private toolbarStart: HTMLDivElement
-  private editBar: HTMLDivElement
   /** 지금 그린 도구 줄 (같으면 다시 안 그림) */
   private toolbarDrawn = ''
   private sheet: HTMLDialogElement | null = null
@@ -644,7 +661,9 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 두 번 누르고 길게: 진행 중인 타이머와 칸 */
   private hold: { td: HTMLTableCellElement; timers: number[]; cancel: () => void } | null = null
   /** 고치는 중인 칸 */
-  private editing: { td: HTMLTableCellElement; el: HTMLInputElement | HTMLSelectElement; box: HTMLElement; cell: CellAddress; typed: boolean; done: boolean; saved: Node[]; start: string } | null = null
+  private editing: EditSession | null = null
+  /** 붙여 둔 편집 모드의 화면 조각 */
+  private editParts: { bar: HTMLElement; line: HTMLElement } | null = null
   /** 손가락 탭이면 한 번에 편집 시작 */
   private lastPointer = ''
   private readonly onDblClick = (e: MouseEvent) => this.handleDblClick(e)
@@ -774,10 +793,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.toolbarStart.className = 'cg-toolbar-start'
     this.toolbarStart.hidden = true
     this.corner = new ToolsCorner({ wrap: this.wrap, toolbar: this.toolbarBox, search: this.searchBox.el, putBack: () => this.toolbarBox.before(this.searchBox.el) })
-    this.editBar = document.createElement('div')
-    this.editBar.className = 'cg-edit-bar'
-    this.editBar.hidden = true
-    this.viewBar.append(this.toolbarStart, this.sortPick, this.searchBox.el, this.toolbarBox, this.viewPick, this.viewSwitch, this.editBar)
+    this.viewBar.append(this.toolbarStart, this.sortPick, this.searchBox.el, this.toolbarBox, this.viewPick, this.viewSwitch)
     this.toast = document.createElement('div')
     this.toast.className = 'cg-toast'
     this.toast.setAttribute('aria-hidden', 'true') // 화면 읽기는 live로 알린다
@@ -937,7 +953,9 @@ export class TableView<R = AnyRow> implements View<R> {
     const _pageMode = !!_state && !this.isCardMode && !this.scroll.classList.contains('cg-scroll-y') && !this.wrap.classList.contains('cg-table-hidden') && this.scroll.isConnected
     // 머리글이 멈출 자리: 고정 손잡이 띠가 머리글 위에 있으므로 띠 높이만큼 아래. 띠까지 화면에 남아야 내린 채로도 고정할 수 있다
     const _top = typeof _state?.floating.top === 'function' ? _state.floating.top() : _state?.floating.top ?? 0
-    const _line = _top + (_state?.floating.header ? this.freezeBar.offsetHeight : 0)
+    // 편집 모드의 긴 입력창은 손잡이 띠 바로 위에 있어 같이 따라온다
+    const _editLine = this.editParts?.line
+    const _line = _top + (_state?.floating.header ? this.freezeBar.offsetHeight + (_editLine?.offsetHeight ? _editLine.offsetHeight + 1 : 0) : 0)
     // 머리글
     let _shift = 0
     if (_pageMode && _state!.floating.header && _head) {
@@ -956,8 +974,11 @@ export class TableView<R = AnyRow> implements View<R> {
       if (_head) for (const row of _head.rows) for (const cell of row.cells) cell.style.transform = _transform
       this.table.classList.toggle('cg-head-floating', _shift > 0)
       // 칸 고정 손잡이·파란 줄도 머리글과 같이
-      this.freezeBar.style.transform = _transform
-      this.freezeBar.classList.toggle('cg-floating', _shift > 0)
+      for (const _band of [this.freezeBar, _editLine]) {
+        if (!_band) continue
+        _band.style.transform = _transform
+        _band.classList.toggle('cg-floating', _shift > 0)
+      }
     }
     // 가로 스크롤바
     let _showBar = false
@@ -1043,7 +1064,7 @@ export class TableView<R = AnyRow> implements View<R> {
 
   /** 표 위 도구 줄 단추 (바뀔 때만 다시 그림) */
   private drawToolbar(state: ViewState<R>): void {
-    const _names: Record<ToolbarItem, string> = { columns: state.texts.toolbarColumns, goRow: state.goTexts.toolbarGoRow, addRow: state.texts.toolbarAddRow, addColumn: state.texts.toolbarAddColumn, settings: state.texts.toolbarSettings, excel: state.texts.toolbarExcel, csv: state.texts.toolbarCsv, filter: state.texts.toolbarFilter, oneLine: state.texts.toolbarOneLine, expand: state.treeOpen ? state.texts.toolbarCollapseAll : state.texts.toolbarExpandAll }
+    const _names: Record<ToolbarItem, string> = { columns: state.texts.toolbarColumns, goRow: state.goTexts.toolbarGoRow, settings: state.texts.toolbarSettings, excel: state.texts.toolbarExcel, csv: state.texts.toolbarCsv, filter: state.texts.toolbarFilter, oneLine: state.texts.toolbarOneLine, expand: state.treeOpen ? state.texts.toolbarCollapseAll : state.texts.toolbarExpandAll }
     const _labels = state.toolbar.map((item) => _names[item] ?? item)
     const _filterCount = state.filter?.count ?? 0
     const _filterShown = !!state.filter?.shown
@@ -1400,12 +1421,12 @@ export class TableView<R = AnyRow> implements View<R> {
     this.drawToolbarStart(state.toolbarStart)
     this.drawViewPick(state, _view)
     this.drawSortPick(state, _cardMode)
-    this.drawEditBar(state.editButtons)
-    this.viewBar.hidden = this.viewSwitch.hidden && this.viewPick.hidden && this.sortPick.hidden && !state.toolbar.length && !state.search && this.toolbarStart.hidden && this.editBar.hidden
+    this.drawEditMode(state.editMode)
+    this.viewBar.hidden = this.viewSwitch.hidden && this.viewPick.hidden && this.sortPick.hidden && !state.toolbar.length && !state.search && this.toolbarStart.hidden && !this.hasEditBar
     this.viewSwitch.replaceChildren(icon(_cardMode ? 'table' : 'cards'), Object.assign(document.createElement('span'), { className: 'cg-tool-label', textContent: _cardMode ? state.texts.viewTable : state.texts.viewCard }))
     this.syncToolbarStyle(state)
     const _keep = this.editing && !this.editing.done && !_cardMode ? this.editing : null
-    const _caret = _keep?.el instanceof HTMLInputElement ? [_keep.el.selectionStart, _keep.el.selectionEnd] : null
+    const _caret = _keep && !(_keep.el instanceof HTMLSelectElement) ? [_keep.el.selectionStart, _keep.el.selectionEnd] : null
     this.isRelocating = true
     const _cardFocus = _cardMode ? (document.activeElement as HTMLElement | null)?.closest?.('.cg-card')?.getAttribute('data-key') : null
     if (_cardMode) {
@@ -1451,7 +1472,7 @@ export class TableView<R = AnyRow> implements View<R> {
         this.editing = _keep
         if (_focus) {
           _keep.el.focus({ preventScroll: true })
-          if (_caret && _keep.el instanceof HTMLInputElement) _keep.el.setSelectionRange(_caret[0], _caret[1])
+          if (_caret && !(_keep.el instanceof HTMLSelectElement)) _keep.el.setSelectionRange(_caret[0], _caret[1])
         }
       } else {
         _keep.done = true // 그 칸이 없어졌거나 이제 못 고침
@@ -2952,7 +2973,7 @@ export class TableView<R = AnyRow> implements View<R> {
    * 편집창 열기. initial을 주면(타자로 시작) 그 글자로 바꿔 쓰고, 방향키가 확정+이동이 된다(엑셀과 같게).
    * 없으면(두 번 누름·Enter·F2) 지금 값을 고치고, 방향키는 글자 안 커서 이동.
    */
-  private startEdit(td: HTMLTableCellElement, initial?: string): void {
+  private startEdit(td: HTMLTableCellElement, initial?: string, isClick = false): void {
     // 다른 칸을 고치던 중이면 먼저 확정한다. 확정하면 표를 다시 그리므로 같은 자리의 새 td를 다시 찾는다
     if (this.editing && this.editing.td !== td) {
       const _nextCell = this.addressOf(td)
@@ -2968,8 +2989,9 @@ export class TableView<R = AnyRow> implements View<R> {
     if (_rowCol.col.editor === 'checkbox') { this.toggleBool(td); return }
     if (this.getActiveTd() !== td) this.setActive(td, false)
     let _start = _edit.text(_rowCol.row, _rowCol.col)
-    let _node: HTMLInputElement | HTMLSelectElement
+    let _node: EditSession['el']
     let _box: HTMLElement | null = null
+    const _isText = (_rowCol.col.editor ?? 'text') === 'text'
     const _options = _rowCol.col.options ?? []
     if (_rowCol.col.editor === 'select' && _options.length > SELECT_SEARCH_FROM) {
       // 목록이 길면 글자로 찾기: 입력칸 + 자동 완성 목록 (이름으로 고르면 그리드가 값으로 바꾼다)
@@ -2997,6 +3019,9 @@ export class TableView<R = AnyRow> implements View<R> {
       if (_start !== '' && ![..._select.options].some((o) => o.value === _start)) _select.add(new Option(_start, _start), 1)
       _select.value = _start
       _node = _select
+    } else if (_isText && (initial ?? _start).includes('\n')) {
+      // 줄바꿈이 든 값은 여러 줄 입력칸으로 (한 줄 입력칸은 줄바꿈을 지운다)
+      _node = this.buildTextArea(initial ?? _start, _rowCol.col)
     } else {
       const _input = document.createElement('input')
       _input.type = 'text'
@@ -3010,15 +3035,68 @@ export class TableView<R = AnyRow> implements View<R> {
     _node.className = 'cg-editor'
     _node.setAttribute('aria-label', _rowCol.col.title)
     const _saved = coverCell(td, _box ?? _node)
-    const _editSession = { td, el: _node, box: _box ?? _node, cell: _cell, typed: initial !== undefined, done: false, saved: _saved, start: _start }
+    const _editSession: EditSession = {
+      td, el: _node, box: _box ?? _node, cell: _cell, typed: initial !== undefined, clicked: isClick, isText: _isText, done: false, saved: _saved,
+      // 입력칸이 값을 다듬으면(줄바꿈을 지움) 다듬은 것이 처음 값이다: 열었다 닫기만 해도 값이 바뀌지 않게
+      start: initial === undefined ? _node.value : _start,
+    }
     this.editing = _editSession
     this.handlers.editStart(_cell)
     _node.focus()
-    if (_node instanceof HTMLInputElement) _node.setSelectionRange(_node.value.length, _node.value.length)
+    if (!(_node instanceof HTMLSelectElement)) {
+      if (isClick) _node.select()
+      else _node.setSelectionRange(_node.value.length, _node.value.length)
+    }
+    this.bindEditor(_node, _editSession)
+    // 한 번 눌러 연 목록은 바로 펼친다
+    if (isClick && _node instanceof HTMLSelectElement) {
+      try { _node.showPicker() } catch { /* 펼치지 못하는 브라우저: 한 번 더 누르면 펼쳐진다 */ }
+    }
+  }
+
+  /** 여러 줄 편집창. 줄 수에 맞춰 커진다 */
+  private buildTextArea(value: string, column: CombGridColumn<R>): HTMLTextAreaElement {
+    const _area = document.createElement('textarea')
+    const _fit = () => { _area.rows = Math.min(EDITOR_LINES, Math.max(2, _area.value.split('\n').length)) }
+    if (column.maxLength !== undefined && !column.setValue) _area.maxLength = column.maxLength
+    _area.value = value
+    _area.spellcheck = false
+    _fit()
+    _area.addEventListener('input', _fit)
+    return _area
+  }
+
+  /** 편집창 커서 자리에 줄바꿈을 넣는다. 한 줄 입력칸이면 여러 줄 입력칸으로 바꾼다 */
+  private breakLine(session: EditSession): void {
+    if (session.el instanceof HTMLSelectElement) return
+    const _old = session.el
+    const [_from, _to] = [_old.selectionStart ?? _old.value.length, _old.selectionEnd ?? _old.value.length]
+    if (_old instanceof HTMLInputElement) {
+      const _column = this.rowColOf(session.td)?.col
+      if (!_column) return
+      const _area = this.buildTextArea(_old.value, _column)
+      _area.className = _old.className
+      _area.setAttribute('aria-label', _old.getAttribute('aria-label') ?? '')
+      // 바꿔 끼우며 나는 blur로 편집이 끝나지 않게
+      this.isRelocating = true
+      _old.replaceWith(_area)
+      session.el = _area
+      if (session.box === _old) session.box = _area
+      _area.focus()
+      this.isRelocating = false
+      this.bindEditor(_area, session)
+    }
+    session.typed = false
+    ;(session.el as HTMLTextAreaElement).setRangeText('\n', _from, _to, 'end')
+    session.el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  /** 편집창의 키와 나갈 때 */
+  private bindEditor(_node: EditSession['el'], _editSession: EditSession): void {
     _node.addEventListener('keydown', (e) => this.handleEditorKey(e as KeyboardEvent))
     // 다른 칸을 눌러 나가면 그 칸에 포커스를 둔다 (다시 그린 뒤 키보드가 계속 표로)
     _node.addEventListener('blur', (event) => {
-      if (this.editing !== _editSession || this.isRelocating) return
+      if (this.editing !== _editSession || _editSession.el !== _node || this.isRelocating) return
       const _relatedTarget = (event as FocusEvent).relatedTarget as Node | null
       // 창 밖(달력 팝업·다른 프로그램)으로 포커스가 나간 것은 편집을 끝내지 않는다
       if (!_relatedTarget && !document.hasFocus()) return
@@ -3067,6 +3145,12 @@ export class TableView<R = AnyRow> implements View<R> {
     const _editSession = this.editing
     if (!_editSession || event.isComposing) return
     const _move = (rowStep: number, colStep: number) => { event.preventDefault(); this.finishEdit(true, [rowStep, colStep]) }
+    // Alt+Enter = 줄바꿈 (엑셀과 같음). 한 줄 입력칸은 편집 모드에서만 여러 줄로 바꾼다
+    if (event.altKey && event.key === 'Enter' && _editSession.isText && (_editSession.el instanceof HTMLTextAreaElement || this.lastRender?.state.editMode?.oneClick)) {
+      event.preventDefault()
+      this.breakLine(_editSession)
+      return
+    }
     // Ctrl+Enter = 이 값을 고른 범위 모든 칸에 (엑셀과 같음). Ctrl+; = 커서 자리에 오늘 날짜
     if ((event.ctrlKey || event.metaKey) && !event.altKey) {
       if (event.key === 'Enter') {
@@ -3093,8 +3177,16 @@ export class TableView<R = AnyRow> implements View<R> {
       }
       case 'Tab': return _move(0, event.shiftKey ? -1 : 1)
       case 'Escape': event.preventDefault(); this.finishEdit(false, null); return
-      case 'ArrowUp': if (_editSession.typed) _move(-1, 0); return
-      case 'ArrowDown': if (_editSession.typed) _move(1, 0); return
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        // 한 번 눌러 연 글자 칸도 옆 행으로. 목록은 고르기, 여러 줄은 글자를 모두 고른 채일 때만 (아니면 커서를 옮긴다)
+        const _el = _editSession.el
+        const _isStep = _editSession.clicked && (_el instanceof HTMLInputElement
+          ? !_el.hasAttribute('list') && !event.altKey
+          : _el instanceof HTMLTextAreaElement && _el.selectionStart === 0 && _el.selectionEnd === _el.value.length)
+        if (_editSession.typed || _isStep) _move(event.key === 'ArrowUp' ? -1 : 1, 0)
+        return
+      }
       case 'ArrowLeft': if (_editSession.typed) _move(0, -1); return
       case 'ArrowRight': if (_editSession.typed) _move(0, 1); return
     }
@@ -3113,13 +3205,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.editing = null
     const _value = _editSession.el.value
     // 옮길 칸을 먼저 정해 둔다 (다시 그린 뒤에도 같은 자리)
-    if (move) {
-      const _tr = _editSession.td.parentElement as HTMLTableRowElement
-      const _rowIndex = Math.max(0, Math.min((this.lastRender?.state.rows.length ?? 1) - 1, Number(_tr.dataset.row) + move[0]))
-      const _colIndex = Math.max(0, Math.min((this.lastRender?.visible.length ?? 1) - 1, Number(_editSession.td.dataset.col) + move[1]))
-      const _next = this.tdAt(_rowIndex, _colIndex)
-      if (_next?.classList.contains('cg-td')) this.setActive(_next, false)
-    }
+    if (move) this.stepFrom(_editSession.td, move)
     if (commit && _value !== _editSession.start) {
       this.handlers.edit(_editSession.cell, _value)
     } else if (_editSession.td.isConnected) {
@@ -3127,6 +3213,32 @@ export class TableView<R = AnyRow> implements View<R> {
     }
     this.handlers.editEnd(_editSession.cell, !commit)
     if (focus) this.getActiveTd()?.focus()
+  }
+
+  /** 이 칸에서 [행, 컬럼]만큼 옆 칸을 활성 칸으로 */
+  private stepFrom(td: HTMLTableCellElement, [rowStep, colStep]: [number, number]): void {
+    const _tr = td.parentElement as HTMLTableRowElement
+    const _rowIndex = Math.max(0, Math.min((this.lastRender?.state.rows.length ?? 1) - 1, Number(_tr.dataset.row) + rowStep))
+    const _colIndex = Math.max(0, Math.min((this.lastRender?.visible.length ?? 1) - 1, Number(td.dataset.col) + colStep))
+    const _next = this.tdAt(_rowIndex, _colIndex)
+    if (_next?.classList.contains('cg-td')) this.setActive(_next, false)
+  }
+
+  moveActive(rowStep: number, colStep: number): void {
+    const _td = this.getActiveTd()
+    if (_td) this.stepFrom(_td as HTMLTableCellElement, [rowStep, colStep])
+  }
+
+  closeEditor(commit: boolean): void {
+    this.finishEdit(commit, null, false)
+  }
+
+  openEditor(): { cell: CellAddress; el: EditSession['el'] } | null {
+    return this.editing && !this.editing.done ? { cell: this.editing.cell, el: this.editing.el } : null
+  }
+
+  cellElement(cell: CellAddress): HTMLTableCellElement | null {
+    return this.isCardMode ? null : this.tdOf(cell)
   }
 
   /** 칸 안 누를 수 있는 단추 (button 컬럼) */
@@ -3189,6 +3301,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _target = event.target as Element
     const _td = _target.closest('td.cg-td') as HTMLTableCellElement | null
     if (!_td || !this.table.contains(_td) || event.button !== 0) return
+    if (event.pointerType === 'mouse' && this.editing?.td !== _td) this.keepClick(_td)
     if (this.editing?.td === _td || _target.closest('input,select,button,a:not(.cg-link),textarea')) return
     this.isRangeDragged = false
     if (event.pointerType !== 'mouse') {
@@ -3226,9 +3339,7 @@ export class TableView<R = AnyRow> implements View<R> {
       this.setActive(_td, true, true)
       return
     }
-    const _wasActive = _td.tabIndex === 0 && _td.classList.contains('cg-active')
     this.setActive(_td, false)
-    this.isClickOnActive = _wasActive
     const _move = (moveEvent: PointerEvent) => {
       const _over = (document.elementFromPoint(moveEvent.clientX, moveEvent.clientY) as Element | null)?.closest('td.cg-td') as HTMLTableCellElement | null
       if (_over && this.table.contains(_over) && _over !== this.getActiveTd()) {
@@ -3246,7 +3357,27 @@ export class TableView<R = AnyRow> implements View<R> {
     document.addEventListener('pointerup', _onPointerUp)
   }
 
-  private isClickOnActive = false
+  /**
+   * 고치던 칸에서 같은 행의 다른 칸을 누르면, 누르는 사이 고친 값이 들어가며 행을 새로 그려 브라우저가 click을 주지 않는다.
+   * 그때는 새로 그린 같은 자리에 click을 대신 낸다 (한 번 눌러 편집, 체크박스, 버튼, 링크)
+   */
+  private keepClick(td: HTMLTableCellElement): void {
+    const _cell = this.addressOf(td)
+    const _onEnd = (event: PointerEvent) => {
+      document.removeEventListener('pointerup', _onEnd, true)
+      document.removeEventListener('pointercancel', _onEnd, true)
+      if (event.type !== 'pointerup' || td.isConnected || !_cell) return
+      setTimeout(() => {
+        const _target = document.elementFromPoint(event.clientX, event.clientY)
+        if (!_target || !this.tdOf(_cell)?.contains(_target)) return
+        const { clientX, clientY, ctrlKey, shiftKey, altKey, metaKey } = event
+        _target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX, clientY, ctrlKey, shiftKey, altKey, metaKey }))
+      }, 0)
+    }
+    document.addEventListener('pointerup', _onEnd, true)
+    document.addEventListener('pointercancel', _onEnd, true)
+  }
+
   /** 누른 뒤 다른 칸까지 끌었는지 (링크에서 끌기 시작했다가 돌아와 놓아도 열리지 않게) */
   private isRangeDragged = false
 
@@ -3928,6 +4059,26 @@ export class TableView<R = AnyRow> implements View<R> {
     this.wrap.classList.toggle('cg-negative-red', state.display.negativeRed)
   }
 
+  /** 편집 모드의 단추 줄이 보이는지 */
+  private get hasEditBar(): boolean {
+    return !!this.editParts && !this.editParts.bar.hidden
+  }
+
+  /** 편집 모드의 조각을 붙이거나 뗀다: 단추는 툴바 오른쪽 끝, 긴 입력창은 툴바와 고정 손잡이 띠 사이 */
+  private drawEditMode(mode: ViewState<R>['editMode']): void {
+    if (this.editParts?.bar !== mode?.bar) {
+      this.editParts?.bar.remove()
+      this.editParts?.line.remove()
+      if (mode) {
+        this.viewBar.append(mode.bar)
+        this.freezeBar.before(mode.line)
+      }
+      this.editParts = mode
+    }
+    this.wrap.classList.toggle('cg-edit-on', !!mode?.oneClick)
+    this.wrap.classList.toggle('cg-has-edit-line', !!mode && !mode.line.hidden)
+  }
+
   /** 툴바 왼쪽 개발자 자리. 요소는 그대로 옮겨 넣고, 같은 것이면 두어 포커스가 남게 한다 */
   private drawToolbarStart(start: string | HTMLElement | undefined): void {
     this.toolbarStart.hidden = !start
@@ -3937,33 +4088,6 @@ export class TableView<R = AnyRow> implements View<R> {
     else if (this.toolbarStart.textContent !== start || this.toolbarStart.firstElementChild?.className !== 'cg-toolbar-title') {
       this.toolbarStart.replaceChildren(Object.assign(document.createElement('strong'), { className: 'cg-toolbar-title', textContent: start }))
     }
-  }
-
-  /** 편집 모드 단추. 툴바를 아이콘만 보이거나 숨겨도 글자로 보인다. 눌러서 단추가 바뀌면 첫 단추로 포커스를 옮긴다 */
-  private drawEditBar(buttons: EditButtonView[]): void {
-    this.editBar.hidden = !buttons.length
-    const _old = [...this.editBar.children] as HTMLButtonElement[]
-    if (_old.map((b) => b.dataset.edit).join() !== buttons.map((b) => b.name).join()) {
-      const _hadFocus = this.editBar.contains(document.activeElement)
-      this.editBar.replaceChildren(...buttons.map(({ name }) => {
-        const _button = Object.assign(document.createElement('button'), { type: 'button', className: `cg-edit-button cg-edit-${name}` })
-        _button.dataset.edit = name
-        // 저장하는 중에는 disabled 대신 막기만 한다 (포커스를 잃지 않게)
-        _button.addEventListener('click', () => { if (_button.getAttribute('aria-disabled') !== 'true') this.handlers.editPress(name) })
-        return _button
-      }))
-      if (_hadFocus) (this.editBar.firstElementChild as HTMLElement | null)?.focus()
-    }
-    buttons.forEach(({ name, label, busy }, i) => {
-      const _button = this.editBar.children[i] as HTMLButtonElement
-      if (_button.textContent !== label) _button.replaceChildren(...(name === 'start' ? [icon('edit')] : []), label)
-      _button.setAttribute('aria-disabled', String(!!busy))
-    })
-  }
-
-  /** 열린 편집창을 닫는다. commit = 적던 값을 넣는다 */
-  closeEditor(commit: boolean): void {
-    this.finishEdit(commit, null, false)
   }
 
   /**
@@ -3977,7 +4101,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.wrap.classList.toggle('cg-tools-small', _style === 'buttons' && this.wrap.clientWidth > 0 && this.wrap.clientWidth < 480)
     // 숨김: 버튼과 검색칸만 숨긴다. 개발자 자리나 보기 고르기가 있으면 그 줄은 붙은 툴바로 남는다
     const _isHidden = _style === 'none'
-    const _hasOthers = !this.toolbarStart.hidden || !this.editBar.hidden || !this.viewSwitch.hidden || !this.viewPick.hidden || !this.sortPick.hidden
+    const _hasOthers = !this.toolbarStart.hidden || this.hasEditBar || !this.viewSwitch.hidden || !this.viewPick.hidden || !this.sortPick.hidden
     this.wrap.classList.toggle('cg-tools-none', _isHidden)
     this.wrap.classList.toggle('cg-tools-filtered', _isHidden && (!!state.filter?.count || !!state.search?.text))
     if (!_isHidden || !state.rowNumbers || !state.search) this.corner.closeSearch()
@@ -5098,8 +5222,6 @@ export class TableView<R = AnyRow> implements View<R> {
     }
     // 마우스는 누를 때(pointerdown) 이미 활성·범위를 정했다. Shift+누름은 범위 넓히기만
     if (this.lastPointer === 'mouse' && event.shiftKey && !_td.classList.contains('cg-select-cell') && !this.lastRender.state.rowSelectClick) return
-    const _wasActive = this.lastPointer === 'mouse' ? this.isClickOnActive : _td.tabIndex === 0 && _td.classList.contains('cg-active')
-    this.isClickOnActive = false
     if (this.lastPointer !== 'mouse' || _td.tabIndex !== 0) this.setActive(_td as HTMLTableCellElement, false)
     // 단추 칸: 단추를 누르면 그 동작만, 빈 곳은 아무것도 (행 누름 = 글 열기로 이어지지 않게)
     const _button = (_target as Element).closest('button[data-cg-button]') as HTMLButtonElement | null
@@ -5120,11 +5242,14 @@ export class TableView<R = AnyRow> implements View<R> {
       if (this.canEditTd(_td)) this.toggleBool(_td as HTMLTableCellElement)
       return
     }
-    // 고칠 수 있는 칸: 손가락 탭은 바로, 마우스는 이미 활성인 칸을 다시 누르면 편집 (두 번 누름은 dblclick)
+    // 고칠 수 있는 칸: 손가락 탭은 바로, 마우스는 두 번 누름(dblclick)이고 편집 모드에서는 한 번
     // 칸 안 링크·버튼(호스트 JSX)을 누르면 그 동작만 하고 편집창은 열지 않는다 (편집은 칸 빈 곳·Enter·F2·바로 입력)
     const _isHostControl = !!(_target as Element).closest(HOST_CONTROLS)
-    if (!_isHostControl && this.canEditTd(_td) && !this.isBoolTd(_td) && (this.lastPointer === 'touch' || this.lastPointer === 'pen' || _wasActive)) {
-      this.startEdit(_td as HTMLTableCellElement)
+    const _isTap = this.lastPointer === 'touch' || this.lastPointer === 'pen'
+    const _isOneClick = !!this.lastRender.state.editMode?.oneClick
+    if (!_isHostControl && this.canEditTd(_td) && !this.isBoolTd(_td) && (_isTap || (_isOneClick && !this.isRangeDragged && !event.shiftKey && !event.ctrlKey && !event.metaKey))) {
+      this.startEdit(_td as HTMLTableCellElement, undefined, !_isTap)
+      if (_isOneClick) return // 편집 모드에서 고치려고 누른 것: 행 누름(글 열기)으로 이어지지 않게
     }
     // 선택 칸은 행 누름(글 열기)으로 이어지지 않는다 (선택 누름이 셀 누름을 가로채지 않게)
     if (_td.classList.contains('cg-select-cell')) {

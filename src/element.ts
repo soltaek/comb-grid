@@ -8,13 +8,13 @@ import type { AnyRow, CombGridEvents, CombGridOptions } from './core/types.js'
  *   list.columns = [...]; list.rows = [...]
  *   list.addEventListener('rowclick', (e) => e.detail.row)
  *
- * - 속성(attribute): row-key, settings-id, sort-mode, card-view, max-height, height, striped, read-only, edit-mode, column-add, loading(목록을 불러오는 중)
+ * - 속성(attribute): row-key, settings-id, sort-mode, card-view, max-height, height, striped, read-only, loading(목록을 불러오는 중)
  * - 프로퍼티: columns, rows, options(나머지 옵션 전부), grid(핵심 인스턴스: openColumnChooser·validate 등)
- * - 이벤트: 핵심 이벤트 이름을 소문자로 (rowclick, cellclick, sortchange, selectionchange, rowschange, paste, settingschange, freezechange, freezerowschange, viewchange, activecellchange, pagechange, filterchange, columnmove, markchange, treetoggle, treeviewchange, celldblclick, rowdblclick, celleditstart, celleditend, editmodechange, addedcolumnschange, cellchange, cellkeydown, cellcopy, columnresize)
+ * - 이벤트: 핵심 이벤트 이름을 소문자로 (rowclick, cellclick, sortchange, selectionchange, rowschange, paste, settingschange, freezechange, freezerowschange, viewchange, activecellchange, pagechange, filterchange, columnmove, markchange, treetoggle, treeviewchange, celldblclick, rowdblclick, celleditstart, celleditend, cellchange, cellkeydown, cellcopy, columnresize)
  * - 그림자 DOM을 쓰지 않는다: comb-grid.css와 페이지 CSS가 그대로 먹는다
  */
 export class CombGridElement<R = AnyRow> extends HTMLElement {
-  static observedAttributes = ['row-key', 'settings-id', 'sort-mode', 'card-view', 'max-height', 'height', 'striped', 'read-only', 'edit-mode', 'column-add', 'loading', 'toolbar']
+  static observedAttributes = ['row-key', 'settings-id', 'sort-mode', 'card-view', 'max-height', 'height', 'striped', 'read-only', 'loading', 'toolbar']
 
   private core: CombGrid<R> | null = null
   #columns: CombGridOptions<R>['columns'] = []
@@ -46,12 +46,10 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
     if (this.core) return
     // 컬럼이 아직 없어도 만든다 (나중에 columns를 넣으면 그린다)
     this.core = new CombGrid<R>(this, { ...this.readAttributes(), ...this.#options, columns: this.#columns, rows: this.#rows } as CombGridOptions<R>)
-    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'upload', 'imageError', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'pinRightChange', 'rowPickChange', 'rowKeepChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'searchChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'groupChange', 'groupToggle','cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'editModeChange', 'addedColumnsChange', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
+    const _names: (keyof CombGridEvents<R>)[] = ['rowClick', 'cellClick', 'buttonClick', 'upload', 'imageError', 'sortChange', 'selectionChange', 'rowsChange', 'paste', 'settingsChange', 'freezeChange', 'freezeRowsChange', 'pinRightChange', 'rowPickChange', 'rowKeepChange', 'viewChange', 'activeCellChange', 'pageChange', 'filterChange', 'searchChange', 'columnMove', 'markChange', 'treeToggle', 'treeViewChange', 'groupChange', 'groupToggle','cellDblClick', 'rowDblClick', 'cellEditStart', 'cellEditEnd', 'cellChange', 'cellKeyDown', 'cellCopy', 'columnResize']
     for (const _name of _names) {
       this.core.on(_name, (detail) => {
         if (_name === 'rowsChange') this.#rows = (detail as CombGridEvents<R>['rowsChange']).rows
-        // 문서에서 떼었다 다시 붙이면 새로 만들므로 더한 컬럼도 기억한다
-        if (_name === 'addedColumnsChange') this.#options = { ...this.#options, addedColumns: (detail as CombGridEvents<R>['addedColumnsChange']).columns }
         this.dispatchEvent(new CustomEvent(_name.toLowerCase(), { detail, bubbles: true }))
       })
     }
@@ -86,8 +84,6 @@ export class CombGridElement<R = AnyRow> extends HTMLElement {
     // 줄무늬는 기본 켬: striped="false"일 때만 끔 (속성이 없으면 기본값 그대로)
     _options.striped = this.hasAttribute('striped') ? _readAttribute('striped') !== 'false' : undefined
     _options.readOnly = this.hasAttribute('read-only')
-    _options.editMode = this.hasAttribute('edit-mode')
-    _options.columnAdd = this.hasAttribute('column-add')
     _options.loading = this.hasAttribute('loading')
     // toolbar (빈 값 = 컬럼 단추) 또는 toolbar="columns"
     _options.toolbar = this.hasAttribute('toolbar') ? (_readAttribute('toolbar') ? (_readAttribute('toolbar')!.split(/[\s,]+/).filter(Boolean) as CombGridOptions<R>['toolbar']) : true) : undefined

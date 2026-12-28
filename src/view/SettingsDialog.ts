@@ -489,7 +489,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     const _tools = _a.tools?.() ?? []
     const _rows = [_line(_texts.viewToolbarStyle, [_segOf('toolbarStyle', _texts.viewToolbarStyle, _styles, 'bar')], ['toolbarStyle'], [], _state.now.toolbarStyle === 'none' ? _texts.toolbarNoneHelp : undefined)]
     if (!_tools.length) return _rows
-    const _names: Record<PickableTool, string> = { search: _texts.searchPlaceholder, filter: _texts.toolbarFilter, oneLine: _texts.toolbarOneLine, expand: _texts.toolbarExpandAll, columns: _texts.toolbarColumns, goRow: _texts.toolbarGoRow, addRow: _texts.toolbarAddRow, addColumn: _texts.toolbarAddColumn, excel: _texts.toolbarExcel, csv: _texts.toolbarCsv }
+    const _names: Record<PickableTool, string> = { search: _texts.searchPlaceholder, filter: _texts.toolbarFilter, oneLine: _texts.toolbarOneLine, expand: _texts.toolbarExpandAll, columns: _texts.toolbarColumns, goRow: _texts.toolbarGoRow, excel: _texts.toolbarExcel, csv: _texts.toolbarCsv }
     const _shownIn = (tools: Appearance['tools'], item: PickableTool) => tools?.[item] ?? !!_a!.listedTools?.includes(item)
     const _toggle = (item: PickableTool) => {
       const _next = Object.fromEntries(_tools.map((t) => [t, t === item ? !_shownIn(_state.now.tools, t) : _shownIn(_state.now.tools, t)])) as NonNullable<Appearance['tools']>

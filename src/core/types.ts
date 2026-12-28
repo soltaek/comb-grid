@@ -14,6 +14,8 @@ export interface CombGridPlugin<R = AnyRow> {
   /** 이름 (같은 이름은 한 번만 붙음, hasPlugin으로 확인) */
   name: string
   install(grid: CombGrid<R>, host: HTMLElement): void | (() => void)
+  /** 이미 붙은 플러그인에 같은 이름의 새 것을 넘겼을 때 붙은 쪽에 부른다 (React가 다시 그리며 새 옵션을 줄 때). next = 새 것 */
+  update?(next: CombGridPlugin<R>, grid: CombGrid<R>): void
 }
 /**
  * CombGrid 공개 타입.
@@ -40,20 +42,8 @@ export interface SortItem {
  */
 export type SortMode = 'server' | 'page' | 'client' | 'none'
 
-/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, expand = 트리 모두 펼치기·접기(접을 줄이 없으면 숨음), goRow = 행 번호로 이동(행 번호를 켠 표에서만 보임), addRow = 행 추가(고칠 수 있을 때만 보임), addColumn = 컬럼 추가(columnAdd를 켜고 고칠 수 있을 때만 보임), excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
-export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'expand' | 'goRow' | 'addRow' | 'addColumn' | 'excel' | 'csv'
-
-/** 사용자가 더한 컬럼의 종류 */
-export type AddedColumnType = 'text' | 'number' | 'date' | 'checkbox'
-
-/** 사용자가 더한 컬럼 (저장할 수 있는 JSON). 값은 행의 key 필드에 들어간다 */
-export interface AddedColumn {
-  key: string
-  title: string
-  type: AddedColumnType
-  /** 이 컬럼 바로 뒤에 놓는다. 없거나 그 컬럼이 없어졌으면 맨 끝 */
-  after?: string
-}
+/** 표 위 도구 줄 단추: settings = 보기 설정 창(칸·보기·쪽 탭), columns = 같은 창의 칸 탭, filter = 거르기 줄 보이기·숨기기(걸린 수 표시), oneLine = 한 줄로 보기 켜고 끄기, expand = 트리 모두 펼치기·접기(접을 줄이 없으면 숨음), goRow = 행 번호로 이동(행 번호를 켠 표에서만 보임), excel = 엑셀(xlsx) 저장, csv = CSV 저장 */
+export type ToolbarItem = 'settings' | 'columns' | 'filter' | 'oneLine' | 'expand' | 'goRow' | 'excel' | 'csv'
 
 /**
  * 엑셀·CSV 저장 (도구 줄 excel·csv 단추, exportExcel()·exportCsv()).
@@ -479,6 +469,33 @@ export interface GridViewSet<R = AnyRow> {
   sortPick?: boolean
 }
 
+/**
+ * 편집 모드가 본체에 끼어드는 자리 (`comb-grid/edit`이 grid.setEditMode로 넘긴다).
+ * 넘긴 동안에는 isOn이 true일 때만 고칠 수 있다
+ */
+export interface GridEditMode<R = AnyRow> {
+  /** 편집 모드가 켜져 있는지: 셀을 한 번 누르면 고치고, 행 번호를 늘 보이고, 지운 행을 onRowsRemove로 알리지 않는다 */
+  isOn(): boolean
+  /** 켜져 있지만 지금은 고칠 수 없는지 (저장하는 중) */
+  isBusy(): boolean
+  /** 개발자가 정한 컬럼에 더할 것을 끼운다 */
+  columns(columns: CombGridColumn<R>[]): CombGridColumn<R>[]
+  /** 키 칸을 고쳐 행 키가 바뀜 (옛 키 → 새 키) */
+  keysMoved(moved: ReadonlyMap<string, string>): void
+  /** 행을 새로 불러옴 (rowsVersion, setRows의 reset) */
+  loaded(): void
+  /** 머리글 ⋮ 메뉴에 더할 항목 */
+  headItems(column: CombGridColumn<R>): { label: string; run(): void }[]
+  /** 행 번호 오른쪽 클릭 메뉴에 더할 항목 */
+  rowItems(keys: string[]): { label: string; run(): void }[]
+  /** 그리기 직전: bar와 line을 지금 상태로 맞춘다. locale = 표의 언어 코드 */
+  draw(locale: string): void
+  /** 툴바 오른쪽 끝에 놓을 것 */
+  bar: HTMLElement
+  /** 툴바와 표 사이에 놓을 것 */
+  line: HTMLElement
+}
+
 /** 트리 보기 모양: tree = 부모 아래 자식(접기·들여쓰기), flat = 평평하게(정렬하면 자식이 자기 자리에) */
 export type TreeView = 'tree' | 'flat'
 
@@ -552,23 +569,34 @@ export interface CellError {
   message: string
 }
 
-/** 행 바뀜 이유. cancel = 편집 모드의 [취소]로 편집 전으로 돌아감 */
-export type RowsChangeReason = 'edit' | 'paste' | 'clear' | 'fill' | 'add' | 'remove' | 'undo' | 'redo' | 'cancel'
+/** 행 바뀜 이유. restore = onRowsRemove가 거절해 지운 행을 되살림, cancel = 편집 모드의 [취소]로 되돌아감 */
+export type RowsChangeReason = 'edit' | 'paste' | 'clear' | 'fill' | 'add' | 'remove' | 'undo' | 'redo' | 'restore' | 'cancel'
 
-/** 바뀐 행 (getChanges·편집 모드의 저장) */
-export interface RowChanges<R = AnyRow> {
-  added: R[]
-  modified: R[]
-  removed: R[]
-  /** 편집 모드의 저장에서, 사용자가 컬럼을 더하거나 이름을 바꾸거나 지웠을 때만: 더한 컬럼의 지금 목록 전체 */
-  columns?: AddedColumn[]
+/** 고친 행 하나 (getChangeList) */
+export interface ModifiedRow<R = AnyRow> {
+  rowKey: string
+  /** 고치기 전 행 */
+  oldRow: R
+  /** 고친 뒤 행 */
+  row: R
+  /** 값이 달라진 필드마다 전과 후 */
+  cells: { key: string; oldValue: unknown; value: unknown }[]
 }
 
-/** 더한 컬럼 목록이 바뀐 이유. cancel = 편집 모드의 [취소] */
-export type AddedColumnsReason = 'add' | 'rename' | 'remove' | 'cancel'
+/** 바뀐 것만 모은 목록 (getChangeList) */
+export interface ChangeList<R = AnyRow> {
+  added: { rowKey: string; row: R }[]
+  modified: ModifiedRow<R>[]
+  removed: { rowKey: string; row: R }[]
+}
 
-/** onEditSave가 돌려주는 값. false나 오류 목록 = 저장하지 못함, 그 밖 = 저장함 */
-export type EditSaveResult = void | boolean | { rowKey: string; colKey?: string; message: string }[]
+/** onRowsRemove가 받는 지운 행 */
+export interface RemovedRow<R = AnyRow> {
+  rowKey: string
+  row: R
+  /** 불러온 적이 없는 새 행 (서버에 없으므로 보통 건너뛴다) */
+  isNew: boolean
+}
 
 /** 붙여넣기 결과 */
 export interface PasteResult {
@@ -664,10 +692,6 @@ export interface CombGridEvents<R = AnyRow> {
   cellEditStart: { row: R; rowKey: string; column: CombGridColumn<R>; value: unknown }
   /** 칸 편집창이 닫힘. cancelled = 확정하지 않음(Esc). 바뀐 값은 cellChange로 받는다 */
   cellEditEnd: { row: R; rowKey: string; column: CombGridColumn<R>; cancelled: boolean }
-  /** 편집 모드를 시작하거나 마침. reason이 save면 changes에 저장한 행 */
-  /** 사용자가 컬럼을 더하거나 이름을 바꾸거나 지움. columns = 지금 목록 전체 */
-  addedColumnsChange: { columns: AddedColumn[]; reason: AddedColumnsReason }
-  editModeChange: { editing: boolean; reason: 'start' | 'save' | 'cancel'; changes?: RowChanges<R> }
   /** 칸 값이 바뀜. 한 번의 동작(편집·붙여넣기·지우기·채우기·되돌리기)에서 바뀐 칸을 모아 한 번. 새 행·지운 행은 rowsChange로 */
   cellChange: { changes: CellChange<R>[]; reason: RowsChangeReason }
   /** 칸에서 키를 누름 (편집창 밖). event.preventDefault()를 부르면 그리드는 그 키를 처리하지 않는다 */
@@ -863,9 +887,8 @@ export interface CombGridTexts {
   rowUncheck: string
   rowFreezeHere: string
   rowFreezeNone: string
-  rowAdd: string
-  rowDuplicate: string
-  rowRemove: string
+  /** onRowsRemove가 거절해 지운 행을 되살렸을 때 */
+  rowsRestored: string
   /** 번호를 끌 때 마우스를 따라다니는 글 */
   ghostKeep: string
   ghostUnkeep: string
@@ -1242,37 +1265,6 @@ export interface CombGridTexts {
   imageTooBig: string
   /** {n} = 최대 개수 */
   imageTooMany: string
-  /** 편집 모드 단추와 물음. {n} = 바뀐 행 수 */
-  editStart: string
-  editSave: string
-  editSaving: string
-  editCancel: string
-  editCancelAsk: string
-  editDiscard: string
-  /** 더한 컬럼이 바뀐 채로 [취소]를 눌렀을 때 */
-  editCancelAskColumns: string
-  toolbarAddRow: string
-  toolbarAddColumn: string
-  columnAddRight: string
-  columnAddTitle: string
-  columnRename: string
-  columnRemove: string
-  /** {name} = 컬럼 이름, {n} = 값이 있는 행 수 */
-  columnRemoveAsk: string
-  columnName: string
-  columnType: string
-  columnTypeText: string
-  columnTypeNumber: string
-  columnTypeDate: string
-  columnTypeCheck: string
-  columnNameEmpty: string
-  columnNameUsed: string
-  columnAddOk: string
-  columnRenameOk: string
-  /** 추가한 행이 필터나 검색에 걸러져 보이지 않을 때 */
-  rowAddedHidden: string
-  editKeep: string
-  editSaveFailed: string
   /** 단추 확인 대화창 */
   confirmOk: string
   confirmCancel: string
@@ -1320,7 +1312,7 @@ export interface CombGridOptions<R = AnyRow> {
   sortIndicator?: 'active' | 'always'
   /**
    * 표 위 도구 줄에 그리드가 그려 주는 단추 (기본 없음: 호스트가 직접 단추를 달고 openColumnChooser 등을 부른다).
-   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'expand' = 트리 모두 펼치기·접기, 'goRow' = 행 번호로 이동, 'addRow' = 행 추가, 'addColumn' = 컬럼 추가(columnAdd), 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
+   * true = ['settings']. 'settings' = 보기 설정 창(칸·보기·쪽 탭), 'columns' = 같은 창을 칸 탭으로, 'filter' = 거르기 줄, 'oneLine' = 한 줄로 보기, 'expand' = 트리 모두 펼치기·접기, 'goRow' = 행 번호로 이동, 'excel'·'csv' = 파일 저장(excel 옵션). 좁은 화면의 표·카드 바꾸기 단추와 같은 줄 오른쪽에 놓인다
    */
   toolbar?: boolean | ToolbarItem[]
   /**
@@ -1395,8 +1387,6 @@ export interface CombGridOptions<R = AnyRow> {
   rowKeep?: boolean
   /** 행 번호로 이동 (기본 true, 행 번호를 켠 표에서만): Ctrl+G나 행 번호의 오른쪽 클릭 메뉴에서 번호를 넣는다. 함수는 goToRow() */
   rowGo?: boolean
-  /** 행 번호 오른쪽 클릭 메뉴에 행 추가, 복제, 삭제를 넣는다 (기본 false, 고치는 표에서). rowKey가 함수면 복제는 나오지 않는다 */
-  rowEditMenu?: boolean
   /** 행 번호 오른쪽 클릭 메뉴의 맨 아래에 더할 항목 */
   rowMenu?: (rows: R[], keys: string[]) => RowMenuItem<R>[]
   /** 모든 칸의 기본 가로 정렬 (컬럼 align이 이긴다) */
@@ -1607,35 +1597,11 @@ export interface CombGridOptions<R = AnyRow> {
   /** 편집 끄기 (컬럼 editable이 있어도 읽기 전용, 기본 false) */
   readOnly?: boolean
   /**
-   * 편집 모드 (기본 false = editable인 칸은 바로 고친다). 켜면 평소에는 보기만 하고, 툴바의 [편집]을 눌러야 고칠 수 있다.
-   * [저장]은 바뀐 행을 한꺼번에 onEditSave로 넘기고, [취소]는 편집을 시작하기 전으로 돌아간다.
-   * 편집 중에 새로 불러온 행을 넣을 때는 rowsVersion이나 setRows(rows, { reset: true })로 알린다: 그 행부터 다시 고치는 것이 된다
-   */
-  editMode?: boolean
-  /**
-   * 편집 모드의 [저장]: 바뀐 행이나 컬럼이 있고 그 행에 틀린 칸이 없을 때 부른다. 끝날 때까지 기다리고, 그동안 고칠 수 없다.
-   * 저장하지 못했으면 false나 칸 오류 목록(setErrors와 같은 모양)을 돌려주거나 오류를 던진다: 고친 내용을 둔 채 편집을 이어 간다.
-   * 없으면 바뀐 행은 editModeChange로만 알린다
-   */
-  onEditSave?: (changes: RowChanges<R>) => EditSaveResult | Promise<EditSaveResult>
-  onEditModeChange?: (event: CombGridEvents<R>['editModeChange']) => void
-  /**
    * 새 행 만들기 (붙여넣기로 행이 모자랄 때·addRow). 행 키는 겹치지 않게 만들거나 비워 둔다(null).
    * 비워 두면 그리드 안에서만 임시 키로 구분하고 행의 값은 그대로 둔다.
    * 없으면 rowKey가 필드 이름일 때 { [rowKey]: 'new-1' } 모양으로 만든다
    */
   createRow?: () => R
-  /**
-   * 사용자가 컬럼을 더하고, 더한 컬럼의 이름을 바꾸고 지울 수 있게 한다 (기본 false). 머리글 ⋮ 메뉴와 툴바 'addColumn'에 나온다.
-   * 개발자가 정한 컬럼은 이름을 바꾸거나 지울 수 없다. 읽기 전용이거나 편집 모드에서 편집 중이 아니면 나오지 않는다
-   */
-  columnAdd?: boolean
-  /**
-   * 저장해 둔 더한 컬럼. onAddedColumnsChange로 받은 목록을 저장했다가 다시 넣는다.
-   * 그리드가 목록을 갖고 있으므로, 부모가 다시 그리며 전과 같은 값을 넘기면 사용자가 더한 것을 그대로 둔다. 새로 불러오면서(rowsVersion) 넘긴 것은 늘 따른다
-   */
-  addedColumns?: AddedColumn[]
-  onAddedColumnsChange?: (columns: AddedColumn[], reason: AddedColumnsReason) => void
   /** 바뀐 행 표시 (추가 = 초록, 수정 = 주황 줄, 기본 false). 새 글 입력처럼 전부 새 행이면 끈다 */
   trackChanges?: boolean
   /**
@@ -1644,6 +1610,12 @@ export interface CombGridOptions<R = AnyRow> {
    */
   rowsVersion?: unknown
   onRowsChange?: (rows: R[], reason: RowsChangeReason) => void
+  /**
+   * 행을 지우자마자 알린다: 지울 때마다 서버에서도 바로 지우는 화면용. 저장 버튼으로 한꺼번에 지우는 화면은 쓰지 않고 getChangeList()의 removed를 본다.
+   * false를 돌려주거나 오류를 던지면(Promise도 됨) 지운 행을 제자리에 되살리고 알림을 보인다.
+   * 그 밖이면 지운 것으로 끝나, 되돌리기(Ctrl+Z)로 되살아나지 않고 getChangeList()에도 나오지 않는다. 편집 모드가 켜져 있으면 부르지 않는다
+   */
+  onRowsRemove?: (rows: RemovedRow<R>[]) => void | boolean | Promise<void | boolean>
   onPaste?: (result: PasteResult) => void
   /** 엑셀 붙여넣기가 이 줄 수 이상이면 미리보기(칸 맞춤·앞 5줄)를 보이고 확인받는다. 기본 100(true도 100), false = 안 보임 (pasteText()는 늘 바로 붙임) */
   pastePreview?: boolean | number

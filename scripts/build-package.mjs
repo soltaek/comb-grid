@@ -20,7 +20,7 @@ const ENTRIES = Object.values(SOURCE.exports)
   .filter(Boolean)
   .map((name) => ['ts', 'tsx'].map((ext) => `src/${name}.${ext}`).find((path) => existsSync(join(ROOT, path))))
 /** 스크립트 태그용 파일: 이름 → 원본 (원본이 있는 것만) */
-const SCRIPTS = Object.entries({ 'comb-grid': 'src/iife.ts', 'comb-grid.debug': 'src/debug/iife.ts', 'comb-grid.list': 'src/list/iife.ts', 'comb-grid.slicer': 'src/slicer/iife.ts' })
+const SCRIPTS = Object.entries({ 'comb-grid': 'src/iife.ts', 'comb-grid.debug': 'src/debug/iife.ts', 'comb-grid.edit': 'src/edit/iife.ts', 'comb-grid.list': 'src/list/iife.ts', 'comb-grid.slicer': 'src/slicer/iife.ts' })
   .filter(([, source]) => existsSync(join(ROOT, source)))
 
 const files = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))

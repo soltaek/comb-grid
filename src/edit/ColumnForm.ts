@@ -1,7 +1,6 @@
-import { ADDED_TYPES, COLUMN_TITLE_LIMIT } from '../core/addedColumns.js'
-import type { AddedColumnType } from '../core/types.js'
-import { closeOnBackdrop } from './popup.js'
-import { addSheetGrip } from './SheetGrip.js'
+import { closeOnBackdrop } from '../view/popup.js'
+import { addSheetGrip } from '../view/SheetGrip.js'
+import { ADDED_TYPES, COLUMN_TITLE_LIMIT, type AddedColumnType } from './addedColumns.js'
 
 export interface ColumnFormOptions {
   /** 창 제목 */

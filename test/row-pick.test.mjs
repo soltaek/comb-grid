@@ -16,6 +16,7 @@ Object.defineProperty(_dom.window.HTMLElement.prototype, 'offsetHeight', { get()
 
 const { CombGrid, normalizeSettings } = await import('../dist/index.js')
 const { debug, CombGridDebug } = await import('../dist/debug/index.js')
+const { edit, editOf } = await import('../dist/edit/index.js')
 
 const COLUMNS = [{ key: 'group', title: '묶음', mergeSame: true }, { key: 'name', title: '이름', filter: true }, { key: 'amount', title: '금액', summary: 'sum' }]
 const ROWS = Array.from({ length: 12 }, (_, i) => ({ id: `r${i + 1}`, group: `G${Math.floor(i / 3)}`, name: `이름${i + 1}`, amount: i + 1 }))
@@ -251,8 +252,10 @@ test('오른쪽 클릭 메뉴: 같은 묶음, 취소선, 개발자가 더한 항
   assert.ok(!_items.includes('모아 두기'))
 })
 
-test('오른쪽 클릭 메뉴의 행 추가, 복제, 삭제는 켠 표에서만, 되돌리기 한 번에', () => {
-  const t = makeGrid({ rowEditMenu: true })
+test('오른쪽 클릭 메뉴의 행 추가, 복제, 삭제는 편집 모드에서만, 되돌리기 한 번에', () => {
+  const t = makeGrid({ plugins: [edit({ rowEdit: true, onSave() {} })] })
+  assert.ok(!t.menu('r2').includes('행 복제'))
+  editOf(t.grid).start()
   t.press('r2')
   t.press('r3', { shiftKey: true })
   t.menu('r2')

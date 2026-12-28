@@ -47,7 +47,7 @@ export function openConfirm(text: string, options: { ok: string; cancel: string;
  * 여러 갈래 묻기: 단추를 고르면 그 value, 취소·Esc·바깥 누름이면 null.
  * 예) 자식이 있는 행 지우기 — [이 행만] [함께 지우기] [취소]. 마지막 단추에 포커스
  */
-export function openChoice(text: string, choices: { value: string; text: string; danger?: boolean }[], cancel: string, windows?: Set<() => void>): Promise<string | null> {
+export function openChoice(text: string, choices: { value: string; text: string; danger?: boolean; primary?: boolean }[], cancel: string, windows?: Set<() => void>): Promise<string | null> {
   return new Promise((resolve) => {
     const _dialog = document.createElement('dialog')
     _dialog.className = 'cg-sheet cg-confirm'
@@ -71,7 +71,7 @@ export function openChoice(text: string, choices: { value: string; text: string;
     const _cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: cancel, className: 'cg-sheet-cancel' })
     _cancel.addEventListener('click', _dismiss)
     const _buttons = choices.map((choice) => {
-      const _button = Object.assign(document.createElement('button'), { type: 'button', textContent: choice.text, className: choice.danger ? 'cg-sheet-apply cg-danger' : 'cg-sheet-cancel' })
+      const _button = Object.assign(document.createElement('button'), { type: 'button', textContent: choice.text, className: choice.danger ? 'cg-sheet-apply cg-danger' : choice.primary ? 'cg-sheet-apply' : 'cg-sheet-cancel' })
       _button.addEventListener('click', () => _close(choice.value))
       return _button
     })

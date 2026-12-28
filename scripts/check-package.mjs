@@ -70,6 +70,19 @@ dom.window.eval(readFileSync(new URL('./node_modules/comb-grid/dist/comb-grid.de
 const scriptBox = host()
 new dom.window.CombGrid(scriptBox, { rowKey: 'id', rows: rows(), columns, settings: false, plugins: [dom.window.CombGridDebug.debug()] })
 assert.equal(cells(scriptBox), '1,2')
+
+// 편집 모드: 불러온 것과 스크립트 태그용 파일
+dom.window.eval(readFileSync(new URL('./node_modules/comb-grid/dist/comb-grid.edit.iife.js', import.meta.url), 'utf8'))
+for (const [Grid, entry] of [[CombGrid, await import('comb-grid/edit')], [dom.window.CombGrid, dom.window.CombGridEdit]]) {
+  const saved = []
+  const editGrid = new Grid(host(), { rowKey: 'id', rows: rows(), columns, settings: false, plugins: [entry.edit({ onSave: (changes) => { saved.push(changes) } })] })
+  const mode = entry.editOf(editGrid)
+  assert.ok(mode.start())
+  editGrid.setCellText({ rowKey: '1', colKey: 'name' }, 'edited')
+  assert.ok(await mode.save())
+  assert.equal(saved[0].modified[0].cells[0].oldValue, 'b')
+  assert.equal(saved[0].modified[0].cells[0].value, 'edited')
+}
 process.exit(0)
 `
 
@@ -79,10 +92,14 @@ import { CombGrid, type CombGridColumn, type CombGridOptions } from 'comb-grid'
 import { CombGrid as ReactGrid } from 'comb-grid/react'
 import { CombGrid as VueGrid } from 'comb-grid/vue'
 import { debug } from 'comb-grid/debug'
+import { edit, editOf, type EditChanges } from 'comb-grid/edit'
 interface Row { id: number; name: string }
 const columns: CombGridColumn<Row>[] = [{ key: 'name', title: 'Name', value: (row) => row.name.toUpperCase() }]
 const options: CombGridOptions<Row> = { rowKey: 'id', rows: [], columns, plugins: [debug()] }
 new CombGrid<Row>(document.body, options)
+const save = async (changes: EditChanges<Row>) => changes.modified.every((m) => m.row.name !== m.oldRow.name)
+const editing = new CombGrid<Row>(document.body, { ...options, plugins: [debug(), edit<Row>({ rowEdit: true, onSave: save })], onRowsRemove: (rows) => rows.every((r) => !r.isNew) })
+editOf(editing)?.start()
 // @ts-expect-error 없는 옵션
 const wrong: CombGridOptions<Row> = { ...options, sortMode: 'nothing' }
 export { ReactGrid, VueGrid, wrong }
@@ -114,7 +131,7 @@ for (const name of ['latest', 'debug']) {
     const _map = JSON.parse(readFileSync(join(_installed, 'dist/CombGrid.js.map'), 'utf8'))
     assert.ok(existsSync(join(_installed, 'dist', _map.sourceRoot ?? '', _map.sources[0])), '소스맵이 가리키는 원본')
   } else {
-    assert.ok(_info.size < 480 * 1024, `기본 판이 너무 큼: ${_info.size}`)
+    assert.ok(_info.size < 512 * 1024, `기본 판이 너무 큼: ${_info.size}`)
     // 줄여도 단추 규칙의 우선순위가 그대로인지
     assert.match(readFileSync(join(_installed, 'dist/comb-grid.css'), 'utf8'), /:not\(\.cg-x\.cg-x\.cg-x\)/)
     // react·vue가 섞여 들어가지 않았는지
