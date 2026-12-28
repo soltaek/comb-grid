@@ -1199,9 +1199,11 @@ td.cg-tree-sum { font-weight: 600; }
 /* 컬럼 목록: 너비·맞춤·줄 수 */
 .cg-chooser-size { display: inline-flex; align-items: center; gap: 6px; }
 .cg-chooser-width-input, .cg-chooser-lines { box-sizing: border-box; font: inherit; font-size: 13px; height: 30px; padding: 2px 6px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); color: inherit; user-select: text; }
-.cg-chooser-width-input { width: 78px; text-align: right; }
+.cg-chooser-width-input { width: 74px; text-align: right; }
+/* "Default 120"처럼 긴 언어에서는 글자만큼 넓어진다 */
+@supports (field-sizing: content) { .cg-chooser-width-input { field-sizing: content; width: auto; min-width: 74px; max-width: 110px; } }
 .cg-chooser-width-input::placeholder { color: var(--cg-muted, #8a919c); opacity: 0.8; }
-.cg-chooser-lines { width: 134px; }
+.cg-chooser-lines { min-width: 76px; }
 .cg-chooser-fit { font-size: 12px; min-height: 30px; padding: 2px 8px; }
 .cg-chooser-fit:disabled { opacity: 0.4; cursor: default; }
 .cg-chooser-tools .cg-chooser-width-reset { width: auto; height: auto; margin: 0 0 0 auto; padding: 4px 10px; min-height: 30px; font-size: 12px; }
@@ -1248,7 +1250,7 @@ td.cg-tree-sum { font-weight: 600; }
 .cg-fmt-color:hover, .cg-fmt-custom:hover { background: var(--cg-hover-bg, #eef1f5); }
 .cg-fmt-color[aria-pressed="true"], .cg-fmt-custom.cg-on { border-color: #4a5262; }
 .cg-fmt-custom > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.cg-fmt-summary { width: 86px; }
+.cg-fmt-summary { min-width: 76px; }
 .cg-fmt-check { cursor: pointer; }
 .cg-fmt-note { color: var(--cg-muted, #6b7385); font-size: 12px; }
 .cg-fmt-check > input { width: 16px; height: 16px; margin: 0; }

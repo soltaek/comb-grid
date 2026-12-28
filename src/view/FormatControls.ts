@@ -78,7 +78,7 @@ export function buildFormatControls(target: FormatTarget): HTMLElement | null {
   const _row = make('div', 'cg-fmt-row')
   if (target.hasLook) _addLook()
   if (target.merge) {
-    _row.append(_checkbox('merge', _texts.formatMerge, !!_column.mergeSame))
+    _row.append(_checkbox('merge', _texts.formatMerge, !!_column.mergeSame, _texts.formatMergeHint))
     if (!target.merge.isOn) _row.append(make('span', 'cg-fmt-note', _texts.formatMergeOff))
   }
   return _row

@@ -1,6 +1,6 @@
 import { cellValue, groupOf, isTableColumn } from '../core/columns.js'
 import { paintFormat } from '../core/columnFormat.js'
-import { alignOf, boolOf, formatValue, numberIn, optionLabel, displayText, isBlank, isNumeric } from '../core/edit.js'
+import { alignOf, boolOf, formatValue, numberIn, optionLabel, displayText, isBlank } from '../core/edit.js'
 import { sortKeyOf } from '../core/sort.js'
 import { writeClipboard } from './clipboard.js'
 import { ColumnMap, type ColumnMapTarget } from './ColumnMap.js'
@@ -14,6 +14,7 @@ import { isFilterTextValid, type ColumnFilter, type FilterKind, type GridFilters
 import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, requiredMark, setupInput } from './CardView.js'
 import { fillImages, type ImageUploadView } from './images.js'
 import { isImageColumn } from '../core/images.js'
+import { defaultLinesOf } from '../core/lineCount.js'
 import { barOptionsOf, barSpanOf, type BarScale } from '../core/cellCharts.js'
 import { numberOf } from '../core/summary.js'
 import { fillSpark, paintBar } from './cellCharts.js'
@@ -493,8 +494,6 @@ const toCssSize = (w: number | string | undefined) => (typeof w === 'number' ? `
 
 /** 카드를 한 번에 그리는 장수 */
 const CARD_STEP = 100
-/** 줄 수를 정하지 않은 글자 컬럼에 보일 줄 수: 아주 긴 글 하나가 행을 화면만큼 키우지 않게 */
-const DEFAULT_LINES = 3
 
 /** 행 번호 칸의 폭을 정하는 가장 큰 자릿수 */
 const NUMBER_DIGITS = 5
@@ -1632,12 +1631,7 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 이 컬럼에 보일 줄 수: 1~3 = 그만큼만 보이고 …, 0 = 모두 */
   private linesOf(state: ViewState<R>, column: CombGridColumn<R>): number {
     if (!this.hasLines(column)) return 0
-    return state.display.lines[column.key] ?? (state.display.clip ? 1 : this.isPlainText(column) ? DEFAULT_LINES : 0)
-  }
-
-  /** 그리드가 글자로 그리는 컬럼인지. 숫자와 직접 그리는 칸(render, 그림, 작은 선)은 줄 수를 정하지 않으면 자르지 않는다 */
-  private isPlainText(column: CombGridColumn<R>): boolean {
-    return !column.render && !column.spark && !column.bar && !isImageColumn(column) && !isNumeric(column as CombGridColumn<AnyRow>)
+    return state.display.lines[column.key] ?? defaultLinesOf(column, state.display.clip)
   }
 
   /** 줄 수를 고를 수 있는 컬럼인지 (글자가 아닌 칸은 자르지 않는다) */

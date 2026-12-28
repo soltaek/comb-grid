@@ -9,7 +9,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - Tables that scroll with the page (no `height`, or the user chose *Whole page*) draw only the visible rows when they have more than 2,000. The browser's find (Ctrl+F) and print then see only those rows; use the grid's search and Excel export. `virtual: false` draws every row as before.
 - With `0` in `paging.pageSizes`, the pager is hidden while all rows are shown, including the total count. Users go back to pages in the settings window. Tables without a `'settings'` toolbar button keep the pager.
 - Freezing rows no longer stops at the end of a merged group. A merged cell that crosses the frozen line is shown as two cells.
-- The column settings now have a *Merge equal values* checkbox for text columns, also with `columnFormat: false`. Hide it with `columnMerge: false`.
+- The column settings now have a *Merge* checkbox for text columns, also with `columnFormat: false`. Hide it with `columnMerge: false`.
 - The texts `rowFreezeNeedsInner` and `pageScrollTooMany` are gone.
 
 ### Added
@@ -25,6 +25,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - A merged group much longer than the screen looked empty where it starts, because its text was centered below the visible part. Groups longer than half of the visible rows area now start their text at the top, also in columns with `valign: 'middle'`. Short groups keep their alignment.
 - With whole-page scrolling, moving up with the arrow keys could leave the cell hidden under the floating header.
 - With whole-page scrolling, selecting rows by dragging past the edge of the screen did not scroll.
+- The line count in the column settings said "Default (Show all)" for text columns that show at most 3 lines. It now shows the count in effect, without the word "Default". The text `linesAll` is shorter ("All").
 - *Freeze rows* did nothing when the first rows shared one long merged cell.
 
 ## 0.4.1 (2026-12-28)

@@ -638,6 +638,23 @@ test('설정 창 컬럼: 줄 수는 글자 컬럼에만, 이미 정한 컬럼에
   press('cancel')
 })
 
+test('설정 창 컬럼: 줄 수는 지금 보이는 대로 나오고, 그것을 고르면 저장하지 않는다', () => {
+  const _open = (saved) => { openGrouped({ saved }); press('set:name'); return document.querySelector('dialog [data-key="lines:name"]') }
+  const _shown = (select) => select.selectedOptions[0].textContent
+  const _pick = (select, text) => { select.value = [...select.options].find((o) => o.textContent === text).value; select.dispatchEvent(new Event('change')) }
+  let _select = _open(null)
+  assert.deepEqual([[..._select.options].map((o) => o.textContent), _shown(_select)], [['1줄', '2줄', '3줄', '모두'], '3줄']) // 정하지 않은 글자 컬럼은 최대 3줄
+  _pick(_select, '모두')
+  assert.equal(_shown(_select), '모두')
+  press('cancel')
+  _select = _open({ v: 1, appearance: { cellText: 'clip' } })
+  assert.equal(_shown(_select), '1줄')
+  press('cancel')
+  _select = _open({ v: 1, columns: GROUPED.map((c) => ({ key: c.key, visible: true, ...(c.key === 'name' ? { lines: 0 } : {}) })) })
+  assert.equal(_shown(_select), '모두')
+  press('cancel')
+})
+
 test('설정 창 컬럼: 묶음 규칙이 없는 표(groupMove: free)는 묶음 밖으로도 옮긴다', () => {
   openGrouped({ grid: { groupMove: 'free' } })
   key('num:state', 'ArrowUp')

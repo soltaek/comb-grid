@@ -1,4 +1,5 @@
 import { groupOf, resolveColumns } from '../core/columns.js'
+import { defaultLinesOf } from '../core/lineCount.js'
 import { arrangeShown, groupPath, groupRuns, joinPosition, moveItem, moveRun, shownPosition, type GroupRun } from '../core/columnOrder.js'
 import type { Align, AnyRow, ColumnFormat, ColumnSetting, CombGridColumn, CombGridTexts, ResolvedColumn } from '../core/types.js'
 import { icon } from '../icons.js'
@@ -301,14 +302,15 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       ]))
     }
     if (item.hasLines) {
-      const _isClip = target.clip?.() ?? false
-      const _count = (n: number) => _texts.linesCount.replace('{n}', String(n))
+      // 따로 정하지 않은 컬럼도 지금 실제로 보이는 줄 수로 나온다. 그것을 고르면 저장하지 않아 "긴 글자" 설정을 따라간다
+      const _definition = _definitions.get(item.key)
+      const _default = _definition ? defaultLinesOf(_definition, target.clip?.() ?? false) : 0
+      const _valueOf = (n: number) => (n === _default ? '' : String(n))
       const _select = buildElement('select', { className: 'cg-chooser-lines', 'aria-label': `${item.title} ${_texts.chooserLines}`, 'data-key': `lines:${item.key}` }, [
-        buildElement('option', { value: '', text: _texts.valueDefault.replace('{v}', _isClip ? _count(1) : _texts.linesAll) }),
-        ...[1, 2, 3].map((n) => buildElement('option', { value: String(n), text: _count(n) })),
-        buildElement('option', { value: '0', text: _texts.linesAll }),
+        ...[1, 2, 3].map((n) => buildElement('option', { value: _valueOf(n), text: _texts.linesCount.replace('{n}', String(n)) })),
+        buildElement('option', { value: _valueOf(0), text: _texts.linesAll }),
       ])
-      _select.value = item.lines === undefined ? '' : String(item.lines)
+      _select.value = _valueOf(item.lines ?? _default)
       _select.addEventListener('change', () => _patchItem(item.key, { lines: _select.value === '' ? undefined : Number(_select.value) }))
       _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [buildElement('span', { text: _texts.chooserLines }), _select]))
     }

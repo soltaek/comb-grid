@@ -37,7 +37,7 @@ test('⋮ 메뉴: 위쪽에 정렬과 숨기기, 줄 수는 접어 두고 누르
   const t = makeGrid()
   assert.deepEqual(t.open(1), ['오름차순 정렬', '내림차순 정렬', '컬럼 숨기기', '컬럼 전체 선택', '이 컬럼 복사', '제목 포함 복사', '줄 수: 기본 줄 수'].map((x, i) => (i < 3 || i > 5 ? x : t.names()[i])))
   t.press('줄 수: 기본 줄 수')
-  assert.deepEqual(t.names().slice(-5), ['기본 줄 수', '1줄', '2줄', '3줄', '모두 보기'])
+  assert.deepEqual(t.names().slice(-5), ['기본 줄 수', '1줄', '2줄', '3줄', '모두'])
   t.press('2줄')
   assert.equal(document.querySelector('.cg-head-menu-list'), null)
   assert.ok(t.open(1).includes('줄 수: 2줄'))

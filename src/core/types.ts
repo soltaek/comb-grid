@@ -1134,8 +1134,9 @@ export interface CombGridTexts {
   formatComma: string
   formatCommaHint: string
   formatSummary: string
-  /** 컬럼마다 같은 값 합치기. 표 전체를 꺼 두었으면 formatMergeOff를 옆에 보인다 */
+  /** 컬럼마다 같은 값 합치기 (formatMergeHint = 마우스를 올리면 나오는 이름). 표 전체를 꺼 두었으면 formatMergeOff를 옆에 보인다 */
   formatMerge: string
+  formatMergeHint: string
   formatMergeOff: string
   summaryNone: string
   summaryDefault: string
