@@ -2,15 +2,23 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
-## Next version (not released)
+## 0.4.1 (not released)
 
 ### Added
 
-- **Edit mode** (`editMode: true`, off by default): the grid is read-only until the user presses *Edit*. *Save* passes all changed rows to `onEditSave`, *Cancel* puts back the rows from before. `startEdit()`, `saveEdit()`, `cancelEdit()`, `isEditing()`, `editModeChange`; `rowsChange` has a new reason, `'cancel'`.
-- **Adding rows from the toolbar**: `toolbar: ['addRow']` adds a row below the current one and moves to its first editable cell. Hidden while the grid cannot be edited.
-- **Columns added by users** (`columnAdd: true`, off by default): the ⋮ menu and the toolbar button `'addColumn'` add a column (text, number, date or checkbox). Added columns can be renamed and deleted; yours cannot. Keep the list from `onAddedColumnsChange` and pass it back as `addedColumns`. `addColumn()`, `renameColumn()`, `removeColumn()`, `getAddedColumns()`, `setAddedColumns()`. In edit mode the list comes with *Save* as `changes.columns`, and *Cancel* undoes it.
+- `defaultMerge: false` starts with `mergeSame` columns not merged; users turn on *Merge equal values* in the settings window. The default is still merged.
+- `paging: { pageSizes: [0, 20, 50, 100] }`: `0` puts **All** in the rows-per-page list (local paging only). With more than 200 rows, card view still splits them into pages.
+- Column option `summaryText: false` leaves numbers written as text (`'1,000'`) out of totals and averages. They are still counted in by default.
 
-## 0.4.0 (2026-12-27)
+### Fixed
+
+- Choosing *Scrolling: Whole page* in the settings window froze the page on tables with many rows, and the saved choice froze it again on every visit. Tables with `height`/`maxHeight` and more than 2,000 rows now always scroll inside the table, and the settings window says why.
+- *Freeze rows* did nothing on tables with 200 or more rows (virtual scrolling), without saying why. Frozen rows now stay on top there too, and can be selected and edited as before.
+- Going to a row by number, or moving up with the arrow keys, could leave that row hidden under the frozen rows.
+- The **Columns** button showed the column key (such as `_check`) for checkbox, radio and button columns without a title, and the message after hiding one had no name. They now read *Selection* and *Actions* (texts `selectionColumn`, `buttonColumn`), or the column's `label`.
+- The row-freeze handle covered the first column when the space to the left of the table was a little narrower than the handle. It now shrinks to fit outside the table (down to 10px of space).
+
+## 0.4.0 (2026-12-28)
 
 ### Check when upgrading
 

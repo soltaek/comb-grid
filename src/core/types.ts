@@ -193,6 +193,8 @@ export interface CombGridColumn<R = AnyRow> {
    * 숫자는 원래 값 row[key]로 계산(value로 꾸민 칸도 맞게). 한 칸이라도 있으면 표 아래에 합계 행이 붙는다
    */
   summary?: SummaryKind | ((rows: R[]) => unknown)
+  /** 글자로 적힌 숫자('1,000')도 합계와 평균에 넣을지 (기본 true). 합계 줄과 범위 상태 줄에 쓴다 */
+  summaryText?: boolean
   /** 합계 값 → 글자 (기본: 숫자는 천 단위 쉼표, 평균은 소수 둘째 자리·금액은 정수) */
   summaryFormat?: (value: unknown) => string
   /** 칸 글자를 굵게, 기울여서, 이 색(#rrggbb)으로. 취소선과 음수 빨간색이 글자색을 이긴다 */
@@ -410,7 +412,7 @@ export interface GridSettings {
   headerRows?: number
   /** 이 표에서 고른 보기 설정 (고른 항목만). 없는 항목은 사용자의 기본값, 그것도 없으면 개발자가 정한 값 */
   appearance?: TableAppearance
-  /** 같은 값 합치기(mergeSame) (사용자 선택, false = 칸마다 값). 없으면 합침 */
+  /** 같은 값 합치기(mergeSame) (사용자 선택, false = 칸마다 값). 없으면 defaultMerge */
   merge?: boolean
   /** 합계 줄 보이기 (사용자 선택, false = 숨김). 없으면 보임 */
   summary?: boolean
@@ -438,9 +440,9 @@ export interface PagingOptions {
   style?: PagingStyle
   /** 묶음 크기 / 앞뒤로 보일 쪽 수 (기본 10) */
   blockSize?: number
-  /** 사용자가 고를 수 있는 한 쪽 행 수 (기본 [20, 50, 100]). 하나뿐이면 고르기 칸이 안 보인다 */
+  /** 사용자가 고를 수 있는 한 쪽 행 수 (기본 [20, 50, 100]). 하나뿐이면 고르기 칸이 안 보인다. 0 = 전체를 한 쪽에 (local만) */
   pageSizes?: number[]
-  /** 한 쪽 행 수 기본값 (기본 pageSizes 첫 값) */
+  /** 한 쪽 행 수 기본값 (기본 pageSizes 첫 값, 0 = 전체) */
   pageSize?: number
   /** server: 전체 건수 (서버가 센 값. 상한이 있으면 상한+1까지만 세어도 된다) */
   total?: number
@@ -1009,6 +1011,8 @@ export interface CombGridTexts {
   scrollPage: string
   scrollInner: string
   rowFreezeNeedsInner: string
+  /** 행이 많아 페이지 스크롤을 고를 수 없을 때. {n} = 한도(행 수) */
+  pageScrollTooMany: string
   /** 동작 묶음: 합계 줄 자리 */
   viewSummaryPosition: string
   summaryStick: string
@@ -1037,6 +1041,8 @@ export interface CombGridTexts {
   pagerSize: string
   /** {n} = 행 수 */
   pagerSizeOption: string
+  /** 한 쪽에 전체를 보이는 항목 (pageSizes의 0) */
+  pagerSizeAll: string
   /** {n} = 건수 */
   pagerTotal: string
   pagerOver: string
@@ -1272,6 +1278,8 @@ export interface CombGridTexts {
   confirmCancel: string
   /** 머리글이 빈 단추 컬럼의 이름 (컬럼 고르기 창·화면 읽기) */
   buttonColumn: string
+  /** 머리글이 빈 체크박스·라디오 컬럼의 이름 ([컬럼] 버튼의 작은 표) */
+  selectionColumn: string
   required: string
   notNumber: string
   notMoney: string
@@ -1456,6 +1464,8 @@ export interface CombGridOptions<R = AnyRow> {
    * 사용자가 이 표에서 고른 값 → 사용자의 기본값 → 이 값 → 그리드 기본값 순서로 쓴다
    */
   defaultAppearance?: Partial<Omit<Appearance, 'v' | 'locale'>>
+  /** 같은 값 합치기(mergeSame 칸)를 처음에 켤지 (기본 true). false면 사용자가 설정에서 켠다 */
+  defaultMerge?: boolean
   /**
    * 사용자의 기본값과 세팅 목록을 나누는 묶음 이름. 기본은 그 사용자의 모든 CombGrid가 같이 쓴다.
    * 성격이 다른 화면(입력 화면은 선명하게 등)을 나눌 때만 준다

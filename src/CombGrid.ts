@@ -5,7 +5,7 @@ import { Emitter } from './core/emitter.js'
 import { loadSettings, noSettingsStore, pickStore } from './core/settings.js'
 import { allState, isSelectColumn, rangeSelect, selectionModeOf, toggleAll, toggleKey } from './core/selection.js'
 import { isSortable, nextSort, sortRows, sortValueOf } from './core/sort.js'
-import { formatSummary, numberOf, summarize, sumOf } from './core/summary.js'
+import { formatSummary, numberOf, summarize, sumOf, summaryNumberOf } from './core/summary.js'
 import type { PagerModel } from './view/Pager.js'
 import { buildExportTable, exportLayoutOf, toCsv, type ExportLayout, type ExportRowGroup, type ExportTable } from './core/export.js'
 import { toXlsx } from './core/xlsx.js'
@@ -42,6 +42,10 @@ import { setIcons } from './icons.js'
 export const DEFAULT_TEXTS: CombGridTexts = ko.texts
 
 const UNDO_LIMIT = 100
+/** 사용자가 고른 페이지 스크롤로 한 번에 그릴 수 있는 행 수. 페이지 스크롤은 모든 행을 그리므로 훨씬 많으면 화면이 멈춘다 */
+const PAGE_SCROLL_LIMIT = 2000
+/** 이보다 많은 행을 카드로 볼 때는 '전체'를 골라도 쪽으로 나눈다 */
+const CARD_LIMIT = 200
 /** 빈 키 행의 임시 키를 담는 자리. 심볼이라 {...row} 복사에는 따라가고 JSON·Object.keys에는 안 나온다 */
 const TEMP_KEY = Symbol('comb-grid.tempKey')
 const isEmptyKey = (raw: unknown) => raw === null || raw === undefined || raw === ''
@@ -298,7 +302,7 @@ export class CombGrid<R = AnyRow> {
       groupAll: (open) => (open ? this.expandAll() : this.collapseAll()),
       fillText: (text) => this.fillRangeText(text),
       cellCopyText: (row, column) => this.copyTextOf(row, column),
-      cellNumber: (row, column) => this.treeSumOf(row, column) ?? numberOf(column, row),
+      cellNumber: (row, column) => this.treeSumOf(row, column) ?? summaryNumberOf(column, row),
       columnCopyText: (column, withTitle) => [...(withTitle ? [column.title] : []), ...this.arrangedRows.map((r) => this.copyTextOf(r, column).replace(/\r?\n/g, ' '))].join('\n'),
       rowCopyText: (row) => toTsv([this.getVisibleDataColumns().filter((c) => c.type !== 'button').map((c) => this.copyTextOf(row, c))]),
       undo: () => this.undo(),
@@ -1025,16 +1029,16 @@ export class CombGrid<R = AnyRow> {
 
   // ------------------------------------------------------------------ 같은 값 합치기 켜고 끄기
 
-  /** 같은 값을 한 칸으로 합쳐 보이는지 (mergeSame 칸, 사용자가 끄면 false) */
+  /** 같은 값을 한 칸으로 합쳐 보이는지 (mergeSame 칸, 사용자가 정한 것이 없으면 defaultMerge) */
   isMerged(): boolean {
-    return this.settings?.merge !== false
+    return this.settings?.merge ?? this.options.defaultMerge ?? true
   }
 
   /** 같은 값 합치기 켜고 끄기 (이 표 설정에 저장). 끄면 화면·엑셀 모두 칸마다 값 */
   setMerge(on: boolean): void {
     if (on === this.isMerged()) return
     const { merge: _old, ...rest } = this.settings ?? { v: 1 as const }
-    const _next: GridSettings = on ? { ...rest, v: 1 } : { ...rest, v: 1, merge: false }
+    const _next: GridSettings = on === (this.options.defaultMerge ?? true) ? { ...rest, v: 1 } : { ...rest, v: 1, merge: on }
     this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
     this.render()
   }
@@ -1521,11 +1525,11 @@ export class CombGrid<R = AnyRow> {
       sizes: _sizes,
       get: () => {
         const _s = this.settings
-        const _size = _s?.pageSize && _sizes?.includes(_s.pageSize) ? _s.pageSize : undefined
+        const _size = _s?.pageSize !== undefined && _sizes?.includes(_s.pageSize) ? _s.pageSize : undefined
         return {
           ...(_sizes ? { pageSize: { own: _size, base: _paging!.pageSize ?? _sizes[0] } } : {}),
           ...(_hasTree ? { tree: { own: _s?.treeView === undefined ? undefined : _s.treeView === 'tree', base: (this.options.tree!.defaultView ?? 'tree') === 'tree' } } : {}),
-          ...(_hasMerge ? { merge: { own: _s?.merge, base: true } } : {}),
+          ...(_hasMerge ? { merge: { own: _s?.merge, base: this.options.defaultMerge ?? true } } : {}),
           ...(_hasSummary ? { summary: { own: _s?.summary, base: true } } : {}),
         }
       },
@@ -1632,7 +1636,7 @@ export class CombGrid<R = AnyRow> {
   private hideWithUndo(column: CombGridColumn<R>): void {
     const _freeze = this.getFreeze()
     this.setColumnVisible(column.key, false)
-    this.view.showToast(this.texts.hiddenColumn.replace('{name}', column.title), {
+    this.view.showToast(this.texts.hiddenColumn.replace('{name}', () => this.namedColumn(column).title), {
       label: this.texts.toastUndo,
       run: () => {
         this.setColumnVisible(column.key, true)
@@ -1647,7 +1651,7 @@ export class CombGrid<R = AnyRow> {
     const _part = (settings: GridSettings | null) => JSON.stringify([settings?.columns ?? null, settings?.freeze ?? null])
     const _items = (visible: boolean) => this.getColumns().filter((r) => r.visible === visible && isTableColumn(r.column)).map((r) => ({
       key: r.column.key,
-      name: r.column.title || r.column.label || r.column.key,
+      name: this.namedColumn(r.column).title,
       group: groupOf(r)[0] ?? '',
       width: typeof r.width === 'number' ? r.width : undefined,
       canHide: r.column.hideable !== false && !isSelectColumn(r.column),
@@ -1749,6 +1753,7 @@ export class CombGrid<R = AnyRow> {
             developerTheme: this.options.theme,
             freezable: this.options.freezable !== false,
             innerScrollByDefault: this.isInnerScrollByDefault(),
+            pageScrollLimit: () => (this.isPageScrollOff() ? PAGE_SCROLL_LIMIT : 0),
             hasSummary: this.hasSummary(),
             rowFreezeByDefault: (this.options.defaultFreezeRows ?? 0) > 0,
             cardView: !!this.options.cardView || !!this.viewSet,
@@ -1869,10 +1874,20 @@ export class CombGrid<R = AnyRow> {
     return this.options.height !== undefined || this.options.maxHeight !== undefined
   }
 
+  /**
+   * 행이 많아 사용자가 페이지 스크롤을 고를 수 없는지. 저장해 둔 선택도 따르지 않는다.
+   * 거르기 전의 행 수로 정한다: 거른 결과로 정하면 거를 때마다 스크롤 방식이 바뀐다
+   */
+  private isPageScrollOff(): boolean {
+    if (!this.isInnerScrollByDefault() || this.options.virtual === false) return false
+    const _count = this.options.rows?.length ?? 0
+    return (this.pagingOptions()?.mode === 'local' ? Math.min(_count, this.pageLength()) : _count) > PAGE_SCROLL_LIMIT
+  }
+
   /** 사용자 스크롤 선택을 넣은 높이: 표 안이면 개발자 높이(없으면 화면에 맞춤), 페이지면 높이 없음 */
   private effectiveHeight(): { height?: number | string | 'fill'; maxHeight?: number | string } {
     const _mode = this.appearance.scrollMode
-    if (_mode === 'page') return {}
+    if (_mode === 'page' && !this.isPageScrollOff()) return {}
     if (_mode === 'inner' && !this.isInnerScrollByDefault()) return { height: 'fill' }
     return { height: this.options.height, maxHeight: this.options.maxHeight }
   }
@@ -2202,10 +2217,10 @@ export class CombGrid<R = AnyRow> {
     const _raw = this.options.paging
     if (!_raw) return null
     const _options: PagingOptions = _raw === true ? {} : _raw
-    const _sizes = (_options.pageSizes?.length ? _options.pageSizes : [20, 50, 100]).filter((n) => Number.isInteger(n) && n > 0)
+    const _sizes = (_options.pageSizes?.length ? _options.pageSizes : [20, 50, 100]).filter((n) => Number.isInteger(n) && (n > 0 || (n === 0 && _options.mode !== 'server')))
     // 기본값 pageSize가 목록에 없으면 목록에 넣는다 (안 그러면 콤보가 다른 값을 보인다)
     const _size = _options.pageSize
-    if (_size !== undefined && Number.isInteger(_size) && _size > 0 && !_sizes.includes(_size)) {
+    if (_size !== undefined && Number.isInteger(_size) && (_size > 0 || (_size === 0 && _options.mode !== 'server')) && !_sizes.includes(_size)) {
       _sizes.push(_size)
       _sizes.sort((a, b) => a - b)
     }
@@ -2233,13 +2248,31 @@ export class CombGrid<R = AnyRow> {
     if (_paging.mode === 'local' || _paging.page === undefined) this.render()
   }
 
-  /** 한 쪽 행 수: 사용자 설정(개발자가 정한 목록 안에 있을 때) → 옵션 pageSize → 목록 첫 값 */
+  /** 한 쪽 행 수: 사용자 설정(개발자가 정한 목록 안에 있을 때) → 옵션 pageSize → 목록 첫 값. 0 = 전체 (paging을 안 써도 0) */
   getPageSize(): number {
     const _paging = this.pagingOptions()
     if (!_paging) return 0
     const _saved = this.settings?.pageSize
-    if (_saved && _paging.pageSizes.includes(_saved)) return _saved
-    return _paging.pageSize ?? _paging.pageSizes[0]
+    const _size = _saved !== undefined && _paging.pageSizes.includes(_saved) ? _saved : _paging.pageSize ?? _paging.pageSizes[0]
+    return _size || !this.isTooManyCards() ? _size : _paging.pageSizes.find((n) => n > 0) ?? 0
+  }
+
+  /** 쪽 계산에 쓰는 한 쪽 행 수 (전체면 아주 큰 수) */
+  private pageLength(): number {
+    return this.getPageSize() || Number.MAX_SAFE_INTEGER
+  }
+
+  /** 카드는 보이는 것만 그리지 않는다: 행이 많으면 전체를 골라 두었어도 쪽으로 나눈다 */
+  private isTooManyCards(): boolean {
+    if ((this.options.rows?.length ?? 0) <= CARD_LIMIT) return false
+    const _width = this.cardWidth()
+    if (!_width) return false
+    return (this.view.isNarrowerThan(_width) ? this.getView() : this.getWideView()) !== 'table'
+  }
+
+  /** 이보다 좁으면 카드로 보이는 폭 (0 = 카드 보기 없음) */
+  private cardWidth(): number {
+    return typeof this.options.cardView === 'number' ? this.options.cardView : this.options.cardView || this.viewSet ? 600 : 0
   }
 
   /** 한 쪽 행 수 바꾸기 (사용자 설정으로 저장, 1쪽으로) */
@@ -2271,7 +2304,7 @@ export class CombGrid<R = AnyRow> {
   private countPages(paging: PagingOptions, total: number): { allPages: number; pages: number } {
     // 행 묶음: 접은 묶음은 한 줄로 세어 나눈다 (건수 글자는 행 수 그대로)
     const _units = paging.mode === 'local' && this.grouped ? this.grouped.page.units : total
-    const _allPages = Math.max(1, Math.ceil(_units / this.getPageSize()))
+    const _allPages = Math.max(1, Math.ceil(_units / this.pageLength()))
     const _limit = paging.limit?.pages
     return { allPages: _allPages, pages: _limit !== undefined ? Math.max(1, Math.min(_allPages, _limit)) : _allPages }
   }
@@ -2291,7 +2324,7 @@ export class CombGrid<R = AnyRow> {
       page: Math.min(this.getPage(), _pages),
       pages: _pages,
       pageSize: _size,
-      pageSizes: _paging.pageSizes,
+      pageSizes: this.isTooManyCards() ? _paging.pageSizes.filter((n) => n > 0) : _paging.pageSizes,
       style: this.getPagingStyle(),
       blockSize: _paging.blockSize ?? 10,
       totalText: _overCount ? _t.pagerOver.replace('{n}', formatNumber(_limitCount!)) : _t.pagerTotal.replace('{n}', formatNumber(_total)),
@@ -2731,7 +2764,7 @@ export class CombGrid<R = AnyRow> {
     if (!_range || !Number.isFinite(no)) return false
     const _no = Math.min(_range.to, Math.max(_range.from, Math.floor(no)))
     const _paging = this.pagingOptions()
-    const _page = _paging && this.isPagedByRow() ? Math.floor((_no - 1) / this.getPageSize()) + 1 : this.getPage()
+    const _page = _paging && this.isPagedByRow() ? Math.floor((_no - 1) / this.pageLength()) + 1 : this.getPage()
     this.goingTo = null
     if (_page !== this.getPage()) {
       if (_paging!.mode === 'server') this.goingTo = { no: _no, page: _page, rows: this.options.rows }
@@ -2756,7 +2789,7 @@ export class CombGrid<R = AnyRow> {
     const _paging = this.pagingOptions()
     if (_paging && this.isPagedByRow()) {
       const _total = _paging.mode === 'server' ? _paging.total ?? 0 : this.localTotal
-      if (_total > 0) return { from: 1, to: Math.min(_total, (_paging.limit?.pages ?? Infinity) * this.getPageSize()) }
+      if (_total > 0) return { from: 1, to: Math.min(_total, (_paging.limit?.pages ?? Infinity) * this.pageLength()) }
     }
     return this.arrangedRows.length ? { from: _numbering.offset + 1, to: _numbering.offset + this.arrangedRows.length } : null
   }
@@ -2791,7 +2824,7 @@ export class CombGrid<R = AnyRow> {
     const _paging = this.pagingOptions()
     if (_paging?.mode !== 'local') return
     const _unit = this.grouped ? unitOfRow(this.grouped.pinned, this.grouped.groups, (key) => !this.isGroupOpen(key), row) : this.pagedRows.indexOf(_top)
-    const _page = Math.floor(_unit / this.getPageSize()) + 1
+    const _page = Math.floor(_unit / this.pageLength()) + 1
     if (_unit < 0 || _page === this.currentPage || _page > (_paging.limit?.pages ?? Infinity)) return
     this.currentPage = _page
     this.emitPageChange()
@@ -3640,7 +3673,7 @@ export class CombGrid<R = AnyRow> {
     let _offset = 0
     let _total = 0
     if (_paging) {
-      _offset = _paging.mode === 'server' ? (this.getPage() - 1) * this.getPageSize() : this.grouped?.page.rowsBefore ?? this.treeRowsBefore ?? (this.getPage() - 1) * this.getPageSize()
+      _offset = _paging.mode === 'server' ? (this.getPage() - 1) * this.pageLength() : this.grouped?.page.rowsBefore ?? this.treeRowsBefore ?? (this.getPage() - 1) * this.pageLength()
       _total = _paging.mode === 'server' ? _paging.total ?? 0 : this.localTotal
     }
     return { offset: _offset, digits: Math.max(2, String(Math.max(_total, _offset + this.arrangedRows.length)).length) }
@@ -3651,7 +3684,7 @@ export class CombGrid<R = AnyRow> {
 
   private render(): void {
     if (this.isDestroyed) return
-    const _cardWidth = typeof this.options.cardView === 'number' ? this.options.cardView : this.options.cardView || this.viewSet ? 600 : 0
+    const _cardWidth = this.cardWidth()
     const _sort = this.getSort()
     const _mode = this.options.sortMode ?? 'server'
     const _all = this.options.rows ?? []
@@ -3672,7 +3705,7 @@ export class CombGrid<R = AnyRow> {
       const _sorted = (_mode === 'page' || _mode === 'client') && _sort.length ? _sortRows(_rows) : _rows
       const { pinned: _pinned, groups: _groups } = this.splitGroups(_sorted, _groupColumns)
       const _isLocal = _paging?.mode === 'local'
-      const _page = arrangeGroups(_pinned, _groups, (key) => !this.isGroupOpen(key), _isLocal ? { page: this.currentPage, size: this.getPageSize() } : undefined)
+      const _page = arrangeGroups(_pinned, _groups, (key) => !this.isGroupOpen(key), _isLocal ? { page: this.currentPage, size: this.pageLength() } : undefined)
       if (_isLocal) {
         this.localTotal = _sorted.length
         this.currentPage = _page.page
@@ -3687,7 +3720,7 @@ export class CombGrid<R = AnyRow> {
       if (_paging?.mode === 'local') {
         this.localTotal = _roots.length
         this.pagedRows = _roots
-        const _size = this.getPageSize()
+        const _size = this.pageLength()
         this.currentPage = Math.min(Math.max(1, this.currentPage), Math.max(1, Math.ceil(_roots.length / _size)))
         const _earlier = _roots.slice(0, (this.currentPage - 1) * _size)
         if (_earlier.length && (this.appearance.rowNumbers ?? this.options.rowNumbers)) this.treeRowsBefore = flattenTree(_index, this.rowKeyOf, { roots: _earlier, isCollapsed: (k) => !this.isExpanded(k) }).length
@@ -3701,7 +3734,7 @@ export class CombGrid<R = AnyRow> {
       const _all = _mode === 'client' && _sort.length ? _sortRows(_rows) : _rows
       this.localTotal = _all.length
       this.pagedRows = _all
-      const _size = this.getPageSize()
+      const _size = this.pageLength()
       this.currentPage = Math.min(Math.max(1, this.currentPage), Math.max(1, Math.ceil(_all.length / _size)))
       const _slice = _all.slice((this.currentPage - 1) * _size, this.currentPage * _size)
       this.displayedRows = _mode === 'page' && _sort.length ? _sortRows(_slice) : _slice
@@ -3979,7 +4012,9 @@ export class CombGrid<R = AnyRow> {
   }
 
   private readonly sortableOf = (c: CombGridColumn<R>): boolean => isSortable(c as CombGridColumn<AnyRow>, this.options.sortMode ?? 'server', this.options.sortable)
-  private readonly namedColumn = (c: CombGridColumn<R>): CombGridColumn<R> => (c.title ? c : { ...c, title: c.label ?? this.texts.buttonColumn })
+  /** 제목을 비운 컬럼에 사람이 읽을 이름을 붙인다 (컬럼 키는 보이지 않게) */
+  private readonly namedColumn = (c: CombGridColumn<R>): CombGridColumn<R> =>
+    (c.title ? c : { ...c, title: c.label || (isSelectColumn(c) ? this.texts.selectionColumn : this.texts.buttonColumn) })
 
   /** 컬럼 정의 펼치기 (등록 타입) */
   private expand(columns: CombGridColumn<R>[]): CombGridColumn<R>[] {

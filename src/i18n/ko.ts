@@ -181,6 +181,7 @@ export const ko: CombGridLocale = {
     scrollPage: `페이지`,
     scrollInner: `표 안 (화면 높이에 맞춤)`,
     rowFreezeNeedsInner: `행 고정은 스크롤을 "표 안"으로 하면 됩니다.`,
+    pageScrollTooMany: `행이 {n}개를 넘는 표는 표 안에서만 스크롤합니다.`,
     viewSummaryPosition: `합계 줄 위치`,
     summaryStick: `아래에 고정`,
     summaryEnd: `맨 끝`,
@@ -288,6 +289,7 @@ export const ko: CombGridLocale = {
     pagerPage: '{n}페이지',
     pagerSize: '페이지당',
     pagerSizeOption: '{n}행',
+    pagerSizeAll: '전체',
     pagerTotal: '총 {n}건',
     pagerOver: '{n}건 이상',
     pagerTooMany: '결과가 많습니다. 검색 조건을 좁혀 주세요.',
@@ -485,6 +487,7 @@ export const ko: CombGridLocale = {
     confirmOk: '확인',
     confirmCancel: '취소',
     buttonColumn: '동작',
+    selectionColumn: '선택',
     // 입력 검사
     required: '꼭 입력해야 합니다',
     notNumber: '숫자가 아닙니다',

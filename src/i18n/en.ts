@@ -181,6 +181,7 @@ export const en: CombGridLocale = {
     scrollPage: `Whole page`,
     scrollInner: `Inside the table (fits the screen)`,
     rowFreezeNeedsInner: `Row freezing works when scrolling is set to "Inside the table".`,
+    pageScrollTooMany: `Tables with more than {n} rows scroll inside the table only.`,
     viewSummaryPosition: `Total row position`,
     summaryStick: `Pinned to the bottom`,
     summaryEnd: `At the end of the table`,
@@ -288,6 +289,7 @@ export const en: CombGridLocale = {
     pagerPage: 'Page {n}',
     pagerSize: 'Per page',
     pagerSizeOption: '{n} rows',
+    pagerSizeAll: 'All',
     pagerTotal: '{n} total',
     pagerOver: 'More than {n}',
     pagerTooMany: 'Too many results. Please narrow your search.',
@@ -485,6 +487,7 @@ export const en: CombGridLocale = {
     confirmOk: 'OK',
     confirmCancel: 'Cancel',
     buttonColumn: 'Actions',
+    selectionColumn: 'Selection',
     // Input checks
     required: 'Required',
     notNumber: 'Not a number',

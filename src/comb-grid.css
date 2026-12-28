@@ -755,6 +755,7 @@ td.cg-td.cg-hold-2 { background-image: linear-gradient(var(--cg-hold-bg-2, rgba(
 :where(.cg-settings) .cg-set-seg > button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 :where(.cg-settings) .cg-set-seg > button:last-child { border-radius: 0 6px 6px 0; }
 :where(.cg-settings) .cg-set-seg > button[aria-pressed="true"], :where(.cg-settings) .cg-set-theme[aria-pressed="true"] { background: #4a5262; color: #fff; border-color: #4a5262; position: relative; }
+:where(.cg-settings) .cg-set-seg > button:disabled { opacity: 0.45; cursor: default; }
 /* 글자 크기: 숫자 여러 개를 한 줄에 */
 .cg-set-sizes { flex: 1 1 100%; max-width: 420px; flex-wrap: nowrap; }
 :where(.cg-settings) .cg-set-sizes > button { flex: 1 1 0; min-width: 0; padding: 4px 0; text-align: center; }

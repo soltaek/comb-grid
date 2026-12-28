@@ -139,3 +139,22 @@ test('columnMap: false면 예전처럼 설정 창, 카드 보기에서도 설정
   assert.equal(_card.map(), null)
   assert.ok(document.querySelector('dialog'))
 })
+
+test('제목을 비운 컬럼은 키가 아니라 이름으로 보인다', () => {
+  const t = makeGrid({
+    selection: 'multi',
+    columns: [
+      { key: '_check', title: '', type: 'check' }, ...COLUMNS,
+      { key: '_del', title: '', type: 'button', actions: [{ key: 'del', label: '삭제' }] },
+      { key: '_view', title: '', label: '보기', type: 'button', actions: [{ key: 'view', label: '열기' }] },
+      { key: '_off', title: '', type: 'button', hideable: true, visible: false, actions: [{ key: 'off', label: '끄기' }] },
+    ],
+  })
+  t.open()
+  const _name = (key) => t.cell(key).textContent
+  assert.match(_name('_check'), /선택/)
+  assert.match(_name('_del'), /동작/)
+  assert.match(_name('_view'), /보기/)
+  assert.deepEqual([...t.host.querySelectorAll('.cg-map-add')].map((b) => b.textContent), ['+ 메모', '+ 동작'])
+  assert.doesNotMatch(t.map().textContent, /_check|_del|_view|_off/)
+})

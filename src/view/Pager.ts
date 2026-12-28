@@ -37,6 +37,7 @@ export interface PagerTexts {
   pagerPage: string
   pagerSize: string
   pagerSizeOption: string
+  pagerSizeAll: string
   pagerTooMany: string
   pagerChangeConditions: string
   pagerLabel: string
@@ -149,7 +150,7 @@ export function renderPager(box: HTMLElement, model: PagerModel, handlers: Pager
     for (const n of model.pageSizes) {
       const _option = document.createElement('option')
       _option.value = String(n)
-      _option.textContent = _t.pagerSizeOption.replace('{n}', String(n))
+      _option.textContent = n ? _t.pagerSizeOption.replace('{n}', String(n)) : _t.pagerSizeAll
       _option.selected = n === model.pageSize
       _select.appendChild(_option)
     }
