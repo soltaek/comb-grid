@@ -488,12 +488,12 @@ export interface GridEditMode<R = AnyRow> {
   headItems(column: CombGridColumn<R>): { label: string; run(): void }[]
   /** 행 번호 오른쪽 클릭 메뉴에 더할 항목 */
   rowItems(keys: string[]): { label: string; run(): void }[]
-  /** 그리기 직전: bar와 line을 지금 상태로 맞춘다. locale = 표의 언어 코드 */
+  /** 그리기 직전: bar와 panel을 지금 상태로 맞춘다. locale = 표의 언어 코드 */
   draw(locale: string): void
-  /** 툴바 오른쪽 끝에 놓을 것 */
+  /** 툴바 오른쪽 끝에 놓을 것 (켜고 끄는 버튼) */
   bar: HTMLElement
-  /** 툴바와 표 사이에 놓을 것 */
-  line: HTMLElement
+  /** 툴바 위에 따로 놓을 것 (긴 입력창과 저장 버튼). 표가 페이지와 함께 스크롤되면 머리글과 같이 따라온다 */
+  panel: HTMLElement
 }
 
 /** 트리 보기 모양: tree = 부모 아래 자식(접기·들여쓰기), flat = 평평하게(정렬하면 자식이 자기 자리에) */
@@ -800,6 +800,10 @@ export interface CombGridTexts {
   toolbarStyleButtons: string
   toolbarStyleNone: string
   toolbarNoneHelp: string
+  /** 툴바 버튼의 이름을 늘 보일지 */
+  viewToolbarLabel: string
+  toolbarLabelHover: string
+  toolbarLabelAlways: string
   /** 툴바를 숨긴 표의 ☰ 버튼 */
   tableMenu: string
   viewTools: string

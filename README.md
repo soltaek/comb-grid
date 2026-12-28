@@ -2,7 +2,7 @@
 
 **0.x — early release.** Options and the saved-settings format may still change before 1.0; changes are noted in the [changelog](https://github.com/soltaek/comb-grid/blob/main/CHANGELOG.md).
 
-A data grid for React, Vue 3 and plain web pages with per-user column personalization.
+A data grid for React, Vue 3 and plain web pages with per-user column personalization. Home page: [combgrid.com](https://combgrid.com)
 
 - An administrator (or your code) decides which columns a screen offers; each user picks, orders and resizes the columns they want, and the choice is saved. Double-click (or double-tap) a column edge to fit it to its content (`maxFitWidth`, default 600px); `saveColumns: 'width'` keeps only the widths.
 - Sorting on the server, within the current page, or off.
@@ -162,7 +162,7 @@ const grid = new CombGrid(el, {
   createRow: () => ({ id: crypto.randomUUID() }),  // rows added by paste / addRow (unique id, or null: the grid tells them apart internally)
   onRowsChange: (rows, reason) => save(rows),       // edits produce a new array
   columns: [
-    { key: 'item', title: 'Item', editable: true, required: true, maxLength: 100 },   // required → red * in the header
+    { key: 'item', title: 'Item', editable: true, required: true, maxLength: 100 },   // required → red * before the title
     { key: 'qty', title: 'Qty', editable: true, editor: 'number', validate: (v) => (v <= 0 ? 'must be > 0' : null) },
     { key: 'price', title: 'Price', editable: true, editor: 'money' },             // always 1,234 · integer by default · accepts "1,200원"
     { key: 'rate', title: 'Rate', editable: true, editor: 'number', decimals: 2 },  // comma: false turns off the thousands separator
@@ -209,7 +209,7 @@ grid.acceptChanges()
 
 ### Edit mode (`comb-grid/edit`)
 
-For grids that are mostly read, loaded separately (since 0.4.1). The toolbar gets an **Edit mode** button. While it is off, nothing can be changed. While it is on, one click opens a cell with its text selected, a long input above the table shows and edits the current cell, and edits are collected until **Save**.
+For grids that are mostly read, loaded separately (since 0.4.1). The toolbar gets an **Edit mode** button. While it is off, nothing can be changed. While it is on, one click opens a cell with its text selected, and edits are collected until **Save**. A separate row above the toolbar holds a long input that shows and edits the current cell, and the buttons *Add row*, *Add column*, *Save* and *Cancel*. When the page scrolls, this row stays on screen with the header.
 
 ```js
 import { edit, editOf } from 'comb-grid/edit'
@@ -232,10 +232,12 @@ editOf(grid).start()                       // isOn, start, stop, save, cancel, h
 - **Save** checks the changed rows first; an invalid cell stops it and gets the focus. Cells are locked while `onSave` runs. If it throws, a message is shown, the error goes to the console and the edits stay. Edit mode stays on after saving.
 - **Cancel** asks, then puts back the rows as they were when edit mode was turned on or last saved. Turning edit mode off with unsaved changes asks: save, discard or keep editing.
 - Deleted rows also wait for Save; `onRowsRemove` is not called. `onRowsChange` still fires for each edit, with the reason `'cancel'` when Cancel puts the rows back.
+- In the current row (and rows picked by number), cells that can be edited look like inputs: white with a thin border (`--cg-edit-cell-border`). On a cell that cannot be edited, the long input turns gray and shows a lock.
 - A click that opens a cell does not fire `onRowClick` or `onCellClick`. Drag and Shift+click still select a range. Row numbers are always shown.
-- In the long input, Enter saves the cell and moves on, Alt+Enter starts a new line, Esc cancels. It takes no formulas. Phones have no long input: use the card's edit sheet.
-- **Add row** goes below the picked rows or the current cell, else at the end. `createRow` makes the row.
-- **Add column** and the header ⋮ menu ask for a name and a type (`text`, `number`, `date`, `checkbox`). Double-click the header of an added column to rename it. Columns you define cannot be renamed or deleted.
+- In the long input, Enter saves the cell and moves on, Alt+Enter starts a new line, Esc cancels. Icons at its right end do the same with the mouse: new line (shown for text cells), and while typing, undo this cell and apply to this cell. It takes no formulas. Phones have no long input: use the card's edit sheet.
+- **Add row** goes below the cell or the picked rows, whichever was clicked last, else at the end. The row number menu (right-click) adds above or below, duplicates and deletes. `createRow` makes the row.
+- Pointing at **Add row** or **Add column** draws a line where the new one will go and names the place. After adding, the table scrolls there and highlights it for a moment.
+- **Add column** and the header ⋮ menu (to the left or right of that column) ask for a name, a type (`text`, `number`, `date`, `checkbox`) and a position (right or left of the current column, first, last). Double-click the header of an added column to rename it. Columns you define cannot be renamed or deleted.
 - Values of added columns are stored in the row under the column's `key` (`col1`, `col2` …). Deleting a column leaves those values in the rows, so your server decides whether to drop them. When the columns changed, `onSave` gets the whole list as `changes.columns`; `onAddedColumnsChange(list, reason)` tells you right away. Ctrl+Z undoes rows and values, not columns.
 - Passing the same `addedColumns` again (a re-render) keeps what the user added; passing it with a new `rowsVersion` replaces it. In React and Vue, `plugins: [edit({ ... })]` may be created on every render.
 - Script tag: `comb-grid.edit.iife.js` after the grid's own file, then `CombGridEdit.edit({ ... })`. Wording: `texts: { mode: 'Edit' }`.
@@ -348,9 +350,10 @@ See `examples/layout.html`.
 
 CombGrid is built around **each user shaping the grid for themselves**. `toolbar: true` draws a **Settings** button above the grid (or pick items: `toolbar: ['filter', 'oneLine', 'expand', 'settings', 'excel', 'csv', 'columns']`). `'expand'` opens or closes every tree row.
 
-**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, or hide the toolbar, and choose which buttons show (*Appearance* → *Toolbar buttons*). They can always add the filter, one-line, columns and go-to-row buttons (the last one where row numbers are shown). Excel and CSV are offered only if you list them, and **Settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
+**Toolbar.** The toolbar is attached to the top of the table and shows icons; the name appears on hover or keyboard focus. Users can switch to small icons above the table, or hide the toolbar, choose which buttons show, and drag them and the search box into another order (*Appearance* → *Toolbar buttons*; `defaultAppearance: { toolOrder: ['settings', 'search', 'filter'] }` sets the starting order). On narrow screens the search box stays first, on its own line. They can always add the filter, one-line, columns and go-to-row buttons (the last one where row numbers are shown). Excel and CSV are offered only if you list them, except that listing `'excel'` also offers CSV, off at first (not with `excel.onExport`, where your server makes the file). **Settings** cannot be removed. Removing a filter button that you listed also hides the filter row and clears the filters. Narrow tables and touch screens show buttons with text.
 
 - `defaultAppearance: { toolbarStyle: 'bar' | 'icons' | 'none' | 'buttons' }` sets the starting look (`'bar'` by default). `'none'` hides the toolbar: its buttons are in the ☰ menu above the row numbers, so turn row numbers on with it, and *Settings* is also in the header ⋮ menu. The ↔ freeze handle is hidden too (the pin in the header still freezes). Phones and narrow screens still show the toolbar. Users can pick `'buttons'` only where you set it.
+- `defaultAppearance: { toolbarLabel: 'always' }` shows the names next to the icons (`'hover'` by default, since 0.4.1). Users switch it under *Appearance* → *Toolbar text*. Where the names would wrap onto a second line, only the icons show.
 - `toolbarStart` fills the left side: a title (string) or your own element with buttons. React takes JSX, Vue the `#toolbar-start` slot.
 
 **Every table keeps its own settings.** For each item the grid uses the first value it finds:

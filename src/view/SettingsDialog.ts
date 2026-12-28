@@ -9,10 +9,11 @@
  */
 import { COLOR_CHOICES, COLOR_ITEMS, FIT_MAX_CHOICES, FONT_SIZE_CHOICES, FONT_SIZES, fontSizePx, ROW_HEIGHT_CHOICES, SORT_COLORS, SORT_COLOR_CHOICES, sortColorValue, themeOf, type Appearance, type AppearanceKey, type AppearancePreset, type ColorItem, type GridTheme, type SharedAppearance, type SortColor, type TableAppearance } from '../core/appearance.js'
 import { ownValue } from '../core/layers.js'
-import type { PickableTool, ToolbarStyle } from '../core/appearance.js'
+import type { PickableTool, ToolbarStyle, ToolSlot } from '../core/appearance.js'
 import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/types.js'
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
 import { closeOnBackdrop } from './popup.js'
+import { sortChips } from './sortChips.js'
 import { formatNumber, getLocale } from '../i18n/index.js'
 
 /** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 일반 */
@@ -70,6 +71,8 @@ export interface SettingsTarget<R = AnyRow> {
     hasToolbar?: boolean
     /** 사용자가 보이고 숨길 수 있는 툴바 단추 (놓이는 순서) */
     tools?(): PickableTool[]
+    /** 고를 수 있는 툴바 단추와 검색 칸을 그 순서로 ([설정]도 들어 있다). order가 없으면 기본 순서 */
+    orderedTools?(order: ToolSlot[] | undefined): ToolSlot[]
     /** 개발자가 툴바에 적은 단추 (안 골랐을 때 보이는 것) */
     listedTools?: (ToolbarItem | PickableTool)[]
     /** 아무도 정하지 않았을 때의 값 (그리드 옵션 → 그리드 기본값) */
@@ -291,7 +294,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
 
   /** 묶음마다 맡는 항목 (바꾼 표시·묶음 기본으로) */
   const _keysOf: Partial<Record<SettingsSection, AppearanceKey[]>> = {
-    look: ['theme', 'colors', 'gridLines', 'lineTone', 'radius', 'sortIcon', 'sortIndicator', 'sortColor', 'striped', ...(_numberCheck ? [] : ['rowNumbers' as const, 'rowMark' as const]), 'currentRow', 'toolbarStyle', 'tools'],
+    look: ['theme', 'colors', 'gridLines', 'lineTone', 'radius', 'sortIcon', 'sortIndicator', 'sortColor', 'striped', ...(_numberCheck ? [] : ['rowNumbers' as const, 'rowMark' as const]), 'currentRow', 'toolbarStyle', 'toolbarLabel', 'tools', 'toolOrder'],
     text: ['fontSize', 'font', 'density', 'rowHeight', 'oneLine', 'fitMax', 'cellText', 'emptyMark', 'dateFormat', 'negativeRed', 'headFont', 'headFontSize', 'headWeight', 'headWrap', 'bodyWeight'],
     page: ['scrollMode', 'floatingHeader', 'freezable', 'rightFreeze', 'rowFreeze', 'handleSize', 'summaryPosition', 'pagingStyle', 'pagerPosition', 'viewSwitch', 'cardSize', 'cardLabel', 'enterMove', 'askConfirm'],
   }
@@ -488,6 +491,8 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     if ([_state.base.toolbarStyle, _state.now.toolbarStyle].includes('buttons')) _styles.push({ value: 'buttons', text: _texts.toolbarStyleButtons })
     const _tools = _a.tools?.() ?? []
     const _rows = [_line(_texts.viewToolbarStyle, [_segOf('toolbarStyle', _texts.viewToolbarStyle, _styles, 'bar')], ['toolbarStyle'], [], _state.now.toolbarStyle === 'none' ? _texts.toolbarNoneHelp : undefined)]
+    // 글자 버튼은 늘 글자가 있고, 숨긴 툴바에는 버튼이 없다
+    if (['bar', 'icons'].includes(_state.now.toolbarStyle ?? 'bar')) _rows.push(_choice('toolbarLabel', _texts.viewToolbarLabel, [{ value: 'hover', text: _texts.toolbarLabelHover }, { value: 'always', text: _texts.toolbarLabelAlways }], 'hover'))
     if (!_tools.length) return _rows
     const _names: Record<PickableTool, string> = { search: _texts.searchPlaceholder, filter: _texts.toolbarFilter, oneLine: _texts.toolbarOneLine, expand: _texts.toolbarExpandAll, columns: _texts.toolbarColumns, goRow: _texts.toolbarGoRow, excel: _texts.toolbarExcel, csv: _texts.toolbarCsv }
     const _shownIn = (tools: Appearance['tools'], item: PickableTool) => tools?.[item] ?? !!_a!.listedTools?.includes(item)
@@ -496,10 +501,16 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       // 기본과 똑같아지면 고른 것을 지운다 (기본이 바뀌면 따라가게)
       _change({ tools: _tools.every((t) => _next[t] === _shownIn(_state.base.tools, t)) ? undefined : _next })
     }
-    const _buttons = _tools.map((item) => buildElement('button', {
-      type: 'button', 'aria-pressed': String(_shownIn(_state.now.tools, item)), 'data-key': `tools:${item}`, text: _names[item], onclick: () => _toggle(item),
-    }))
-    _rows.push(_line(_texts.viewTools, [buildElement('div', { className: 'cg-set-toggles', role: 'group', 'aria-label': _texts.viewTools }, _buttons)], ['tools'], [], _texts.viewToolsHelp))
+    const _toolButton = (item: PickableTool) => buildElement('button', {
+      type: 'button', 'aria-pressed': String(_shownIn(_state.now.tools, item)), 'data-key': `tools:${item}`, 'data-sort': item, text: _names[item], onclick: () => _toggle(item),
+    })
+    // [설정]은 옮길 수만 있다 (숨기면 되돌릴 길이 없다)
+    const _order = _a.orderedTools?.(_state.now.toolOrder) ?? []
+    const _box = buildElement('div', { className: 'cg-set-toggles cg-set-tools', role: 'group', 'aria-label': _texts.viewTools },
+      _order.map((item) => (item !== 'settings' ? _toolButton(item) : buildElement('button', { type: 'button', 'aria-pressed': 'true', 'aria-disabled': 'true', 'data-key': 'tool-settings', 'data-sort': item, text: _texts.toolbarSettings }))))
+    // 기본과 같은 순서가 되면 정한 것을 지운다
+    sortChips(_box, (order) => _change({ toolOrder: order.join() === _a!.orderedTools!(_state.base.toolOrder).join() ? undefined : order as ToolSlot[] }), _draw)
+    _rows.push(_line(_texts.viewTools, [_box], ['tools', 'toolOrder'], [], _texts.viewToolsHelp))
     return _rows
   }
 
@@ -520,7 +531,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
       _onOff('striped', _texts.viewStriped, _a!.fallback.striped),
       ...(_numberCheck ? [] : [_rowNumbersRow()]),
       _onOff('currentRow', _texts.viewCurrentRow, false),
-      ..._more('look', _a!.hasToolbar ? _texts.moreLookTools : _texts.moreLook, ['colors', 'sortColor', 'toolbarStyle', 'tools'], [_colorsRow(), _sortColorRow(), ..._toolbarRows()]),
+      ..._more('look', _a!.hasToolbar ? _texts.moreLookTools : _texts.moreLook, ['colors', 'sortColor', 'toolbarStyle', 'toolbarLabel', 'tools', 'toolOrder'], [_colorsRow(), _sortColorRow(), ..._toolbarRows()]),
     ]
   }
 

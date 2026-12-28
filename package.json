@@ -19,7 +19,7 @@
     "type": "git",
     "url": "git+https://github.com/soltaek/comb-grid.git"
   },
-  "homepage": "https://github.com/soltaek/comb-grid#readme",
+  "homepage": "https://combgrid.com",
   "bugs": "https://github.com/soltaek/comb-grid/issues",
   "type": "module",
   "main": "./dist/index.js",

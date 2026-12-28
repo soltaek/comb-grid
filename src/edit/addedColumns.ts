@@ -8,8 +8,8 @@ export interface AddedColumn {
   key: string
   title: string
   type: AddedColumnType
-  /** 이 컬럼 바로 뒤에 놓는다. 없거나 그 컬럼이 없어졌으면 맨 끝 */
-  after?: string
+  /** 이 컬럼 바로 뒤에 놓는다. null이면 맨 앞, 없거나 그 컬럼이 없어졌으면 맨 끝 */
+  after?: string | null
 }
 
 export const ADDED_TYPES: readonly AddedColumnType[] = ['text', 'number', 'date', 'checkbox']
@@ -25,12 +25,12 @@ export function normalizeAdded(raw: unknown): AddedColumn[] {
     const { key, title, type, after } = entry as Record<string, unknown>
     if (typeof key !== 'string' || !key || typeof title !== 'string' || _used.has(key)) return []
     _used.add(key)
-    return [{ key, title, type: ADDED_TYPES.find((t) => t === type) ?? 'text', ...(typeof after === 'string' ? { after } : {}) }]
+    return [{ key, title, type: ADDED_TYPES.find((t) => t === type) ?? 'text', ...(typeof after === 'string' || after === null ? { after } : {}) }]
   })
 }
 
 /**
- * 사용자가 더한 컬럼을 정의에 끼운다: after 컬럼 바로 뒤, 그 컬럼이 없어졌으면 맨 끝.
+ * 사용자가 더한 컬럼을 정의에 끼운다: after 컬럼 바로 뒤, null이면 맨 앞, 그 컬럼이 없어졌으면 맨 끝.
  * 같은 묶음의 두 컬럼 사이면 그 묶음에 넣는다 (묶음 머리글이 둘로 갈라지지 않게)
  */
 export function insertAdded<R = AnyRow>(columns: CombGridColumn<R>[], added: readonly AddedColumn[]): CombGridColumn<R>[] {
@@ -40,7 +40,7 @@ export function insertAdded<R = AnyRow>(columns: CombGridColumn<R>[], added: rea
   for (const { key, title, type, after } of added) {
     if (_list.some((c) => c.key === key)) continue
     const _found = after === undefined ? -1 : _list.findIndex((c) => c.key === after)
-    const _at = _found < 0 ? _list.length : _found + 1
+    const _at = after === null ? 0 : _found < 0 ? _list.length : _found + 1
     const _group = _list[_at - 1]?.group
     const _isInside = !!_group && !!_list[_at] && JSON.stringify(_list[_at].group) === JSON.stringify(_group)
     _list.splice(_at, 0, {

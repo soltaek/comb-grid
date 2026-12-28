@@ -34,7 +34,7 @@ function make(options = {}, editOptions = {}, isOn = true) {
   const _head = (title) => [..._host.querySelectorAll('thead th')].find((th) => th.textContent.includes(title))
   return {
     host: _host, grid: _grid, log: _log, mode: _mode, plugin: _edit, head: _head,
-    button: (name) => _host.querySelector(`.cg-edit-bar:not([hidden]) button[data-edit="${name}"]:not([hidden])`),
+    button: (name) => _host.querySelector(`:is(.cg-edit-bar, .cg-edit-panel):not([hidden]) button[data-edit="${name}"]:not([hidden])`),
     heads: () => _grid.getColumns().filter((c) => c.visible).map((c) => c.column.title).join(),
     set: (key, col, text) => _grid.setCellText({ rowKey: key, colKey: col }, text),
     form: () => document.querySelector('.cg-column-form'),
@@ -116,6 +116,64 @@ test('⋮ 메뉴: 어느 컬럼에서나 추가, 이름 바꾸기와 삭제는 �
   assert.equal(mode.renameColumn('name', '다른 이름'), false)
   assert.equal(mode.removeColumn('name'), false)
   assert.equal(mode.addColumn({ title: '새것' }), 'col2', '값이 남은 키는 다시 쓰지 않는다')
+})
+
+test('컬럼 추가 창의 위치: 지금 컬럼의 오른쪽이 처음 값이고 왼쪽, 맨 앞, 맨 끝을 고른다', async () => {
+  const { host, grid, button, mode, form, fill, heads, menu } = make()
+  mode.start()
+  const _place = () => form().querySelectorAll('select')[1]
+  const _add = async (title, place) => {
+    grid.focusCell({ rowKey: 'a', colKey: 'name' })
+    button('addColumn').click()
+    if (place) _place().value = place
+    fill(title)
+    await wait()
+  }
+  grid.focusCell({ rowKey: 'a', colKey: 'name' })
+  button('addColumn').dispatchEvent(new Event('pointerenter'))
+  assert.equal(host.querySelector('.cg-add-tip').textContent, "'이름' 오른쪽에 추가")
+  button('addColumn').click()
+  assert.equal(host.querySelector('.cg-add-tip'), null, '창이 뜨면 이름표는 사라진다')
+  assert.deepEqual([..._place().options].map((o) => o.textContent), ["'이름' 오른쪽", "'이름' 왼쪽", '맨 앞', '맨 끝'])
+  assert.equal(_place().value, 'right')
+  fill('오른')
+  await wait()
+  await _add('왼', 'left')
+  await _add('처음', 'first')
+  await _add('마지막', 'last')
+  assert.equal(heads(), '처음,번호,왼,이름,오른,수량,마지막')
+  menu('수량').find((x) => x.textContent.includes('왼쪽에 컬럼 추가')).click()
+  assert.equal(_place().value, 'left')
+  assert.equal(_place().selectedOptions[0].textContent, "'수량' 왼쪽")
+})
+
+test('⋮ 메뉴의 왼쪽에 컬럼 추가: 맨 앞에도, 사용자가 옮긴 순서에서도 바로 왼쪽', async () => {
+  const { grid, mode, menu, fill, heads } = make()
+  const _left = (title) => menu(title).find((x) => x.textContent.includes('왼쪽에 컬럼 추가')).click()
+  _left('번호')
+  fill('맨앞')
+  await wait()
+  assert.equal(heads(), '맨앞,번호,이름,수량')
+  assert.equal(mode.getAddedColumns()[0].after, null)
+  _left('수량')
+  fill('중간')
+  await wait()
+  assert.equal(heads(), '맨앞,번호,이름,중간,수량')
+  const _saved = mode.getAddedColumns()
+  mode.setAddedColumns([])
+  assert.equal(heads(), '번호,이름,수량')
+  mode.setAddedColumns(JSON.parse(JSON.stringify(_saved)))
+  assert.equal(heads(), '맨앞,번호,이름,중간,수량', '저장했다가 다시 넣어도 같은 자리')
+  mode.setAddedColumns([])
+  grid.setColumnSettings(['qty', 'name', 'id'].map((key) => ({ key, visible: true })))
+  _left('이름')
+  fill('사이')
+  await wait()
+  assert.equal(heads(), '수량,사이,이름,번호')
+  _left('수량')
+  fill('처음')
+  await wait()
+  assert.equal(heads(), '처음,수량,사이,이름,번호')
 })
 
 test('머리글 두 번 누르기: 더한 컬럼은 그 자리에서 이름을 바꾸고 정렬하지 않는다', async () => {

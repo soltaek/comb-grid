@@ -1,9 +1,11 @@
 import type { CombGrid } from '../CombGrid.js'
 import { cellValue, isTableColumn, toColumnSettings } from '../core/columns.js'
+import { isSelectColumn } from '../core/selection.js'
 import type { AnyRow, CombGridColumn } from '../core/types.js'
 import { openConfirm } from '../view/ConfirmDialog.js'
 import { COLUMN_TITLE_LIMIT, insertAdded, newColumnKey, normalizeAdded, type AddedColumn, type AddedColumnType } from './addedColumns.js'
-import { openColumnForm } from './ColumnForm.js'
+import { flashCells, type AddPlace } from './AddGuide.js'
+import { openColumnForm, type ColumnFormAnswer, type ColumnFormOptions } from './ColumnForm.js'
 import { innerOf, type Inner } from './inner.js'
 import type { EditModeTexts } from './texts.js'
 
@@ -67,11 +69,11 @@ export class ColumnTools<R = AnyRow> {
     return true
   }
 
-  add(column: { title: string; type?: AddedColumnType; key?: string; after?: string }): string {
+  add(column: { title: string; type?: AddedColumnType; key?: string; after?: string | null }): string {
     const _columns = this.inner.options.columns
     if (column.key !== undefined && _columns.some((c) => c.key === column.key)) throw new Error(`CombGrid: column key "${column.key}" is already used`)
     const _key = column.key ?? newColumnKey(_columns, this.inner.options.rows ?? [])
-    const _after = column.after ?? this.grid.getColumns().filter((r) => r.visible && isTableColumn(r.column) && (r.column.type ?? 'data') === 'data').pop()?.column.key
+    const _after = column.after !== undefined ? column.after : this.lastColumn()?.key
     this.apply([...this.list(), ...normalizeAdded([{ key: _key, title: column.title, type: column.type, after: _after }])], 'add')
     return _key
   }
@@ -122,6 +124,7 @@ export class ColumnTools<R = AnyRow> {
     if (!this.host.canChange()) return []
     const _texts = this.host.texts()
     return [
+      { label: _texts.columnAddLeft, run: () => void this.askNew(column.key, 'left') },
       { label: _texts.columnAddRight, run: () => void this.askNew(column.key) },
       ...(!this.isAdded(column.key) ? [] : [
         { label: _texts.columnRename, run: () => void this.askName(column) },
@@ -130,16 +133,41 @@ export class ColumnTools<R = AnyRow> {
     ]
   }
 
+  /** 지금 순서로 바로 앞 컬럼 (숨긴 것도). 맨 앞이면 null */
+  private columnBefore(key: string): string | null {
+    const _keys = this.grid.getColumns().filter((r) => isTableColumn(r.column) && !isSelectColumn(r.column)).map((r) => r.column.key)
+    return _keys[_keys.indexOf(key) - 1] ?? null
+  }
+
   private isAdded(key: string): boolean {
     return this.added.some((c) => c.key === key)
   }
 
-  private openForm(heading: string, ok: string, column?: CombGridColumn<R>): Promise<{ title: string; type: AddedColumnType } | null> {
+  /** 새 컬럼이 따르는 컬럼: 지금 셀의 컬럼 */
+  private baseColumn(key = this.inner.activeCell?.colKey): CombGridColumn<R> | undefined {
+    return this.grid.getColumns().find((r) => r.column.key === key && isTableColumn(r.column) && !isSelectColumn(r.column))?.column
+  }
+
+  /** 자리를 정하지 않으면 뒤따를 컬럼: 보이는 마지막 데이터 컬럼 */
+  private lastColumn(): CombGridColumn<R> | undefined {
+    return this.grid.getColumns().filter((r) => r.visible && isTableColumn(r.column) && (r.column.type ?? 'data') === 'data').pop()?.column
+  }
+
+  /** [컬럼 추가]를 누르면 들어갈 자리 (창에서 바꿀 수 있다) */
+  place(): AddPlace {
+    const _base = this.baseColumn()
+    const _texts = this.host.texts()
+    const _key = (_base ?? this.lastColumn())?.key
+    const _index = this.inner.view.lastRender?.visible.findIndex((c) => c.key === _key) ?? -1
+    return { text: _base ? _texts.columnPlaceAdd.replace('{name}', () => _base.title) : _texts.placeEnd, after: _index < 0 ? null : this.element.querySelector(`.cg-table > thead th.cg-th[data-col="${_index}"]`) }
+  }
+
+  private openForm(heading: string, ok: string, column?: CombGridColumn<R>, places?: ColumnFormOptions['places']): Promise<ColumnFormAnswer | null> {
     const _t = this.host.texts()
     return openColumnForm({
-      heading, title: column?.title, used: this.usedTitles(column?.key),
+      heading, title: column?.title, used: this.usedTitles(column?.key), places,
       texts: {
-        name: _t.columnName, type: _t.columnType, empty: _t.nameEmpty, used: _t.nameUsed, ok, cancel: _t.formCancel,
+        name: _t.columnName, type: _t.columnType, place: _t.columnPlace, empty: _t.nameEmpty, used: _t.nameUsed, ok, cancel: _t.formCancel,
         types: { text: _t.typeText, number: _t.typeNumber, date: _t.typeDate, checkbox: _t.typeCheck },
       },
     }, this.inner.openWindows)
@@ -149,16 +177,39 @@ export class ColumnTools<R = AnyRow> {
     return this.inner.options.columns.filter((c) => c.key !== except).map((c) => c.title)
   }
 
-  /** after가 없으면(편집 줄의 버튼) 지금 셀의 컬럼 뒤, 그것도 없으면 맨 끝 */
-  async askNew(after = this.inner.activeCell?.colKey): Promise<void> {
+  /** 창에서 이름, 종류, 자리를 묻는다. 처음 자리는 key(없으면 지금 셀의 컬럼)의 side 쪽, 그것도 없으면 맨 끝 */
+  async askNew(key?: string, side: 'left' | 'right' = 'right'): Promise<void> {
     this.inner.view.closeEditor(true)
     const _texts = this.host.texts()
-    const _answer = await this.openForm(_texts.addColumn, _texts.addOk)
+    const _base = this.baseColumn(key)
+    const _named = (text: string) => text.replace('{name}', () => _base!.title)
+    const _answer = await this.openForm(_texts.addColumn, _texts.addOk, undefined, {
+      start: _base ? side : 'last',
+      list: [
+        ...(_base ? [{ value: 'right', text: _named(_texts.columnRightOf) }, { value: 'left', text: _named(_texts.columnLeftOf) }] : []),
+        { value: 'first', text: _texts.columnFirst }, { value: 'last', text: _texts.columnLast },
+      ],
+    })
     if (!_answer || this.inner.isDestroyed || !this.host.canChange()) return
-    const _key = this.add({ ..._answer, after })
+    const _after = _answer.place === 'first' ? null : _answer.place === 'last' || !_base ? undefined : _answer.place === 'left' ? this.columnBefore(_base.key) : _base.key
+    const _key = this.add({ title: _answer.title, type: _answer.type, after: _after })
     const _first = this.inner.arrangedRows[0]
     const _rowKey = this.inner.activeCell?.rowKey ?? (_first === undefined ? undefined : this.inner.rowKeyOf(_first))
     if (_rowKey !== undefined) this.grid.focusCell({ rowKey: _rowKey, colKey: _key })
+    this.flash(_key)
+  }
+
+  /** 새 컬럼이 어디에 들어갔는지 보이게 화면에 있는 칸만 잠깐 칠한다 */
+  private flash(key: string): void {
+    const _index = this.inner.view.lastRender?.visible.findIndex((c) => c.key === key) ?? -1
+    if (_index < 0 || this.inner.view.isCards()) return
+    const _cells: Element[] = [...this.element.querySelectorAll(`.cg-table > thead [data-col="${_index}"]`)]
+    for (const _cell of this.element.querySelectorAll(`.cg-table > tbody [data-col="${_index}"]`)) {
+      const { top: _top, bottom: _bottom } = _cell.getBoundingClientRect()
+      if (_top > window.innerHeight) break
+      if (_bottom > 0) _cells.push(_cell)
+    }
+    flashCells(_cells)
   }
 
   private async askName(column: CombGridColumn<R>): Promise<void> {

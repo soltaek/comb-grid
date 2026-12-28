@@ -19,6 +19,7 @@ export interface EditModeTexts {
   /** 추가한 행이 필터나 검색에 걸러져 보이지 않을 때 */
   rowHidden: string
   /** 행 번호 메뉴 */
+  rowAddAbove: string
   rowAdd: string
   rowDuplicate: string
   /** {n} = 행 수 */
@@ -28,6 +29,27 @@ export interface EditModeTexts {
   lineLabel: string
   lineOpen: string
   lineClose: string
+  /** 고칠 수 없는 셀의 자물쇠 */
+  lineLocked: string
+  /** 입력하는 동안 긴 입력창 오른쪽의 아이콘 */
+  lineBreak: string
+  lineUndo: string
+  lineApply: string
+  /** 추가 버튼에 올렸을 때 들어갈 자리. {row} = 행 번호 */
+  rowPlace: string
+  rowPlacePicked: string
+  placeEnd: string
+  /** 정렬하거나 묶은 표, 트리 */
+  placeAuto: string
+  /** {name} = 컬럼 이름 */
+  columnPlaceAdd: string
+  /** 컬럼 추가 창의 자리 고르기 */
+  columnPlace: string
+  columnRightOf: string
+  columnLeftOf: string
+  columnFirst: string
+  columnLast: string
+  columnAddLeft: string
   columnAddRight: string
   columnRename: string
   columnRemove: string
@@ -56,9 +78,12 @@ const TEXTS: Record<string, EditModeTexts> = {
     saveFailed: '저장하지 못했습니다. 고친 내용은 그대로 있습니다',
     addRow: '행 추가', addColumn: '컬럼 추가',
     rowHidden: '추가한 행은 필터나 검색에 맞지 않아 보이지 않습니다',
-    rowAdd: '아래에 행 추가', rowDuplicate: '행 복제', rowRemove: '행 삭제 ({n}행)',
-    lineName: '{row}행 · {name}', lineLabel: '셀 내용', lineOpen: '입력창 늘리기', lineClose: '입력창 줄이기',
-    columnAddRight: '오른쪽에 컬럼 추가', columnRename: '이름 바꾸기', columnRemove: '컬럼 삭제',
+    rowAddAbove: '위에 행 추가', rowAdd: '아래에 행 추가', rowDuplicate: '행 복제', rowRemove: '행 삭제 ({n}행)',
+    lineName: '{row}행 · {name}', lineLabel: '셀 내용', lineOpen: '입력창 늘리기', lineClose: '입력창 줄이기', lineLocked: '고칠 수 없는 셀입니다',
+    lineBreak: '줄바꿈 (Alt+Enter)', lineUndo: '이 셀만 되돌리기 (Esc)', lineApply: '이 셀 확정 (Enter)',
+    rowPlace: '{row}행 아래에 추가', rowPlacePicked: '선택한 행 아래에 추가', placeEnd: '맨 끝에 추가', placeAuto: '정렬이나 묶음에 맞는 자리에 추가',
+    columnPlaceAdd: "'{name}' 오른쪽에 추가", columnPlace: '위치', columnRightOf: "'{name}' 오른쪽", columnLeftOf: "'{name}' 왼쪽", columnFirst: '맨 앞', columnLast: '맨 끝',
+    columnAddLeft: '왼쪽에 컬럼 추가', columnAddRight: '오른쪽에 컬럼 추가', columnRename: '이름 바꾸기', columnRemove: '컬럼 삭제',
     columnRemoveAsk: "'{name}' 컬럼을 삭제할까요?\n{n}행에 적은 값도 보이지 않게 됩니다.",
     columnName: '이름', columnType: '종류', typeText: '글자', typeNumber: '숫자', typeDate: '날짜', typeCheck: '체크박스',
     nameEmpty: '이름을 적으세요', nameUsed: '같은 이름의 컬럼이 있습니다', addOk: '추가', renameOk: '바꾸기', formCancel: '취소',
@@ -72,9 +97,12 @@ const TEXTS: Record<string, EditModeTexts> = {
     saveFailed: 'Could not save. Your changes are still here',
     addRow: 'Add row', addColumn: 'Add column',
     rowHidden: 'The new row is hidden by the current filter or search',
-    rowAdd: 'Add a row below', rowDuplicate: 'Duplicate', rowRemove: 'Delete rows ({n})',
-    lineName: 'Row {row} · {name}', lineLabel: 'Cell contents', lineOpen: 'Expand the input', lineClose: 'Collapse the input',
-    columnAddRight: 'Add a column to the right', columnRename: 'Rename', columnRemove: 'Delete column',
+    rowAddAbove: 'Add a row above', rowAdd: 'Add a row below', rowDuplicate: 'Duplicate', rowRemove: 'Delete rows ({n})',
+    lineName: 'Row {row} · {name}', lineLabel: 'Cell contents', lineOpen: 'Expand the input', lineClose: 'Collapse the input', lineLocked: 'This cell cannot be edited',
+    lineBreak: 'New line (Alt+Enter)', lineUndo: 'Undo this cell (Esc)', lineApply: 'Apply to this cell (Enter)',
+    rowPlace: 'Adds below row {row}', rowPlacePicked: 'Adds below the selected row', placeEnd: 'Adds at the end', placeAuto: 'Adds where sorting or grouping puts it',
+    columnPlaceAdd: "Adds to the right of '{name}'", columnPlace: 'Position', columnRightOf: "Right of '{name}'", columnLeftOf: "Left of '{name}'", columnFirst: 'First', columnLast: 'Last',
+    columnAddLeft: 'Add a column to the left', columnAddRight: 'Add a column to the right', columnRename: 'Rename', columnRemove: 'Delete column',
     columnRemoveAsk: "Delete the column '{name}'?\nValues in {n} rows will no longer be shown.",
     columnName: 'Name', columnType: 'Type', typeText: 'Text', typeNumber: 'Number', typeDate: 'Date', typeCheck: 'Checkbox',
     nameEmpty: 'Enter a name', nameUsed: 'A column with this name already exists', addOk: 'Add', renameOk: 'Rename', formCancel: 'Cancel',
@@ -88,9 +116,12 @@ const TEXTS: Record<string, EditModeTexts> = {
     saveFailed: '保存失败，更改仍然保留',
     addRow: '添加行', addColumn: '添加列',
     rowHidden: '新行不符合当前筛选或搜索条件，因此未显示',
-    rowAdd: '在下方添加行', rowDuplicate: '复制并新增行', rowRemove: '删除行（{n} 行）',
-    lineName: '第 {row} 行 · {name}', lineLabel: '单元格内容', lineOpen: '展开输入框', lineClose: '收起输入框',
-    columnAddRight: '在右侧添加列', columnRename: '重命名', columnRemove: '删除列',
+    rowAddAbove: '在上方添加行', rowAdd: '在下方添加行', rowDuplicate: '复制并新增行', rowRemove: '删除行（{n} 行）',
+    lineName: '第 {row} 行 · {name}', lineLabel: '单元格内容', lineOpen: '展开输入框', lineClose: '收起输入框', lineLocked: '此单元格不可编辑',
+    lineBreak: '换行 (Alt+Enter)', lineUndo: '仅还原此单元格 (Esc)', lineApply: '确认此单元格 (Enter)',
+    rowPlace: '添加到第 {row} 行下方', rowPlacePicked: '添加到所选行下方', placeEnd: '添加到末尾', placeAuto: '添加到排序或分组对应的位置',
+    columnPlaceAdd: '添加到“{name}”右侧', columnPlace: '位置', columnRightOf: '“{name}”右侧', columnLeftOf: '“{name}”左侧', columnFirst: '最前', columnLast: '最后',
+    columnAddLeft: '在左侧添加列', columnAddRight: '在右侧添加列', columnRename: '重命名', columnRemove: '删除列',
     columnRemoveAsk: '要删除列“{name}”吗？\n{n} 行中的值将不再显示。',
     columnName: '名称', columnType: '类型', typeText: '文本', typeNumber: '数字', typeDate: '日期', typeCheck: '复选框',
     nameEmpty: '请输入名称', nameUsed: '已有同名的列', addOk: '添加', renameOk: '重命名', formCancel: '取消',

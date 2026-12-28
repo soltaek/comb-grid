@@ -18,6 +18,17 @@ export type ToolbarStyle = 'bar' | 'icons' | 'buttons' | 'none'
 /** 사용자가 보이고 숨길 수 있는 것: 단추와 결과 내 검색 칸 (보기 설정 단추는 숨기면 되돌릴 길이 없어 뺌) */
 export type PickableTool = Exclude<ToolbarItem, 'settings'> | 'search'
 export const PICKABLE_TOOLS: PickableTool[] = ['search', 'filter', 'oneLine', 'expand', 'columns', 'goRow', 'excel', 'csv']
+
+/** 툴바에서 자리를 옮길 수 있는 것: 단추 모두와 결과 내 검색 칸 */
+export type ToolSlot = ToolbarItem | 'search'
+
+/** 사용자가 정한 순서로 놓는다. 순서에 없는 것(나중에 생긴 단추)은 원래 바로 앞에 있던 것 뒤에 */
+export function orderTools(items: ToolSlot[], order: ToolSlot[] | undefined): ToolSlot[] {
+  if (!order) return items
+  const _result = order.filter((item) => items.includes(item))
+  items.forEach((item, i) => { if (!_result.includes(item)) _result.splice(i ? _result.indexOf(items[i - 1]) + 1 : 0, 0, item) })
+  return _result
+}
 export type Density = 'compact' | 'normal' | 'comfortable'
 /** 색 항목: 머리글·두 번째 줄(줄무늬)·마우스 올림·지금 행·선택 행 */
 export type ColorItem = 'head' | 'even' | 'hover' | 'current' | 'selected'
@@ -48,8 +59,12 @@ export interface Appearance {
   handleSize?: HandleSize
   /** 툴바 모양 (없으면 bar). 좁은 화면·손가락 화면·카드 보기는 늘 글자 단추 */
   toolbarStyle?: ToolbarStyle
+  /** bar·icons의 버튼 이름: hover = 아이콘만 두고 올리면 이름이 뜬다(없으면 이것), always = 아이콘 옆에 늘 보인다 (폭이 모자라면 아이콘만) */
+  toolbarLabel?: 'hover' | 'always'
   /** 툴바에 보일 단추: 사용자가 바꾼 것만 (없는 단추 = 개발자가 toolbar에 적은 대로) */
   tools?: Partial<Record<PickableTool, boolean>>
+  /** 툴바 단추와 검색 칸의 순서 (없으면 검색 칸, 그다음 개발자가 적은 순서). 여기 없는 것은 원래 앞에 있던 것 뒤에 온다. 좁은 화면의 검색 칸은 늘 맨 앞 */
+  toolOrder?: ToolSlot[]
   /** 스크롤: page = 페이지 전체, inner = 표 안(화면 높이에 맞춤). 없으면 개발자가 정한 대로 (height·maxHeight가 있으면 표 안) */
   scrollMode?: 'page' | 'inner'
   /** 합계 줄 자리: end = 표 맨 끝(같이 스크롤). 없으면 아래에 고정(표 안 스크롤은 표 아래, 페이지 스크롤은 화면 아래에 떠 있음) */
@@ -409,10 +424,16 @@ export function normalizeAppearance(raw: unknown): Appearance {
   _pick('pagingStyle', ['block', 'slide', 'ellipsis'])
   _pick('handleSize', ['small', 'normal', 'large'])
   _pick('toolbarStyle', ['bar', 'icons', 'buttons', 'none'])
+  _pick('toolbarLabel', ['hover', 'always'])
   if (_object.tools && typeof _object.tools === 'object') {
     const _tools = _object.tools as Record<string, unknown>
     const _known = PICKABLE_TOOLS.filter((item) => typeof _tools[item] === 'boolean')
     if (_known.length) _result.tools = Object.fromEntries(_known.map((item) => [item, _tools[item]])) as Appearance['tools']
+  }
+  if (Array.isArray(_object.toolOrder)) {
+    const _known: string[] = ['settings', ...PICKABLE_TOOLS]
+    const _order = [...new Set(_object.toolOrder as ToolSlot[])].filter((item) => _known.includes(item))
+    if (_order.length) _result.toolOrder = _order
   }
   _pick('cardSize', ['narrow', 'normal', 'wide'])
   _pick('cardLabel', [true, false])

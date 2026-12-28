@@ -1,6 +1,7 @@
 import type { CombGrid } from '../CombGrid.js'
 import type { AnyRow, ChangeList, CombGridColumn, GridEditMode } from '../core/types.js'
 import { openChoice, openConfirm } from '../view/ConfirmDialog.js'
+import { AddGuide, flashCells, type AddPlace } from './AddGuide.js'
 import type { AddedColumn } from './addedColumns.js'
 import { ColumnTools, type AddedColumnsReason } from './ColumnTools.js'
 import { EditLine } from './EditLine.js'
@@ -53,11 +54,16 @@ const ICONS: Partial<Record<ButtonName, string>> = {
  */
 export class EditMode<R = AnyRow> implements GridEditMode<R> {
   readonly bar = document.createElement('div')
-  readonly line: HTMLElement
+  /** 툴바 위의 편집 줄: 긴 입력창 + [행 추가] [컬럼 추가] [저장] [취소] */
+  readonly panel = document.createElement('div')
   private readonly inner: Inner<R>
   private readonly buttons = {} as Record<ButtonName, HTMLButtonElement>
   private readonly editLine: EditLine<R>
   readonly columnTools: ColumnTools<R>
+  private readonly guide: AddGuide
+  private readonly offs: (() => void)[] = []
+  /** [행 추가]의 기준: 마지막에 누른 것이 행 번호나 체크면 true, 셀이면 false */
+  private isRowBase = false
   /** 켜져 있을 때: 켤 때(저장했으면 그때)의 행, 셀 오류, 더한 컬럼과, 그 뒤 바뀐 행 키 (처음 키 → 지금 키) */
   private session: { rows: R[]; errors: Map<string, string>; moved: Map<string, string>; added: string } | null = null
   private isSaving = false
@@ -67,20 +73,45 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
   /** 바뀐 행 수를 센 결과 (행 배열이 같으면 다시 세지 않는다) */
   private counted: { rows: R[]; baseline: unknown; count: number } | null = null
 
-  constructor(private readonly grid: CombGrid<R>, host: HTMLElement, private options: EditOptions<R>) {
+  constructor(private readonly grid: CombGrid<R>, private readonly host: HTMLElement, private options: EditOptions<R>) {
     this.inner = innerOf(grid)
     this.bar.className = 'cg-edit-bar'
     this.bar.hidden = true
+    this.panel.className = 'cg-edit-panel'
+    this.panel.hidden = true
+    const _actions = document.createElement('div')
+    _actions.className = 'cg-edit-actions'
     for (const _name of ['mode', 'addRow', 'addColumn', 'save', 'cancel'] as const) {
-      const _button = Object.assign(document.createElement('button'), { type: 'button', className: `cg-edit-button cg-edit-${_name}` })
+      // 켜고 끄는 버튼은 툴바의 다른 버튼과 같은 모양 (아이콘만, 설정에 따라 이름도)
+      const _button = Object.assign(document.createElement('button'), { type: 'button', className: `${_name === 'mode' ? 'cg-tool' : 'cg-edit-button'} cg-edit-${_name}` })
+      _button.innerHTML = _name in ICONS ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[_name]}</svg>` : ''
+      _button.append(Object.assign(document.createElement('span'), { className: _name === 'mode' ? 'cg-tool-label' : '' }))
       _button.dataset.edit = _name
       // 누를 수 없을 때 disabled 대신 막기만 한다 (포커스를 잃지 않게, 적던 셀이 확정되며 바로 풀리게)
       _button.addEventListener('click', () => { if (_button.getAttribute('aria-disabled') !== 'true') void this.press(_name) })
       this.buttons[_name] = _button
-      this.bar.appendChild(_button)
+      ;(_name === 'mode' ? this.bar : _actions).appendChild(_button)
     }
     this.editLine = new EditLine<R>(grid, host, () => this.texts)
-    this.line = this.editLine.el
+    this.panel.append(this.editLine.el, _actions)
+    this.guide = new AddGuide(this.panel)
+    this.guide.bind(this.buttons.addRow, () => this.rowPlace(), false)
+    this.guide.bind(this.buttons.addColumn, () => this.columnTools.place(), true)
+    // 체크한 행은 셀을 눌러도 그대로 남으므로, 마지막에 누른 것이 무엇인지 따로 적어 둔다
+    let _picked = new Set<string>()
+    const _toCell = () => { this.isRowBase = false }
+    // 지금 셀을 다시 누르면 activeCellChange가 오지 않는다
+    const _onDown = (event: Event) => { if ((event.target as Element).closest('tr:not(.cg-keep) > td.cg-td:not(.cg-select-cell)')) _toCell() }
+    host.addEventListener('pointerdown', _onDown, true)
+    this.offs.push(
+      () => host.removeEventListener('pointerdown', _onDown, true),
+      grid.on('activeCellChange', _toCell),
+      grid.on('rowPickChange', ({ keys }) => {
+        if (keys.some((k) => !_picked.has(k))) this.isRowBase = true
+        _picked = new Set(keys)
+      }),
+      grid.on('render', this.guide.draw),
+    )
     this.columnTools = new ColumnTools<R>(grid, host, {
       texts: () => this.texts,
       canChange: () => !!this.options.columnAdd && this.isOn() && !this.isSaving && !this.inner.options.readOnly,
@@ -89,6 +120,8 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
   }
 
   destroy(): void {
+    for (const _off of this.offs) _off()
+    this.guide.hide()
     this.editLine.destroy()
     this.columnTools.destroy()
   }
@@ -153,13 +186,14 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
     if (!this.canEditRows) return []
     const _texts = this.texts
     return [
-      { label: _texts.rowAdd, run: () => { this.inner.addRowsBelow(keys, false) } },
-      ...(typeof this.inner.options.rowKey !== 'string' ? [] : [{ label: _texts.rowDuplicate, run: () => { this.inner.addRowsBelow(keys, true) } }]),
+      { label: _texts.rowAddAbove, run: () => this.addRow(keys, 'above') },
+      { label: _texts.rowAdd, run: () => this.addRow(keys, 'below') },
+      ...(typeof this.inner.options.rowKey !== 'string' ? [] : [{ label: _texts.rowDuplicate, run: () => { this.inner.addRowsNear(keys, 'copy') } }]),
       { label: _texts.rowRemove.replace('{n}', keys.length.toLocaleString()), run: () => this.grid.removeRows(keys) },
     ]
   }
 
-  /** 그리기 직전: 단추와 긴 입력창을 지금 상태로 */
+  /** 그리기 직전: 단추와 편집 줄을 지금 상태로 */
   draw(locale: string): void {
     this.locale = locale
     const { readOnly: _readOnly, columns: _columns } = this.inner.options
@@ -168,6 +202,7 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
     const _canEdit = _columns.some((c) => !!c.editable && (c.type ?? 'data') === 'data')
     this.bar.hidden = !!_readOnly || !(_canEdit || this.options.rowEdit || this.options.columnAdd)
     this.editLine.show(_isOn && !_readOnly)
+    this.panel.hidden = this.bar.hidden || !_isOn
     if (this.bar.hidden) return
     const _isChanged = _isOn && this.hasChanges()
     this.drawButton('mode', _texts.mode, true, this.isSaving)
@@ -183,10 +218,8 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
     const _button = this.buttons[name]
     _button.hidden = !isShown
     _button.setAttribute('aria-disabled', String(isOff))
-    if (_button.textContent === label) return
-    _button.textContent = label
-    const _icon = ICONS[name]
-    if (_icon) _button.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${_icon}</svg>`)
+    const _label = _button.lastElementChild!
+    if (_label.textContent !== label) _label.textContent = label
   }
 
   private redraw(): void {
@@ -331,7 +364,10 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
     } else if (name === 'save') await this.trySave()
     else if (name === 'cancel') await this.askCancel()
     else if (name === 'addRow') this.addRowHere()
-    else await this.columnTools.askNew()
+    else {
+      this.guide.hide()
+      await this.columnTools.askNew()
+    }
   }
 
   /** onSave가 던진 오류는 여기서 알리고 false */
@@ -380,17 +416,52 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
     return !!this.options.rowEdit && this.isOn() && !this.isSaving && !_readOnly && (!!_createRow || typeof _rowKey === 'string')
   }
 
-  /** [행 추가]: 고른 행(없으면 지금 셀의 행) 아래, 둘 다 없으면 맨 끝. 새 행의 첫 고칠 셀로 옮긴다 */
+  /** [행 추가]: 마지막에 누른 셀의 행이나 고른 행 아래, 둘 다 없으면 맨 끝 */
   private addRowHere(): void {
     this.finishTyping()
+    this.addRow(this.rowBase(), 'below')
+    this.guide.draw()
+  }
+
+  /** [행 추가]가 따르는 행 */
+  private rowBase(): string[] {
     const _picked = this.grid.getPickedRows()
     const _active = this.inner.activeCell
-    const [_row] = this.inner.addRowsBelow(_picked.length ? _picked : _active ? [_active.rowKey] : [], false)
+    return _picked.length && (this.isRowBase || !_active) ? _picked : _active ? [_active.rowKey] : []
+  }
+
+  /** [행 추가]를 누르면 들어갈 자리 */
+  private rowPlace(): AddPlace {
+    const _texts = this.texts
+    const { rows: _rows = [], sortMode: _sortMode, tree: _tree } = this.inner.options
+    const _isSorted = (_sortMode === 'client' || _sortMode === 'page') && this.grid.getSort().length > 0
+    // 새 행이 넣은 자리가 아니라 정렬이나 묶음에 맞는 자리에 보인다
+    if (_isSorted || this.inner.grouped || _tree) return { text: _texts.placeAuto, after: null }
+    const _base = new Set(this.rowBase())
+    const _last = _base.size ? _rows.reduce((last, r, i) => (_base.has(this.inner.rowKeyOf(r)) ? i : last), -1) : -1
+    const _row = _rows[_last < 0 ? _rows.length - 1 : _last]
+    const _el = _row === undefined ? null : this.host.querySelector(`.cg-table > tbody > tr[data-key="${CSS.escape(this.inner.rowKeyOf(_row))}"]`)
+    if (_last < 0) return { text: _texts.placeEnd, after: _el }
+    const _number = _el?.querySelector(':scope > .cg-num')?.textContent?.trim()
+    return { text: _number ? _texts.rowPlace.replace('{row}', _number) : _texts.rowPlacePicked, after: _el }
+  }
+
+  /** 새 행을 넣고 그 행의 첫 고칠 셀로 옮긴다. 어디에 들어갔는지 보이게 잠깐 칠한다 */
+  private addRow(keys: string[], place: 'below' | 'above'): void {
+    const [_row] = this.inner.addRowsNear(keys, place)
     if (!this.inner.filteredRows.includes(_row)) {
       this.inner.view.showToast(this.texts.rowHidden)
       return
     }
     const _column = this.grid.getColumns().find((r) => r.visible && this.inner.canEdit(_row, r.column))?.column
-    if (_column) this.grid.focusCell({ rowKey: this.inner.rowKeyOf(_row), colKey: _column.key })
+    const _key = this.inner.rowKeyOf(_row)
+    if (_column) this.grid.focusCell({ rowKey: _key, colKey: _column.key })
+    if (!this.inner.view.isCards()) {
+      this.inner.view.goToRow(_key)
+      return
+    }
+    const _card = this.host.querySelector(`.cg-card[data-key="${CSS.escape(_key)}"]`)
+    _card?.scrollIntoView?.({ block: 'center' })
+    if (_card) flashCells([_card])
   }
 }

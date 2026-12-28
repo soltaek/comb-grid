@@ -24,6 +24,11 @@ export type CardPlace = 'title' | 'lead' | 'meta' | 'actions' | 'image' | 'text'
 /** 고치기 창에서 글자로 고칠 수 있는 칸인지 (이미지는 카드의 그림을 눌러 고친다) */
 export const canEditText = <R>(edit: NonNullable<ViewState<R>['edit']>, row: R, column: CombGridColumn<R>): boolean => !isImageColumn(column) && edit.canEdit(row, column)
 
+/** 이름 앞의 필수 별. 글자는 CSS가 그린다 (이름을 글자로 읽을 때 섞이지 않게) */
+export function requiredMark(): HTMLElement {
+  return Object.assign(document.createElement('span'), { className: 'cg-required-mark' })
+}
+
 /** 카드에 놓을 컬럼과 자리 */
 export function getCardLayout<R>(state: ViewState<R>): { column: CombGridColumn<R>; place: CardPlace }[] {
   const _hidden = new Set(state.columns.filter((c) => !c.visible).map((c) => c.column.key))
@@ -58,7 +63,10 @@ export function fillCell<R>(state: ViewState<R>, node: HTMLElement, row: R, rowK
   if (column.spark) return fillSpark(node, _value, column.spark)
   const _bool = column.editor === 'checkbox' ? boolOf(column as CombGridColumn<AnyRow>, _value) : null
   if (_bool !== null) node.textContent = _bool ? '✓' : ''
-  else node.textContent = displayText(column as CombGridColumn<AnyRow>, _value, _display)
+  else {
+    node.textContent = displayText(column as CombGridColumn<AnyRow>, _value, _display)
+    if (node.textContent.includes('\n')) node.classList.add('cg-breaks')
+  }
   if ((numberIn(column as CombGridColumn<AnyRow>, _value) ?? 0) < 0) node.classList.add('cg-negative')
   if (column.link) wrapLink(node, column, row)
 }
@@ -246,7 +254,8 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
     _label.className = 'cg-sheet-field'
     const _name = document.createElement('span')
     _name.className = 'cg-sheet-name'
-    _name.textContent = _column.title + (_column.required ? ' *' : '')
+    _name.textContent = _column.title
+    if (_column.required) _name.prepend(requiredMark())
     _label.appendChild(_name)
     const _start = _edit.text(row, _column)
     let _node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
