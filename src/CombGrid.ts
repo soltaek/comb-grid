@@ -1604,7 +1604,7 @@ export class CombGrid<R = AnyRow> {
   private hideWithUndo(column: CombGridColumn<R>): void {
     const _freeze = this.getFreeze()
     this.setColumnVisible(column.key, false)
-    this.view.showToast(this.texts.hiddenColumn.replace('{name}', column.title), {
+    this.view.showToast(this.texts.hiddenColumn.replace('{name}', () => this.namedColumn(column).title), {
       label: this.texts.toastUndo,
       run: () => {
         this.setColumnVisible(column.key, true)
@@ -1619,7 +1619,7 @@ export class CombGrid<R = AnyRow> {
     const _part = (settings: GridSettings | null) => JSON.stringify([settings?.columns ?? null, settings?.freeze ?? null])
     const _items = (visible: boolean) => this.getColumns().filter((r) => r.visible === visible && isTableColumn(r.column)).map((r) => ({
       key: r.column.key,
-      name: r.column.title || r.column.label || r.column.key,
+      name: this.namedColumn(r.column).title,
       group: groupOf(r)[0] ?? '',
       width: typeof r.width === 'number' ? r.width : undefined,
       canHide: r.column.hideable !== false && !isSelectColumn(r.column),
@@ -3705,7 +3705,9 @@ export class CombGrid<R = AnyRow> {
   }
 
   private readonly sortableOf = (c: CombGridColumn<R>): boolean => isSortable(c as CombGridColumn<AnyRow>, this.options.sortMode ?? 'server', this.options.sortable)
-  private readonly namedColumn = (c: CombGridColumn<R>): CombGridColumn<R> => (c.title ? c : { ...c, title: c.label ?? this.texts.buttonColumn })
+  /** 제목을 비운 컬럼에 사람이 읽을 이름을 붙인다 (컬럼 키는 보이지 않게) */
+  private readonly namedColumn = (c: CombGridColumn<R>): CombGridColumn<R> =>
+    (c.title ? c : { ...c, title: c.label || (isSelectColumn(c) ? this.texts.selectionColumn : this.texts.buttonColumn) })
 
   /** 컬럼 정의 펼치기 (등록 타입) */
   private expand(columns: CombGridColumn<R>[]): CombGridColumn<R>[] {

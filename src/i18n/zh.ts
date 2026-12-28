@@ -460,6 +460,7 @@ export const zh: CombGridLocale = {
     confirmOk: '确定',
     confirmCancel: '取消',
     buttonColumn: '操作',
+    selectionColumn: '选择',
     // 输入检查
     required: '必填项',
     notNumber: '不是数字',

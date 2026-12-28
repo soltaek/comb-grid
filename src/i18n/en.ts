@@ -460,6 +460,7 @@ export const en: CombGridLocale = {
     confirmOk: 'OK',
     confirmCancel: 'Cancel',
     buttonColumn: 'Actions',
+    selectionColumn: 'Selection',
     // Input checks
     required: 'Required',
     notNumber: 'Not a number',

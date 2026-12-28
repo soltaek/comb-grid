@@ -155,3 +155,10 @@ test('⋮를 다시 누르면 메뉴가 닫히고, 한 번 더 누르면 열린�
   assert.ok(t.open(2).length)
   assert.equal(document.querySelectorAll('.cg-head-menu-list').length, 1)
 })
+
+test('제목을 비운 컬럼을 숨기면 알림에 이름이 나온다', () => {
+  const t = makeGrid({ columns: [{ key: 'id', title: '번호' }, { key: 'name', title: '', label: '이름' }, { key: '_etc', title: '' }] })
+  const _hide = (at) => { t.open(at); t.press('컬럼 숨기기'); return t.host.querySelector('.cg-toast').textContent }
+  assert.ok(_hide(2).startsWith("'동작' 컬럼을 숨겼습니다"))
+  assert.ok(_hide(1).startsWith("'이름' 컬럼을 숨겼습니다"))
+})

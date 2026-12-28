@@ -1216,6 +1216,8 @@ export interface CombGridTexts {
   confirmCancel: string
   /** 머리글이 빈 단추 컬럼의 이름 (컬럼 고르기 창·화면 읽기) */
   buttonColumn: string
+  /** 머리글이 빈 체크박스·라디오 컬럼의 이름 ([컬럼] 버튼의 작은 표) */
+  selectionColumn: string
   required: string
   notNumber: string
   notMoney: string

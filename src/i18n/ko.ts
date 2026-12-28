@@ -460,6 +460,7 @@ export const ko: CombGridLocale = {
     confirmOk: '확인',
     confirmCancel: '취소',
     buttonColumn: '동작',
+    selectionColumn: '선택',
     // 입력 검사
     required: '꼭 입력해야 합니다',
     notNumber: '숫자가 아닙니다',
