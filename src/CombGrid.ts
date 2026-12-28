@@ -1,4 +1,5 @@
 import { applyFormat, formatOf } from './core/columnFormat.js'
+import { applyMergePick, canPickMerge, isMergedColumn } from './core/columnMerge.js'
 import { cellValue, groupOf, isTableColumn, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
 import { boolLike, boolOf, checkValue, convertText, displayText, formatValue, isBlank, isDateColumn, isNumeric, optionLabel, parseTsv, planPaste, toTsv, valueText, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
@@ -747,16 +748,19 @@ export class CombGrid<R = AnyRow> {
   /** 사용자가 바꾼 표시를 덮은 컬럼 모두 (정의 순서). 바뀐 것이 없으면 전과 같은 배열을 준다: 그려 둔 행을 다시 쓸지 이 배열로 가린다 */
   private formattedColumns(): CombGridColumn<R>[] {
     const _base = this.options.columns
-    const _formats = this.options.columnFormat === false ? [] : (this.settings?.columns ?? []).flatMap((s) => {
-      const _format = formatOf(s)
-      return _format ? [{ key: s.key, format: _format }] : []
+    const { columnFormat: _hasLook = true, columnMerge: _hasMerge = true } = this.options
+    const _formats = (this.settings?.columns ?? []).flatMap((s) => {
+      const { merge: _merge, ..._look } = formatOf(s) ?? {}
+      const _format = { ...(_hasLook ? _look : {}), ...(_hasMerge && _merge !== undefined ? { merge: _merge } : {}) }
+      return Object.keys(_format).length ? [{ key: s.key, format: _format }] : []
     })
     if (!_formats.length) return _base
     const _names = { avg: this.texts.rangeAvg, count: this.texts.rangeCount }
-    const _sig = JSON.stringify([_formats, _names])
+    const _isTree = this.isTree()
+    const _sig = JSON.stringify([_formats, _names, _isTree])
     if (this.formatted?.base !== _base || this.formatted.sig !== _sig) {
       const _byKey = new Map(_formats.map((f) => [f.key, f.format]))
-      this.formatted = { base: _base, sig: _sig, columns: _base.map((c) => applyFormat(c, _byKey.get(c.key), _names)) }
+      this.formatted = { base: _base, sig: _sig, columns: _base.map((c) => applyFormat(applyMergePick(c, _byKey.get(c.key)?.merge, _base, _isTree), _byKey.get(c.key), _names)) }
     }
     return this.formatted.columns
   }
@@ -911,9 +915,11 @@ export class CombGrid<R = AnyRow> {
     }
   }
 
-  /** 고른 행이 합친 칸(mergeSame)으로 묶여 있으면 그 묶음의 모든 행 키 */
+  /** 고른 행이 합친 칸(mergeSame)으로 묶여 있으면 그 묶음의 모든 행 키. 사용자가 새로 켠 컬럼으로는 묶지 않는다: 보기만 바꿨는데 골라지는 행이 달라지면 안 된다 */
   private sameGroupKeys(keys: string[]): string[] {
-    const _column = this.isMerged() ? this.getVisibleDataColumns().find((c) => c.mergeSame) : undefined
+    const _isOn = this.isMerged()
+    const _own = new Set(this.options.columns.filter((c) => c.mergeSame).map((c) => c.key))
+    const _column = this.getVisibleDataColumns().find((c) => _own.has(c.key) && isMergedColumn(c, _isOn))
     if (!_column) return keys
     const _by = _column.mergeBy === undefined ? [] : Array.isArray(_column.mergeBy) ? _column.mergeBy : [_column.mergeBy]
     const _columns = [_column, ..._by.flatMap((key) => this.getColumns().find((c) => c.column.key === key)?.column ?? [])]
@@ -1017,12 +1023,12 @@ export class CombGrid<R = AnyRow> {
 
   /** 같은 값을 한 칸으로 합쳐 보이는지 (mergeSame 칸, 사용자가 정한 것이 없으면 defaultMerge) */
   isMerged(): boolean {
-    return this.settings?.merge ?? this.options.defaultMerge ?? true
+    return (this.options.columnMerge === false ? undefined : this.settings?.merge) ?? this.options.defaultMerge ?? true
   }
 
-  /** 같은 값 합치기 켜고 끄기 (이 표 설정에 저장). 끄면 화면·엑셀 모두 칸마다 값 */
+  /** 같은 값 합치기 켜고 끄기 (이 표 설정에 저장). 끄면 화면·엑셀 모두 칸마다 값. columnMerge: false인 표는 바뀌지 않는다 */
   setMerge(on: boolean): void {
-    if (on === this.isMerged()) return
+    if (on === this.isMerged() || this.options.columnMerge === false) return
     const { merge: _old, ...rest } = this.settings ?? { v: 1 as const }
     const _next: GridSettings = on === (this.options.defaultMerge ?? true) ? { ...rest, v: 1 } : { ...rest, v: 1, merge: on }
     this.saveSettings(Object.keys(_next).length > 1 ? _next : null)
@@ -1061,9 +1067,9 @@ export class CombGrid<R = AnyRow> {
     return this.formattedColumns().some((c) => c.summary) || !!this.options.summaryRows?.length
   }
 
-  /** 합치는 칸(mergeSame)이 있는지 (보기 탭에 켜기를 보일지) */
+  /** 켜고 끌 합친 칸이 있는지 (보기 탭에 켜기를 보일지). 개발자가 켠 것과 사용자가 켠 것 */
   private hasMergeColumns(): boolean {
-    return this.options.columns.some((c) => c.mergeSame && !(this.hasEdit && c.editable))
+    return this.options.columnMerge !== false && this.formattedColumns().some((c) => c.mergeSame && c.mergeable !== false && !(this.hasEdit && c.editable))
   }
 
   // ------------------------------------------------------------------ 트리 (부모-자식 행)
@@ -1727,7 +1733,10 @@ export class CombGrid<R = AnyRow> {
         fit: this.options.resizable === false ? undefined : (key) => this.fitWidthOf(key),
         clip: () => this.appearance.cellText === 'clip',
         // 서버 페이징이면 지금 페이지만 더한 값이 전체 합계로 읽히므로, 개발자가 합계를 정한 컬럼만 고른다
-        format: this.options.columnFormat === false ? undefined : { align: this.options.align, locale: this.options.locale, hasSummary: (column) => !!column.summary || _paging?.mode !== 'server' },
+        format: this.options.columnFormat === false ? undefined : { align: this.options.align, hasSummary: (column) => !!column.summary || _paging?.mode !== 'server' },
+        // 고치는 컬럼은 합치지 않으므로 고를 것이 없다
+        merge: this.options.columnMerge === false ? undefined : { has: (column) => canPickMerge(column, this.isTree()) && !(this.hasEdit && column.editable), isOn: () => this.isMerged() },
+        locale: this.options.locale,
         preview: (columns, extra) => this.previewColumnSettings(columns, extra),
         cancelPreview: () => this.cancelColumnPreview(),
         apply: (columns, extra) => this.applyColumnSettings(columns, extra),
@@ -2127,7 +2136,7 @@ export class CombGrid<R = AnyRow> {
         ...(_colors.color ? { headerColor: _colors.color } : {}),
       },
       // 합치기는 화면과 같게: 사용자가 껐으면 칸마다 값, 고칠 수 없는 표(readOnly)면 editable 칸도 합친다
-      columns: _visible.map((c) => (c.mergeSame ? { ...c, mergeSame: this.isMerged(), editable: this.hasEdit && c.editable } : c)),
+      columns: _visible.map((c) => (c.mergeSame ? { ...c, mergeSame: isMergedColumn(c, this.isMerged()), editable: this.hasEdit && c.editable } : c)),
       allColumns: this.options.columns,
       // 화면 폭은 글자 크기 비율만큼 늘어 있으므로 파일에는 보통 크기 기준으로
       widths: { ...this.widthsFromSettings(), ...Object.fromEntries(Object.entries(this.view.columnWidths()).map(([k, w]) => [k, Math.round(w / this.fontScale())])) },

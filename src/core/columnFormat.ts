@@ -4,7 +4,7 @@ import { formatSummary } from './summary.js'
 import type { AnyRow, ColumnFormat, CombGridColumn } from './types.js'
 
 /**
- * 사용자가 컬럼마다 바꾸는 표시: 굵게·기울임·글자색·글자 위치·쉼표·합계 줄 (DOM 없음).
+ * 사용자가 컬럼마다 바꾸는 표시: 굵게·기울임·글자색·글자 위치·쉼표·합계 줄 (DOM 없음). 같은 값 합치기(merge)는 columnMerge.ts가 덮는다.
  * 개발자가 정한 컬럼은 그대로 두고, 화면에 쓸 때 사용자가 바꾼 항목만 덮은 컬럼을 만든다
  */
 
@@ -39,6 +39,7 @@ export function formatOf(raw: Partial<Record<keyof ColumnFormat, unknown>> | nul
   if (typeof raw.comma === 'boolean') _format.comma = raw.comma
   const _summary = SUMMARIES.find((v) => v === raw.summary)
   if (_summary) _format.summary = _summary
+  if (typeof raw.merge === 'boolean') _format.merge = raw.merge
   return Object.keys(_format).length ? _format : undefined
 }
 
@@ -51,7 +52,7 @@ export interface SummaryNames {
 /** 개발자가 정한 컬럼 + 사용자가 바꾼 표시. 바꾼 것이 없으면 받은 컬럼 그대로 */
 export function applyFormat<R>(column: CombGridColumn<R>, format: ColumnFormat | undefined, names: SummaryNames): CombGridColumn<R> {
   if (!format || !isFormattable(column)) return column
-  const { summary: _summary, comma: _comma, ..._look } = format
+  const { summary: _summary, comma: _comma, merge: _merge, ..._look } = format
   const _next: CombGridColumn<R> = { ...column, ..._look }
   const _isNumber = isNumeric(column as CombGridColumn<AnyRow>)
   if (_comma !== undefined && _isNumber) _next.comma = _comma

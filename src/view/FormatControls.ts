@@ -14,8 +14,12 @@ export interface FormatTarget {
   locale?: string
   /** 표의 기본 글자 위치 (컬럼에 정한 것이 없을 때) */
   align?: Align
+  /** 굵게·글자색 등 표시를 고를 수 있는지. 아니면 합치기만 */
+  hasLook: boolean
   /** 합계 줄을 고를 수 있는지 */
   hasSummary: boolean
+  /** 같은 값 합치기를 고를 수 있을 때만. isOn = 표 전체의 합쳐 보기가 켜져 있는지 */
+  merge?: { isOn: boolean }
   change(format: ColumnFormat | undefined): void
 }
 
@@ -29,7 +33,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 /** 표시를 바꾸는 버튼들. 바꿀 것이 없는 컬럼이면 null */
 export function buildFormatControls(target: FormatTarget): HTMLElement | null {
   const { column: _column, texts: _texts } = target
-  if (!isFormattable(_column)) return null
+  if (!isFormattable(_column) || (!target.hasLook && !target.merge)) return null
   let _format: ColumnFormat = { ...target.format }
   /** 개발자가 정한 값과 같아지면 저장하지 않는다 (개발자가 나중에 바꾸면 따라가게) */
   const _set = <K extends keyof ColumnFormat>(name: K, value: ColumnFormat[K], base: ColumnFormat[K]) => {
@@ -59,37 +63,47 @@ export function buildFormatControls(target: FormatTarget): HTMLElement | null {
     _press(_node, _format[name] ?? _base)
     return _node
   }
-  const _row = make('div', 'cg-fmt-row', make('span', 'cg-fmt-group', _toggle('bold', _texts.formatBold), _toggle('italic', _texts.formatItalic), ..._colorPicker()))
-
-  const _baseAlign = _column.align ?? target.align ?? alignOf(_column) ?? 'left'
-  const _aligns = ([['left', _texts.formatLeft], ['center', _texts.formatCenter], ['right', _texts.formatRight]] as const).map(([value, title]) => {
-    const _icon: Record<Align, IconName> = { left: 'alignLeft', center: 'alignCenter', right: 'alignRight' }
-    const _node = _button(value, title, icon(_icon[value]), () => {
-      for (const node of _aligns) _press(node, node === _node)
-      _set('align', value, _baseAlign)
-    })
-    _press(_node, (_format.align ?? _baseAlign) === value)
-    return _node
-  })
-  const _alignGroup = make('span', 'cg-fmt-group', ..._aligns)
-  _alignGroup.setAttribute('role', 'group')
-  _alignGroup.setAttribute('aria-label', _texts.formatAlign)
-  _row.append(_alignGroup)
-
-  const _isNumber = isNumeric(_column as CombGridColumn<AnyRow>)
-  if (_isNumber) {
-    const _base = _column.comma !== false
+  /** 체크 하나. title = 마우스를 올리면 나오는 긴 이름 */
+  const _checkbox = (name: 'comma' | 'merge', text: string, base: boolean, title = '') => {
     const _check = make('input', '')
     _check.type = 'checkbox'
-    _check.checked = _format.comma ?? _base
-    _check.dataset.key = `comma:${_column.key}`
-    _check.addEventListener('change', () => _set('comma', _check.checked, _base))
-    const _label = make('label', 'cg-chooser-size cg-fmt-check', _check, make('span', '', _texts.formatComma))
-    _label.title = _texts.formatCommaHint
-    _row.append(_label)
+    _check.checked = _format[name] ?? base
+    _check.dataset.key = `${name}:${_column.key}`
+    _check.setAttribute('aria-label', `${_column.title} ${title || text}`)
+    _check.addEventListener('change', () => _set(name, _check.checked, base))
+    const _label = make('label', 'cg-chooser-size cg-fmt-check', _check, make('span', '', text))
+    if (title) _label.title = title
+    return _label
   }
-  if (target.hasSummary) _row.append(_summaryPicker())
+  const _row = make('div', 'cg-fmt-row')
+  if (target.hasLook) _addLook()
+  if (target.merge) {
+    _row.append(_checkbox('merge', _texts.formatMerge, !!_column.mergeSame, _texts.formatMergeHint))
+    if (!target.merge.isOn) _row.append(make('span', 'cg-fmt-note', _texts.formatMergeOff))
+  }
   return _row
+
+  function _addLook(): void {
+    _row.append(make('span', 'cg-fmt-group', _toggle('bold', _texts.formatBold), _toggle('italic', _texts.formatItalic), ..._colorPicker()))
+
+    const _baseAlign = _column.align ?? target.align ?? alignOf(_column) ?? 'left'
+    const _aligns = ([['left', _texts.formatLeft], ['center', _texts.formatCenter], ['right', _texts.formatRight]] as const).map(([value, title]) => {
+      const _icon: Record<Align, IconName> = { left: 'alignLeft', center: 'alignCenter', right: 'alignRight' }
+      const _node = _button(value, title, icon(_icon[value]), () => {
+        for (const node of _aligns) _press(node, node === _node)
+        _set('align', value, _baseAlign)
+      })
+      _press(_node, (_format.align ?? _baseAlign) === value)
+      return _node
+    })
+    const _alignGroup = make('span', 'cg-fmt-group', ..._aligns)
+    _alignGroup.setAttribute('role', 'group')
+    _alignGroup.setAttribute('aria-label', _texts.formatAlign)
+    _row.append(_alignGroup)
+
+    if (isNumeric(_column as CombGridColumn<AnyRow>)) _row.append(_checkbox('comma', _texts.formatComma, _column.comma !== false, _texts.formatCommaHint))
+    if (target.hasSummary) _row.append(_summaryPicker())
+  }
 
   /** 글자색: 버튼 하나. 누르면 색이 펼쳐지고, 고르면 닫힌다 */
   function _colorPicker(): HTMLElement[] {
@@ -171,6 +185,7 @@ export function buildFormatControls(target: FormatTarget): HTMLElement | null {
 
   function _summaryPicker(): HTMLElement {
     const _names = { none: _texts.summaryNone, sum: _texts.rangeSum, avg: _texts.rangeAvg, count: _texts.rangeCount }
+    const _isNumber = isNumeric(_column as CombGridColumn<AnyRow>)
     const _own = _column.summary
     // 최소·최대나 함수로 정한 합계는 목록에 없으므로 "기본"으로 보인다
     const _base = !_own ? 'none' : typeof _own === 'string' && _own in _names ? (_own as keyof typeof _names) : undefined

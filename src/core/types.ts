@@ -210,8 +210,13 @@ export interface CombGridColumn<R = AnyRow> {
    * 보기용: 고칠 수 있는 컬럼(editable)에는 적용하지 않는다. 정렬하면 다시 계산한다
    */
   mergeSame?: boolean
-  /** 병합 조건에 더할 컬럼 키: 이 컬럼 값도 같아야 병합 (예: 주문명은 같은 주문번호 안에서만) */
+  /**
+   * 병합 조건에 더할 컬럼 키: 이 컬럼 값도 같아야 병합 (예: 주문명은 같은 주문번호 안에서만).
+   * mergeSame 없이 이것만 적으면, 사용자가 합치기를 켰을 때 쓴다. 안 적은 컬럼을 사용자가 켜면 다른 컬럼의 mergeBy를 따른다
+   */
   mergeBy?: string | string[]
+  /** 사용자가 이 컬럼의 합치기를 켜고 끌 수 있는지 (기본 true). false면 설정 창에 안 나오고, 표 전체의 합치기를 꺼도 늘 mergeSame대로 */
+  mergeable?: boolean
   /**
    * 트리에서 자식이 있는 행에 보일 합계 (보기용): all = 자기 값 + 모든 자손 합, children = 자손 합만(묶음 행처럼 자기 값이 없을 때).
    * 이 칸은 자식이 있는 행에서 고칠 수 없다(보이는 값이 합계라서). 엑셀·합계 줄은 원래 값으로
@@ -343,6 +348,8 @@ export interface ColumnFormat {
   comma?: boolean
   /** 합계 줄에 보일 값. sum·avg는 숫자·금액 컬럼만 */
   summary?: 'none' | 'sum' | 'avg' | 'count'
+  /** 같은 값 합치기 (글자 컬럼, 또는 mergeSame을 켠 컬럼) */
+  merge?: boolean
 }
 
 export interface ColumnSetting extends ColumnFormat {
@@ -1127,6 +1134,10 @@ export interface CombGridTexts {
   formatComma: string
   formatCommaHint: string
   formatSummary: string
+  /** 컬럼마다 같은 값 합치기 (formatMergeHint = 마우스를 올리면 나오는 이름). 표 전체를 꺼 두었으면 formatMergeOff를 옆에 보인다 */
+  formatMerge: string
+  formatMergeHint: string
+  formatMergeOff: string
   summaryNone: string
   summaryDefault: string
   linesDefault: string
@@ -1461,6 +1472,11 @@ export interface CombGridOptions<R = AnyRow> {
   defaultAppearance?: Partial<Omit<Appearance, 'v' | 'locale'>>
   /** 같은 값 합치기(mergeSame 칸)를 처음에 켤지 (기본 true). false면 사용자가 설정에서 켠다 */
   defaultMerge?: boolean
+  /**
+   * 사용자가 같은 값 합치기를 컬럼마다, 또 표 전체로 켜고 끌 수 있는지 (기본 true). 한 컬럼만 막으려면 컬럼의 mergeable: false.
+   * false면 설정 창에 합치기가 안 나오고, 전에 바꿔 둔 것도 mergeSame과 defaultMerge대로 보인다(setMerge도 듣지 않음)
+   */
+  columnMerge?: boolean
   /**
    * 사용자의 기본값과 세팅 목록을 나누는 묶음 이름. 기본은 그 사용자의 모든 CombGrid가 같이 쓴다.
    * 성격이 다른 화면(입력 화면은 선명하게 등)을 나눌 때만 준다

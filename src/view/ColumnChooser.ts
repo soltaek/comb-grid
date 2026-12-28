@@ -1,4 +1,5 @@
 import { groupOf, resolveColumns } from '../core/columns.js'
+import { defaultLinesOf } from '../core/lineCount.js'
 import { arrangeShown, groupPath, groupRuns, joinPosition, moveItem, moveRun, shownPosition, type GroupRun } from '../core/columnOrder.js'
 import type { Align, AnyRow, ColumnFormat, ColumnSetting, CombGridColumn, CombGridTexts, ResolvedColumn } from '../core/types.js'
 import { icon } from '../icons.js'
@@ -28,7 +29,10 @@ export interface ChooserTarget<R = AnyRow> {
   /** 긴 글자를 자르는 중인지 (줄 수 "기본"이 뜻하는 것) */
   clip?(): boolean
   /** 컬럼마다 표시(굵게·글자색·합계 줄 등)를 바꿀 수 있을 때만. align = 표의 기본 글자 위치, hasSummary = 합계 줄을 고를 수 있는 컬럼인지 */
-  format?: { align?: Align; locale?: string; hasSummary(column: CombGridColumn<R>): boolean }
+  format?: { align?: Align; hasSummary(column: CombGridColumn<R>): boolean }
+  /** 같은 값 합치기를 바꿀 수 있을 때만. has = 고를 수 있는 컬럼인지, isOn = 표 전체의 합쳐 보기가 켜져 있는지 */
+  merge?: { has(column: CombGridColumn<R>): boolean; isOn(): boolean }
+  locale?: string
   /** 미리 보기: 바꿀 때마다 뒤의 표를 바로 바꿈. cancelPreview = 원래대로 */
   preview?(columns: ColumnSetting[] | null, extra: { freeze?: number; headerRows?: number }): void
   cancelPreview?(): void
@@ -298,14 +302,15 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
       ]))
     }
     if (item.hasLines) {
-      const _isClip = target.clip?.() ?? false
-      const _count = (n: number) => _texts.linesCount.replace('{n}', String(n))
+      // 따로 정하지 않은 컬럼도 지금 실제로 보이는 줄 수로 나온다. 그것을 고르면 저장하지 않아 "긴 글자" 설정을 따라간다
+      const _definition = _definitions.get(item.key)
+      const _default = _definition ? defaultLinesOf(_definition, target.clip?.() ?? false) : 0
+      const _valueOf = (n: number) => (n === _default ? '' : String(n))
       const _select = buildElement('select', { className: 'cg-chooser-lines', 'aria-label': `${item.title} ${_texts.chooserLines}`, 'data-key': `lines:${item.key}` }, [
-        buildElement('option', { value: '', text: _texts.valueDefault.replace('{v}', _isClip ? _count(1) : _texts.linesAll) }),
-        ...[1, 2, 3].map((n) => buildElement('option', { value: String(n), text: _count(n) })),
-        buildElement('option', { value: '0', text: _texts.linesAll }),
+        ...[1, 2, 3].map((n) => buildElement('option', { value: _valueOf(n), text: _texts.linesCount.replace('{n}', String(n)) })),
+        buildElement('option', { value: _valueOf(0), text: _texts.linesAll }),
       ])
-      _select.value = item.lines === undefined ? '' : String(item.lines)
+      _select.value = _valueOf(item.lines ?? _default)
       _select.addEventListener('change', () => _patchItem(item.key, { lines: _select.value === '' ? undefined : Number(_select.value) }))
       _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [buildElement('span', { text: _texts.chooserLines }), _select]))
     }
@@ -319,8 +324,9 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     }
     _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [_moveButton(-1), _moveButton(1)]))
     const _column = _definitions.get(item.key)
-    const _controls = target.format && _column ? buildFormatControls({
-      column: _column, format: item.format, texts: _texts, locale: target.format.locale, align: target.format.align, hasSummary: target.format.hasSummary(_column),
+    const _controls = _column ? buildFormatControls({
+      column: _column, format: item.format, texts: _texts, locale: target.locale, align: target.format?.align, hasLook: !!target.format, hasSummary: !!target.format?.hasSummary(_column),
+      ...(target.merge?.has(_column) ? { merge: { isOn: target.merge.isOn() } } : {}),
       change: (format) => _patchItem(item.key, { format }),
     }) : null
     return buildElement('div', { className: 'cg-chooser-set-panel' }, _controls ? [..._tools, _controls] : _tools)
