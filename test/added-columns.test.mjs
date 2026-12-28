@@ -176,6 +176,20 @@ test('⋮ 메뉴의 왼쪽에 컬럼 추가: 맨 앞에도, 사용자가 옮긴 
   assert.equal(heads(), '처음,수량,사이,이름,번호')
 })
 
+test('맨 앞: 줄을 고르는 체크박스 컬럼이 앞에 있으면 그 뒤에 넣는다', async () => {
+  const t = make({ columns: [{ key: 'pick', title: '고르기', type: 'check' }, ...COLUMNS] })
+  t.menu('번호').find((b) => b.textContent === '왼쪽에 컬럼 추가').click()
+  t.fill('가장 앞')
+  await wait()
+  assert.equal(t.heads(), '고르기,가장 앞,번호,이름,수량')
+  t.button('addColumn').click()
+  const _place = [...t.form().querySelectorAll('select')].pop()
+  _place.value = 'first'
+  t.fill('더 앞')
+  await wait()
+  assert.equal(t.heads(), '고르기,더 앞,가장 앞,번호,이름,수량')
+})
+
 test('머리글 두 번 누르기: 더한 컬럼은 그 자리에서 이름을 바꾸고 정렬하지 않는다', async () => {
   const { grid, mode, head, heads, titleEditor, host } = make({ sortMode: 'local', columns: COLUMNS.map((c) => ({ ...c, sortable: true })) })
   mode.addColumn({ title: '메모' })

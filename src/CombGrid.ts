@@ -1746,7 +1746,10 @@ export class CombGrid<R = AnyRow> {
             // 보기 단추가 늘 나오는 그리드에는 "넓은 화면에서도 카드 단추" 줄이 필요 없다
             hasViews: !!this.viewSet,
             tools: () => this.pickableTools(),
-            orderedTools: (order) => this.orderedTools(order),
+            orderedTools: (order) => {
+              const _pickable = this.pickableTools()
+              return this.orderedTools(order).filter((item) => item === 'settings' || _pickable.includes(item))
+            },
             listedTools: [...(this.options.search ? ['search' as const] : []), ...this.listedTools()],
             hasToolbar: this.listedTools().length > 0 || !!this.options.toolbarStart || !!this.options.search,
             fallback: {
