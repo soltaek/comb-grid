@@ -29,7 +29,7 @@ import { RowScroll } from './RowScroll.js'
 import { isAltEnter, LineBreaker } from './LineBreaker.js'
 import { closeGoRow, openGoRow, type GoRange } from './GoRow.js'
 import { formatNumber } from '../i18n/index.js'
-import { isMergedColumn } from '../core/columnMerge.js'
+import { isMergedColumn, mergeKeyer } from '../core/columnMerge.js'
 import { icon, type IconName } from '../icons.js'
 
 /** 편집 상태 (그리기에 필요한 만큼만). 읽기 전용 그리드면 null */
@@ -1985,10 +1985,8 @@ export class TableView<R = AnyRow> implements View<R> {
   private applyMerges(state: ViewState<R>, columns: CombGridColumn<R>[], rows: (R | null)[], trs: HTMLTableRowElement[], cut = 0): void {
     columns.forEach((column, colIndex) => {
       if (!column.mergeSame || (state.edit && column.editable)) return
-      const _byColumns = this.mergeByColumns(state, column)
       // 사용자가 합치기를 껐으면 칸마다 값 (이전 병합은 아래에서 지움)
-      const _isOn = isMergedColumn(column, state.merge)
-      const _keyOf = (row: R) => (_isOn ? this.mergeKeyOf(column, _byColumns, row) : null)
+      const _keyOf = isMergedColumn(column, state.merge) ? this.mergeKeyerOf(state, column, columns) : () => null
       let _head: HTMLTableCellElement | null = null
       let _headKey: string | null = null
       trs.forEach((tr, i) => {
@@ -2052,12 +2050,12 @@ export class TableView<R = AnyRow> implements View<R> {
     if (_height > height || !this.virtualWindow.isOn) return _height > height
     const { column: _column } = this.resolvedVisible[Number(td.dataset.col)] ?? {}
     if (!_column) return false
-    const _by = this.mergeByColumns(state, _column)
+    const _keyOf = this.mergeKeyerOf(state, _column, this.resolvedVisible.map((c) => c.column))
     const _first = Number((td.parentElement as HTMLElement).dataset.row)
-    const _key = this.mergeKeyOf(_column, _by, state.rows[_first])
+    const _key = _keyOf(state.rows[_first])
     const _isSame = (line: number) => {
       const _index = this.lines ? this.lines.at[line] : line
-      return _index !== undefined && _index >= 0 && _index < state.rows.length && this.mergeKeyOf(_column, _by, state.rows[_index]) === _key
+      return _index !== undefined && _index >= 0 && _index < state.rows.length && _keyOf(state.rows[_index]) === _key
     }
     const _line = this.lineOfRow(_first)
     const _cut = Math.max(this.mergeCut, this.virtualWindow.frozen)
@@ -2066,16 +2064,8 @@ export class TableView<R = AnyRow> implements View<R> {
     return _height > height
   }
 
-  private mergeByColumns(state: ViewState<R>, column: CombGridColumn<R>): CombGridColumn<R>[] {
-    const _by = column.mergeBy === undefined ? [] : Array.isArray(column.mergeBy) ? column.mergeBy : [column.mergeBy]
-    return _by.map((key) => state.columns.find((c) => c.column.key === key)?.column).filter((c): c is CombGridColumn<R> => !!c)
-  }
-
-  /** 이어진 행의 값이 같으면 한 칸으로 합친다. null = 빈 값이라 합치지 않는다 */
-  private mergeKeyOf(column: CombGridColumn<R>, by: CombGridColumn<R>[], row: R): string | null {
-    const _value = cellValue(column, row)
-    if (_value === null || _value === undefined || _value === '') return null
-    return [_value, ...by.map((c) => cellValue(c, row))].map((v) => String(v ?? '')).join('\u0001')
+  private mergeKeyerOf(state: ViewState<R>, column: CombGridColumn<R>, columns: CombGridColumn<R>[]): (row: R) => string | null {
+    return mergeKeyer(column, columns, state.columns.map((c) => c.column), state.merge)
   }
 
   /** 병합으로 숨은 칸이면 그 병합 칸(위쪽 첫 칸) */

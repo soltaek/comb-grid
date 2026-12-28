@@ -10,6 +10,7 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - With `0` in `paging.pageSizes`, the pager is hidden while all rows are shown, including the total count. Users go back to pages in the settings window. Tables without a `'settings'` toolbar button keep the pager.
 - Freezing rows no longer stops at the end of a merged group. A merged cell that crosses the frozen line is shown as two cells.
 - The column settings now have a *Merge* checkbox for text columns, also with `columnFormat: false`. Hide it with `columnMerge: false`.
+- Merged columns (`mergeSame`) now nest from left to right: a merged cell also ends where a visible merged column before it ends. Tables that merged several columns without `mergeBy` show smaller groups. The Excel file is the same, and `ExportLayout.columns[].mergeBy` now includes those columns.
 - The texts `rowFreezeNeedsInner` and `pageScrollTooMany` are gone.
 - With a mouse, date cells open the grid's own calendar instead of the browser's. Touch screens still use the device's.
 - Date editors and searchable select editors now fill the cell at every row height, and opening an editor no longer makes compact rows taller.

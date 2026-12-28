@@ -64,11 +64,15 @@ test('사용자가 켠 컬럼은 다른 컬럼의 mergeBy를 따라 계약이 �
 test('mergeBy: 자기 것이 먼저, 아무 데도 없으면 값만', () => {
   const _own = makeGrid({ columns: COLUMNS.map((c) => (c.key === 'kind' ? { ...c, mergeBy: 'price' } : c)) })
   assert.equal(_own.spans('kind'), '') // mergeBy만으로는 합치지 않는다
-  _own.pick({ kind: true })
+  _own.pick({ kind: true, no: false, name: false })
   assert.equal(_own.spans('kind'), 'r1:5')
+  _own.pick({ kind: true })
+  assert.equal(_own.spans('kind'), 'r1:3 r4:2') // 앞에 합친 계약번호가 있으면 그 안에서
   const _none = makeGrid({ columns: COLUMNS.map(({ mergeBy, mergeSame, ...c }) => c) })
+  _none.pick({ kind: true })
+  assert.equal(_none.spans('kind'), 'r1:5')
   _none.pick({ kind: true, no: true })
-  assert.deepEqual([_none.spans('kind'), _none.spans('no')], ['r1:5', 'r1:3 r4:3'])
+  assert.deepEqual([_none.spans('kind'), _none.spans('no')], ['r1:3 r4:2', 'r1:3 r4:3'])
 })
 
 test('표 전체를 끄면 모두 풀리고 컬럼별 선택은 남는다', () => {
@@ -85,7 +89,7 @@ test('금액·render 컬럼은 저장된 값이 있어도 합치지 않는다. �
   pick({ price: true, shape: true })
   assert.deepEqual([spans('price'), spans('shape')], ['', ''])
   const _money = makeGrid({ columns: COLUMNS.map((c) => (c.key === 'price' ? { ...c, mergeSame: true } : c)) })
-  assert.equal(_money.spans('price'), 'r1:5')
+  assert.equal(_money.spans('price'), 'r1:3 r4:2')
   _money.pick({ price: false })
   assert.equal(_money.spans('price'), '')
 })
@@ -148,4 +152,22 @@ test('엑셀은 화면과 같고, 트리와 고치는 컬럼에는 새로 켤 �
   assert.equal(_tree.spans('kind'), '')
   const _edit = makeGrid({ columns: COLUMNS.map((c) => (c.key === 'kind' ? { ...c, editable: true } : c)) })
   assert.equal(_edit.box('kind'), null)
+})
+
+test('앞에 있는 합친 컬럼이 끊기면 뒤 컬럼도 끊긴다. 엑셀도 같다', () => {
+  const _columns = [{ key: 'seq', title: '번호' }, { key: 'shop', title: '거래처', mergeSame: true }, { key: 'item', title: '품목', mergeSame: true }, { key: 'unit', title: '단위', mergeSame: true }]
+  const _rows = [['가나', '스테이플러'], ['가나', '스테이플러'], ['달빛', '스테이플러'], ['달빛', '스테이플러'], ['달빛', '풀'], ['', '풀'], ['', '풀'], ['새봄', '풀']].map(([shop, item], i) => ({ id: `r${i + 1}`, seq: i, shop, item, unit: '개' }))
+  const { grid, spans, pick } = makeGrid({ columns: _columns, rows: _rows })
+  const _merges = () => grid.getExportTable().merges.map((m) => `${m.col}:${m.row}+${m.rowSpan}`)
+  // 번호는 합치지 않는 컬럼이라 보지 않는다. 거래처가 빈칸이면 뒤도 합치지 않는다
+  assert.deepEqual([spans('shop'), spans('item'), spans('unit')], ['r1:2 r3:3', 'r1:2 r3:2', 'r1:2 r3:2'])
+  assert.deepEqual(_merges(), ['1:0+2', '1:2+3', '2:0+2', '2:2+2', '3:0+2', '3:2+2'])
+  assert.deepEqual(grid.getExportLayout().columns.map((c) => c.mergeBy), [undefined, undefined, ['shop'], ['shop', 'item']]) // 서버에서 만들 때
+  pick({ shop: false }) // 앞 컬럼을 풀면 보지 않는다
+  assert.deepEqual([spans('item'), spans('unit')], ['r1:4 r5:4', 'r1:4 r5:4'])
+  grid.setColumnSettings([{ key: 'seq', visible: true }, { key: 'shop', visible: false }, { key: 'item', visible: true }, { key: 'unit', visible: true }]) // 숨겨도
+  assert.equal(spans('item'), 'r1:4 r5:4')
+  grid.setColumnSettings(['item', 'shop', 'seq', 'unit'].map((key) => ({ key, visible: true }))) // 옮기면 앞에 온 것이 기준
+  assert.deepEqual([spans('item'), spans('shop')], ['r1:4 r5:4', 'r1:2 r3:2'])
+  assert.deepEqual(_merges(), ['0:0+4', '0:4+4', '1:0+2', '1:2+2', '3:0+2', '3:2+2'])
 })
