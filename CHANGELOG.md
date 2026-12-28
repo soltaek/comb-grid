@@ -11,9 +11,14 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - Freezing rows no longer stops at the end of a merged group. A merged cell that crosses the frozen line is shown as two cells.
 - The column settings now have a *Merge* checkbox for text columns, also with `columnFormat: false`. Hide it with `columnMerge: false`.
 - The texts `rowFreezeNeedsInner` and `pageScrollTooMany` are gone.
+- With a mouse, date cells open the grid's own calendar instead of the browser's. Touch screens still use the device's.
+- Date editors and searchable select editors now fill the cell at every row height, and opening an editor no longer makes compact rows taller.
 
 ### Added
 
+- **Calendar** for date cells in the colors of the table: click the title to choose a month, then a year; *Today* and *Clear* buttons; arrow keys, PageUp/PageDown, Enter and Esc. It follows what you type. Saturdays and Sundays have their own colors (`--cg-saturday`, `--cg-sunday`).
+- **`editor: 'datetime'`**: a date with an optional time (`2026-12-28 09:30`). Changing only the date keeps the time.
+- Date filters have a calendar button: pick the first and last day, or *This month*, *Last month*, *This year*. Typing a range still works.
 - *Whole page* scrolling works with any number of rows, with one scrollbar. The 2,000-row limit and its note are gone.
 - **Merge equal values per column**: users turn merging on or off for each text column in the settings window (*Columns* → *Options*), saved as `ColumnSetting.merge`. Columns the user turns on also split where `mergeBy` changes: their own `mergeBy` (it may now be given without `mergeSame`), or else the one other columns use. Number columns, columns with `render` and tree tables are offered only where you set `mergeSame`.
 - `columnMerge: false` hides every merge setting and shows merging as you defined it. Column option `mergeable: false` does that for one column, which then stays merged (or not) even when the user turns merging off for the whole table.

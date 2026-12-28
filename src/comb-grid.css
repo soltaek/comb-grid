@@ -91,7 +91,7 @@
  * 빌드(scripts/build-css.mjs)가 이 목록의 클래스와 설정 창 button을 꾸미는 규칙의 우선순위를 똑같이 클래스 3개만큼 올려 dist에 쓴다.
  * 단추 클래스를 새로 만들면 여기에 더한다. 호스트가 칸이나 창에 직접 넣은 단추는 건드리지 않는다.
  */
-button:where(.cg-go-button, .cg-edit-button, .cg-edit-line-toggle, .cg-edit-line-tool, .cg-pick-all, .cg-corner-tool, .cg-search-clear, .cg-search-forget, .cg-sort, .cg-pin, .cg-set-seg, .cg-set-toggles, .cg-head-menu,.cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-set-undo, .cg-set-switch, .cg-set-more, .cg-fmt-tool, .cg-fmt-color, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb, .cg-pick-tool, .cg-pick-color, .cg-map-icon, .cg-map-close, .cg-map-x, .cg-map-add, .cg-map-hide, .cg-toast-action),
+button:where(.cg-go-button, .cg-edit-button, .cg-edit-line-toggle, .cg-edit-line-tool, .cg-pick-all, .cg-corner-tool, .cg-search-clear, .cg-search-forget, .cg-sort, .cg-pin, .cg-set-seg, .cg-set-toggles, .cg-head-menu,.cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-date-btn, .cg-cal-move, .cg-cal-title, .cg-cal-day, .cg-cal-item, .cg-cal-button, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-set-undo, .cg-set-switch, .cg-set-more, .cg-fmt-tool, .cg-fmt-color, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb, .cg-pick-tool, .cg-pick-color, .cg-map-icon, .cg-map-close, .cg-map-x, .cg-map-add, .cg-map-hide, .cg-toast-action),
 :where(.cg-chooser) button { all: revert; }
 
 /* 창(컬럼 고르기·카드 편집·붙여넣기 확인)의 단추. 첫 선택자는 호스트가 창에 넣은 단추용이라 호스트의 button 규칙이 있으면 그것을 따른다 */
@@ -259,6 +259,8 @@ th.cg-pinned { z-index: 2; }
 .cg-td.cg-editing > :not(.cg-editor-box):not(.cg-editor) { display: none !important; }
 .cg-editor { box-sizing: border-box; width: 100%; min-width: 60px; height: 100%; min-height: 30px; margin: 0; padding: 4px 6px; font: inherit; color: inherit; border: 2px solid var(--cg-accent, #4a7cf7); border-radius: 0; background: var(--cg-bg, #fff); outline: none; }
 select.cg-editor { padding: 2px 4px; }
+/* 표의 한 줄 입력칸은 칸 높이를 따른다. 제 최소 높이가 있으면 좁은 행이 편집할 때 커진다 */
+.cg-td.cg-editing :is(input, select).cg-editor { min-height: 0; padding-top: 0; padding-bottom: 0; }
 .cg-td.cg-active.cg-editable { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: -2px; }
 .cg-td.cg-active:is(.cg-editing, :has(> .cg-edit-preview)) { outline: 0; } /* 편집창에 제 테두리가 있다: 겹치면 두 줄로 보인다 */
 .cg-td.cg-in-range { background-color: var(--cg-range-bg, rgba(74, 124, 247, 0.12)); }
@@ -352,10 +354,50 @@ select.cg-editor { padding: 2px 4px; }
 
 /* 편집칸 묶음 (날짜 달력 단추, 자동 완성 목록) */
 .cg-editor-box { display: flex; align-items: stretch; width: 100%; height: 100%; position: relative; }
-.cg-editor-box > .cg-editor { flex: 1 1 auto; min-width: 0; }
-.cg-date-btn { flex: 0 0 auto; width: 26px; margin: 0; padding: 0; border: 2px solid var(--cg-accent, #4a7cf7); border-left: 0; background: var(--cg-accent-bg, #f3f6fe); cursor: pointer; font: inherit; color: var(--cg-accent, #4a7cf7); }
-.cg-date-btn::before { content: ''; display: inline-block; width: 12px; height: 11px; border: 1.5px solid currentColor; border-top-width: 3px; border-radius: 2px; vertical-align: middle; }
+.cg-editor-box > .cg-editor { flex: 1 1 auto; min-width: 0; height: auto; } /* 옆의 단추와 같은 높이: 행 높이를 바꿔도 묶음에 맞춰 늘어난다 */
+.cg-date-btn { flex: 0 0 auto; display: grid; place-content: center; width: 26px; margin: 0; padding: 0; border: 2px solid var(--cg-accent, #4a7cf7); border-left: 0; background: var(--cg-accent-bg, #f3f6fe); cursor: pointer; font: inherit; color: var(--cg-accent, #4a7cf7); }
+.cg-date-btn svg { width: 14px; height: 14px; }
 .cg-date-btn:hover { filter: brightness(0.96); }
+/* 달력 (Calendar.ts): 날짜 칸과 날짜 필터 */
+.cg-cal { position: absolute; inset: auto; margin: 0; z-index: 1002; box-sizing: border-box; width: 252px; padding: 8px; overflow: visible; border: 1px solid var(--cg-border, #dfe3ea); border-radius: 8px; background: var(--cg-bg, #fff); color: var(--cg-text, #3c4352); box-shadow: 0 6px 20px rgba(20, 30, 50, 0.16); font-size: 13px; line-height: 1.4; user-select: none; }
+.cg-cal button { all: unset; box-sizing: border-box; cursor: pointer; text-align: center; }
+.cg-cal-head { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; }
+.cg-cal .cg-cal-title { flex: 1; height: 30px; line-height: 30px; border-radius: 6px; font-weight: 600; font-size: 14px; }
+.cg-cal .cg-cal-title:disabled { cursor: default; }
+.cg-cal .cg-cal-move { display: grid; place-content: center; width: 30px; height: 30px; border-radius: 6px; }
+.cg-cal-move::before { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateX(2px) rotate(45deg); }
+.cg-cal-move.cg-cal-next::before { transform: translateX(-2px) rotate(-135deg); }
+.cg-cal-title:not(:disabled):hover, .cg-cal-move:hover, .cg-cal-item:hover, .cg-cal-day:hover { background: var(--cg-hover-bg, #eef1f5); }
+.cg-cal-days { width: 100%; border-collapse: collapse; border-spacing: 0; table-layout: fixed; }
+.cg-cal-days th, .cg-cal-days td { padding: 1px 0; border: 0; background: none; text-align: center; }
+.cg-cal-days th { height: 24px; font-size: 12px; font-weight: 400; color: var(--cg-muted, #6b7385); }
+.cg-cal .cg-cal-day { width: 30px; height: 28px; line-height: 28px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.cg-cal th.cg-cal-sun, .cg-cal .cg-cal-day.cg-cal-sun { color: var(--cg-sunday, #b5473f); }
+.cg-cal th.cg-cal-sat, .cg-cal .cg-cal-day.cg-cal-sat { color: var(--cg-saturday, #3d66a8); }
+.cg-cal .cg-cal-day.cg-cal-other { opacity: 0.4; }
+.cg-cal .cg-cal-day.cg-cal-today, .cg-cal .cg-cal-item.cg-cal-today { box-shadow: inset 0 0 0 1px var(--cg-muted, #8a92a1); font-weight: 600; }
+.cg-cal-days td.cg-cal-in { background: var(--cg-hover-bg, #eef1f5); }
+.cg-cal .cg-cal-day.cg-cal-at, .cg-cal .cg-cal-item.cg-cal-at { box-shadow: inset 0 0 0 2px var(--cg-accent, #4a7cf7); }
+.cg-cal .cg-cal-day.cg-cal-on { background: var(--cg-pick-bg, #5f7190); color: #fff; opacity: 1; font-weight: 600; }
+.cg-cal-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; height: 208px; align-content: space-evenly; }
+.cg-cal .cg-cal-item { height: 42px; line-height: 42px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.cg-cal-hint { margin: 0 0 4px; font-size: 12px; text-align: center; color: var(--cg-muted, #6b7385); }
+.cg-cal-time { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.cg-cal-time input { flex: 1; min-width: 0; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); color: inherit; font: inherit; }
+.cg-cal-time input::-webkit-calendar-picker-indicator { display: none; }
+.cg-cal-foot { display: flex; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--cg-line, #eef0f3); }
+.cg-cal .cg-cal-button { flex: 1; height: 28px; line-height: 26px; padding: 0 4px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; font-size: 12px; white-space: nowrap; }
+.cg-cal .cg-cal-button:hover { background: var(--cg-hover-bg, #eef1f5); }
+.cg-cal .cg-cal-button.cg-cal-done { border-color: transparent; background: var(--cg-pick-bg, #5f7190); color: #fff; }
+.cg-cal .cg-cal-button.cg-cal-done:hover { background: var(--cg-pick-bg, #5f7190); filter: brightness(1.1); }
+@media (pointer: coarse) { .cg-cal { width: 308px; } .cg-cal .cg-cal-day { width: 40px; height: 38px; line-height: 38px; } .cg-cal-list { height: 268px; } .cg-cal .cg-cal-button { height: 38px; line-height: 36px; font-size: 14px; } .cg-cal .cg-cal-move, .cg-cal .cg-cal-title { height: 38px; line-height: 38px; } .cg-cal .cg-cal-move { width: 38px; } }
+/* 날짜 필터: 글자로 적는 칸 안의 달력 단추 */
+.cg-filter-date { position: relative; display: block; }
+.cg-filter-date > .cg-filter-input { padding-right: 24px; }
+.cg-filter-date-btn { all: unset; position: absolute; right: 1px; top: 1px; bottom: 1px; display: grid; place-content: center; width: 24px; border-radius: 4px; color: var(--cg-muted, #6b7385); cursor: pointer; }
+.cg-filter-date-btn:hover { color: var(--cg-text, #3c4352); background: var(--cg-hover-bg, #eef1f5); }
+.cg-filter-date-btn:focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: -1px; }
+.cg-filter-date-btn svg { width: 14px; height: 14px; }
 .cg-date-pick { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 
 /* 가상 스크롤 빈 줄 (안 그린 행 자리) */

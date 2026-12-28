@@ -331,7 +331,7 @@ export interface CombGridColumn<R = AnyRow> {
  * - checkbox: 참/거짓 (칸에 체크박스, Y/N·1/0·예/아니오로 붙여넣어도 됨)
  * - image: 이미지 (type: 'image'가 정함). 글자로는 고치지 않는다: 붙여넣기·채우기는 건너뛰고 Delete로 비우기만
  */
-export type EditorType = 'text' | 'number' | 'money' | 'date' | 'select' | 'checkbox' | 'image'
+export type EditorType = 'text' | 'number' | 'money' | 'date' | 'datetime' | 'select' | 'checkbox' | 'image'
 
 /** 선택 목록 항목: 문자열이면 값=이름 */
 export type EditorOption = string | number | { value: string | number; label: string }
@@ -1245,6 +1245,20 @@ export interface CombGridTexts {
   sheetTitle: string
   /** 날짜 칸 달력 단추 */
   datePick: string
+  /** 달력: 앞뒤로 넘기기, 아래 단추, 시각 칸 */
+  calPrev: string
+  calNext: string
+  calToday: string
+  calClear: string
+  calDone: string
+  calTime: string
+  /** 날짜 필터의 달력: 빠른 단추, 지금 고를 것, 여는 단추 */
+  calThisMonth: string
+  calLastMonth: string
+  calThisYear: string
+  calRangeStart: string
+  calRangeEnd: string
+  filterDatePick: string
   /** 화면 읽기 알림: 붙여넣기({rows}), 틀린 칸({n}), 검사 통과 */
   livePaste: string
   liveErrors: string

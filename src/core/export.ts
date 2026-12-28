@@ -92,7 +92,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/
 export function exportKindOf(column: CombGridColumn<AnyRow>): ExportKind {
   if (column.editor === 'money') return 'money'
   if (column.editor === 'number') return 'number'
-  if (column.editor === 'date') return 'date'
+  if (column.editor === 'date' || column.editor === 'datetime') return 'date'
   return 'text'
 }
 

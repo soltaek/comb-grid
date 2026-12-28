@@ -18,6 +18,7 @@ export type IconName =
   | 'collapseAll'
   | 'close' | 'search'
   | 'goRow'
+  | 'calendar'
   | 'menu'
   | 'grip'
   | 'moreVertical'
@@ -37,6 +38,7 @@ export type IconName =
 const BUILT_IN: Record<IconName, string> = {
   menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
   // hash
+  calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
   goRow: '<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>',
   // pin
   pin: '<path d="M12 17v5"/><path d="M9 10.8V4h6v6.8l3 3.2v3H6v-3z"/>',

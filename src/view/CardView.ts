@@ -281,13 +281,15 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
       const _isLong = _start.includes('\n') && (_column.editor ?? 'text') === 'text'
       const _input = document.createElement(_isLong ? 'textarea' : 'input')
       if (_input instanceof HTMLInputElement) {
-        _input.type = _column.editor === 'date' && (_start === '' || /^\d{4}-\d{2}-\d{2}$/.test(_start)) ? 'date' : 'text'
+        const _isDay = _start === '' || /^\d{4}-\d{2}-\d{2}$/.test(_start)
+        _input.type = _column.editor === 'date' && _isDay ? 'date' : _column.editor === 'datetime' && (_start === '' || /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(_start)) ? 'datetime-local' : 'text'
+        if (_input.type === 'datetime-local' && _start.length > 16) _input.step = '1'
         setupInput(_input, _column)
       } else {
         _input.rows = 4
         if (_column.maxLength !== undefined && !_column.setValue) _input.maxLength = _column.maxLength
       }
-      _input.value = _start
+      _input.value = _input.type === 'datetime-local' ? _start.replace(' ', 'T') : _start
       _node = _input
     }
     _node.className = 'cg-sheet-input'
