@@ -2,6 +2,7 @@ import type { AnyRow, CombGridTexts, RowColor } from '../core/types.js'
 import { writeClipboard } from './clipboard.js'
 import { openHeaderMenu, type HeaderMenuItem } from './HeaderMenu.js'
 import { popupLayer } from './popup.js'
+import type { RowScroll } from './RowScroll.js'
 
 /**
  * 행 번호 칸으로 여러 행을 고르고(누르기, 끌기, Shift, Ctrl), 고른 행을 한꺼번에 다룬다: 버튼 줄, 오른쪽 클릭 메뉴, 모아 두기로 끌어 놓기.
@@ -45,6 +46,7 @@ export interface RowPickState<R = AnyRow> {
 export interface PickHost {
   wrap: HTMLElement
   scroll: HTMLElement
+  rowScroll: RowScroll
   table: HTMLTableElement
   /** 행 번호를 쓰지 않거나 카드 보기면 null */
   state(): { pick: RowPickState; readonly keys: string[]; struck: Set<string> } | null
@@ -259,8 +261,8 @@ export class RowPicker {
     if (!_state?.pick.canKeep || !keys.length) return false
     const _kept = this.keptKeys()
     const _fresh = keys.filter((k) => !_kept.includes(k))
-    const { scroll, table } = this.host
-    const _view = scroll.classList.contains('cg-scroll-y') ? scroll.clientHeight : Math.min(scroll.clientHeight, window.innerHeight)
+    const { rowScroll, table } = this.host
+    const { height: _view } = rowScroll
     if (_fresh.length && _view > 0) {
       const _keepHeight = [...(table.tHead?.rows ?? [])].filter((tr) => tr.classList.contains('cg-keep')).reduce((sum, tr) => sum + tr.offsetHeight, 0)
       const _rowHeight = table.tBodies[0]?.querySelector<HTMLElement>('tr.cg-row')?.offsetHeight || 35
@@ -422,22 +424,27 @@ export class RowPicker {
     const _pull = this.pull
     const _state = this.host.state()
     if (!_pull || !_state) return
-    const { scroll, table } = this.host
-    const _box = scroll.getBoundingClientRect()
+    const { scroll, rowScroll, table } = this.host
+    const { left: _left } = scroll.getBoundingClientRect()
+    const _box = rowScroll.view
     const _top = _box.top + (table.tHead?.offsetHeight ?? 0)
     // 아래에 붙은 합계 줄 밑의 행은 보이지 않는다
     const _foot = table.tFoot?.rows[0]?.cells[0]?.getBoundingClientRect().top ?? Infinity
-    const _bottom = Math.min(_box.top + scroll.clientHeight, window.innerHeight - 10, _foot)
+    const _bottom = Math.min(_box.bottom, window.innerHeight - 10, _foot)
     _pull.at = _pull.isKept || this.isMarked || !_state.pick.canKeep ? -1 : this.dropAt(_pull.y)
     this.showGhost(_pull.at >= 0 ? _state.pick.texts.ghostKeep.replace('{n}', '1') : '', _pull.x, _pull.y)
     if (_pull.at >= 0) {
       _pull.last = undefined
       this.pickRange(_pull.key, _pull.key, _pull.base)
     } else {
-      if (_pull.y < (_pull.isKept ? _box.top + 20 : _top)) scroll.scrollTop -= 14
-      else if (_pull.y > _bottom) scroll.scrollTop += 14
-      const _y = Math.max(_pull.isKept ? _box.top + 4 : _top + 4, Math.min(_pull.y, _bottom - 4))
-      const _over = document.elementFromPoint(_box.left + 8, _y)?.closest<HTMLElement>('tr[data-key]')
+      const _isAbove = _pull.y < (_pull.isKept ? _box.top + 20 : _top)
+      // 위로 스크롤하는 동안에는 고정한 행 밑의 행을 고른다. 고정한 행을 잡으면 첫 행부터 모두 골라진다
+      const _frozen = _isAbove && rowScroll.top > 0 ? [...table.querySelectorAll<HTMLElement>('tr.cg-frozen-row')].reduce((sum, tr) => sum + tr.offsetHeight, 0) : 0
+      const _y = Math.max(_pull.isKept ? _box.top + 4 : _top + _frozen + 4, Math.min(_pull.y, _bottom - 4))
+      // 스크롤하기 전에 읽는다: 페이지 전체를 스크롤하면 머리글과 합계 줄은 다음 화면에서 따라온다
+      const _over = document.elementFromPoint(_left + 8, _y)?.closest<HTMLElement>('tr[data-key]')
+      if (_isAbove) rowScroll.top -= 14
+      else if (_pull.y > _bottom) rowScroll.top += 14
       const _key = _over && table.contains(_over) ? _over.dataset.key : undefined
       if (_key !== undefined && _key !== _pull.last) {
         _pull.last = _key

@@ -2,6 +2,27 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## 0.4.2 (not released)
+
+### Check when upgrading
+
+- Tables that scroll with the page (no `height`, or the user chose *Whole page*) draw only the visible rows when they have more than 2,000. The browser's find (Ctrl+F) and print then see only those rows; use the grid's search and Excel export. `virtual: false` draws every row as before.
+- With `0` in `paging.pageSizes`, the pager is hidden while all rows are shown, including the total count. Users go back to pages in the settings window. Tables without a `'settings'` toolbar button keep the pager.
+- Freezing rows no longer stops at the end of a merged group. A merged cell that crosses the frozen line is shown as two cells.
+- The texts `rowFreezeNeedsInner` and `pageScrollTooMany` are gone.
+
+### Added
+
+- *Whole page* scrolling works with any number of rows, with one scrollbar. The 2,000-row limit and its note are gone.
+- *Freeze rows* works with whole-page scrolling too, up to half of the screen. Turning it on no longer changes where the table scrolls.
+- *Show rows: All at once / In pages* in the settings window, for tables with `0` in `paging.pageSizes` (texts `viewPageMode`, `pageModeScroll`, `pageModePages`).
+
+### Fixed
+
+- With whole-page scrolling, moving up with the arrow keys could leave the cell hidden under the floating header.
+- With whole-page scrolling, selecting rows by dragging past the edge of the screen did not scroll.
+- *Freeze rows* did nothing when the first rows shared one long merged cell.
+
 ## 0.4.1 (2026-12-28)
 
 ### Check when upgrading

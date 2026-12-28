@@ -1035,11 +1035,12 @@ export interface CombGridTexts {
   /** 동작 묶음: 행 고정·스크롤 */
   viewRowFreeze: string
   viewScroll: string
+  /** 보기 묶음: 한 번에 스크롤할지 페이지로 나눌지 */
+  viewPageMode: string
+  pageModeScroll: string
+  pageModePages: string
   scrollPage: string
   scrollInner: string
-  rowFreezeNeedsInner: string
-  /** 행이 많아 페이지 스크롤을 고를 수 없을 때. {n} = 한도(행 수) */
-  pageScrollTooMany: string
   /** 동작 묶음: 합계 줄 자리 */
   viewSummaryPosition: string
   summaryStick: string

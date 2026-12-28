@@ -98,15 +98,22 @@ test('아주 많은 행을 고정해도 표 높이에 들어가는 만큼만 고
   assert.ok(drawn().length < 250, `그린 줄 ${drawn().length}`)
 })
 
-test('합친 칸은 가르지 않고, 고정한 묶음을 멀리 있는 행과 합치지 않는다', async () => {
-  const { to, frozen, host } = makeGrid({ rows: rowsOf(5000, (i) => (i >= 2 && i < 6 ? '묶음' : i < 2 ? '처음' : '나머지')), columns: [{ key: 'name', title: '이름' }, { key: 'kind', title: '종류', mergeSame: true }] })
-  const _want = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']
-  assert.deepEqual(frozen(), _want)
+test('합친 칸은 고정선에서 나누고, 고정한 묶음을 멀리 있는 행과 합치지 않는다', async () => {
+  const { grid, to, frozen, host } = makeGrid({ rows: rowsOf(5000, () => '모두 같음'), columns: [{ key: 'name', title: '이름' }, { key: 'kind', title: '종류', mergeSame: true }] })
+  const _span = (key) => { const _td = host.querySelector(`tr[data-key="${key}"] td[data-col="1"]`); return _td.classList.contains('cg-merged-hidden') ? 0 : _td.rowSpan }
+  assert.deepEqual(frozen(), ['r1', 'r2', 'r3'])
+  assert.deepEqual([_span('r1'), _span('r2'), _span('r3')], [3, 0, 0])
+  assert.ok(_span('r4') > 10)
   await to(60000)
-  assert.deepEqual(frozen(), _want)
-  assert.equal(host.querySelector('tr[data-key="r3"] td[data-col="1"]').rowSpan, 4)
+  assert.deepEqual(frozen(), ['r1', 'r2', 'r3'])
+  assert.equal(_span('r1'), 3)
   const _after = host.querySelector('tbody > tr.cg-pad').nextElementSibling
   assert.equal(_after.querySelector('td[data-col="1"]').classList.contains('cg-merged-hidden'), false)
+  await to(0)
+  grid.setFreezeRows(3000) // 표 높이에 들어가는 만큼만 고정하고, 나누는 자리도 거기
+  assert.equal(_span('r1'), frozen().length)
+  grid.setFreezeRows(0)
+  assert.ok(_span('r1') > 10)
 })
 
 test('번호로 찾아간 행이 고정한 행에 가리지 않고, 고정한 행으로 가면 스크롤하지 않는다', async () => {

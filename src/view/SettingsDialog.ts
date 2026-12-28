@@ -14,7 +14,7 @@ import type { AnyRow, CombGridTexts, PagingStyle, ToolbarItem } from '../core/ty
 import { buildColumnPanel, buildElement, type ChooserTarget, type ColumnPanel } from './ColumnChooser.js'
 import { closeOnBackdrop } from './popup.js'
 import { sortChips } from './sortChips.js'
-import { formatNumber, getLocale } from '../i18n/index.js'
+import { getLocale } from '../i18n/index.js'
 
 /** 설정 창 묶음: 내 세팅 · 컬럼 · 모양 · 글자·값 · 페이지·합계·카드 · 동작 · 일반 */
 export type SettingsSection = 'preset' | 'columns' | 'look' | 'text' | 'page' | 'action' | 'more'
@@ -59,8 +59,6 @@ export interface SettingsTarget<R = AnyRow> {
     hasSummary?: boolean
     /** 개발자가 표 안 스크롤로 정했는지 (스크롤 고르기의 기본) */
     innerScrollByDefault?: boolean
-    /** 행이 많아 페이지 스크롤을 고를 수 없으면 그 한도(행 수), 고를 수 있으면 0 */
-    pageScrollLimit?: () => number
     /** 개발자가 처음 고정 행을 줬는지 (행 고정 켜기의 기본) */
     rowFreezeByDefault?: boolean
     /** 이 표에 카드 보기가 있는지 (있으면 카드 줄을 보임) */
@@ -261,7 +259,7 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
   const _patchOf = <K extends AppearanceKey>(key: K) => (value: unknown) => _change({ [key]: value } as Partial<Appearance>)
   const _segOf = <K extends AppearanceKey>(key: K, label: string, choices: Choices<K>, fallback: NonNullable<Appearance[K]>) => _seg(key, label, choices as { value: string | number; text: string }[], _settingOf(key, fallback) as Setting<string | number>, _patchOf(key))
   const _pickOf = <K extends AppearanceKey>(key: K, label: string, choices: Choices<K>, fallback: NonNullable<Appearance[K]>, before = '') => _pickBox(key, label, choices as { value: string | number; text: string }[], _settingOf(key, fallback) as Setting<string | number>, _patchOf(key), before)
-  const _switchOf = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'rightFreeze' | 'askConfirm' | 'viewSwitch' | 'cardLabel' | 'rowNumbers', label: string, fallback: boolean, text?: string) => _switch(key, label, _settingOf(key, fallback), _patchOf(key), text)
+  const _switchOf = (key: 'striped' | 'currentRow' | 'negativeRed' | 'headWrap' | 'oneLine' | 'floatingHeader' | 'freezable' | 'rightFreeze' | 'rowFreeze' | 'askConfirm' | 'viewSwitch' | 'cardLabel' | 'rowNumbers', label: string, fallback: boolean, text?: string) => _switch(key, label, _settingOf(key, fallback), _patchOf(key), text)
   const _choice = <K extends AppearanceKey>(key: K, label: string, choices: Choices<K>, fallback: NonNullable<Appearance[K]>) => _line(label, [_segOf(key, label, choices, fallback)], [key])
   const _onOff = (key: Parameters<typeof _switchOf>[0], label: string, fallback: boolean) => _line(label, [_switchOf(key, label, fallback)], [key])
 
@@ -608,32 +606,40 @@ export function openSettingsDialog<R = AnyRow>(target: SettingsTarget<R>): { clo
     const _setting = _t?.get()[key]
     return _setting ? [_line(label, [_switch(key, label, _setting, (value) => _setTable({ [key]: value })), ...beside], keys, [key])] : []
   }
+  /** 한 번에 볼지 페이지로 나눌지, 나누면 몇 행씩인지. 후보에 전체(0)가 없으면 행 수만 */
+  const _pageRows = (size: Setting<number>, sizes: number[]): HTMLElement[] => {
+    const _counts = sizes.filter((n) => n > 0)
+    const _modeOf = (n: number) => (n ? 'pages' : 'scroll')
+    const _isPicked = _counts.length > 0 && sizes.includes(0)
+    const _isOtherMode = _isPicked && size.own !== undefined && _modeOf(size.own) !== _modeOf(size.base)
+    const _rows: HTMLElement[] = []
+    if (_isPicked) {
+      const _mode = _seg('pageMode', _texts.viewPageMode, [{ value: 'scroll', text: _texts.pageModeScroll }, { value: 'pages', text: _texts.pageModePages }],
+        { own: size.own === undefined ? undefined : _modeOf(size.own), base: _modeOf(size.base) }, (value) => {
+          if ((value ?? _modeOf(size.base)) !== _modeOf(size.own ?? size.base)) _setTable({ pageSize: value === undefined ? undefined : value === 'scroll' ? 0 : _counts[0] })
+        })
+      _rows.push(_line(_texts.viewPageMode, [_mode], [], _isOtherMode ? ['pageSize'] : []))
+      if (!(size.own ?? size.base)) return _rows
+    }
+    _rows.push(_line(_texts.pagingSize, [_seg('pageSize', _texts.pagingSize, (_isPicked ? _counts : sizes).map((n) => ({ value: n, text: n ? String(n) : _texts.pagerSizeAll })), size, (value) => _setTable({ pageSize: value }))], [], _isOtherMode ? [] : ['pageSize']))
+    return _rows
+  }
   const _pagePanel = (): HTMLElement[] => {
     const { pageSize: _size, summary: _summary } = _t?.get() ?? {}
     const _rows: HTMLElement[] = []
-    if (_size) _rows.push(_line(_texts.pagingSize, [_seg('pageSize', _texts.pagingSize, (_t!.sizes ?? []).map((n) => ({ value: n, text: n ? String(n) : _texts.pagerSizeAll })), _size, (value) => _setTable({ pageSize: value }))], [], ['pageSize']))
+    if (_size) _rows.push(..._pageRows(_size, _t!.sizes ?? []))
     if (_a) {
       const _scrollDefault = _a.innerScrollByDefault ? 'inner' : 'page'
-      const _limit = _a.pageScrollLimit?.() ?? 0
-      const _isPageScroll = () => !_limit && (_now().scrollMode ?? _scrollDefault) === 'page'
       const _rowFreezeDefault = !!_a.rowFreezeByDefault
-      // 행 고정은 표 안 스크롤에서만 된다: 켤 때 페이지 스크롤이면 같이 바꾼다
-      const _setRowFreeze = (value: boolean | undefined) => _change({ rowFreeze: value, ...(value && _isPageScroll() ? { scrollMode: 'inner' as const } : {}) })
-      const _scrolls = [{ value: 'inner' as const, text: _texts.scrollInTable }, { value: 'page' as const, text: _texts.scrollWholePage }]
-      if (_limit) {
-        const _scroll = _seg('scrollMode', _texts.viewScroll, _scrolls, { own: undefined, base: 'inner' }, () => _change({ scrollMode: undefined }))
-        _scroll.querySelector<HTMLButtonElement>('[data-key="scrollMode:page"]')!.disabled = true
-        _rows.push(_line(_texts.viewScroll, [_scroll], ['scrollMode'], [], _texts.pageScrollTooMany.replace('{n}', formatNumber(_limit))))
-      } else _rows.push(_choice('scrollMode', _texts.viewScroll, _scrolls, _scrollDefault))
+      _rows.push(_choice('scrollMode', _texts.viewScroll, [{ value: 'inner', text: _texts.scrollInTable }, { value: 'page', text: _texts.scrollWholePage }], _scrollDefault))
       _rows.push(_onOff('floatingHeader', _texts.viewFloatingHeader, _a.fallback.floatingHeader))
       if (_a.freezable) {
         const _isAny = (_now().freezable ?? true) || (_now().rowFreeze ?? _rowFreezeDefault)
-        const _isRowOn = _now().rowFreeze ?? _rowFreezeDefault
         _rows.push(_line(_texts.viewFreezeColumns, [
           _switchOf('freezable', _texts.viewFreezeColumns, true, _texts.freezeLeft), _switchOf('rightFreeze', _texts.viewFreezeColumns, true, _texts.freezeRight),
           ...(_isAny ? [_pickOf('handleSize', _texts.viewHandleSize, [{ value: 'small', text: _texts.fontSmall }, { value: 'normal', text: _texts.fontNormal }, { value: 'large', text: _texts.fontLarge }], 'normal', _texts.handleShort)] : []),
         ], ['freezable', 'rightFreeze', 'handleSize']))
-        _rows.push(_line(_texts.viewFreezeRows, [_switch('rowFreeze', _texts.viewFreezeRows, _settingOf('rowFreeze', _rowFreezeDefault), _setRowFreeze)], ['rowFreeze'], [], _isRowOn && _isPageScroll() ? _texts.rowFreezeNeedsInner : undefined))
+        _rows.push(_onOff('rowFreeze', _texts.viewFreezeRows, _rowFreezeDefault))
       }
     }
     const _place = _a?.hasSummary && (_summary?.own ?? _summary?.base ?? true) ? [_pickOf('summaryPosition', _texts.viewSummaryPosition, [{ value: 'stick', text: _texts.summaryStick }, { value: 'end', text: _texts.summaryEnd }], 'stick', _texts.positionShort)] : []

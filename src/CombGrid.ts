@@ -41,7 +41,7 @@ export const DEFAULT_TEXTS: CombGridTexts = ko.texts
 
 const UNDO_LIMIT = 100
 /** 사용자가 고른 페이지 스크롤로 한 번에 그릴 수 있는 행 수. 페이지 스크롤은 모든 행을 그리므로 훨씬 많으면 화면이 멈춘다 */
-const PAGE_SCROLL_LIMIT = 2000
+const PAGE_DRAW_LIMIT = 2000
 /** 이보다 많은 행을 카드로 볼 때는 '전체'를 골라도 쪽으로 나눈다 */
 const CARD_LIMIT = 200
 /** 빈 키 행의 임시 키를 담는 자리. 심볼이라 {...row} 복사에는 따라가고 JSON·Object.keys에는 안 나온다 */
@@ -1739,7 +1739,6 @@ export class CombGrid<R = AnyRow> {
             developerTheme: this.options.theme,
             freezable: this.options.freezable !== false,
             innerScrollByDefault: this.isInnerScrollByDefault(),
-            pageScrollLimit: () => (this.isPageScrollOff() ? PAGE_SCROLL_LIMIT : 0),
             hasSummary: this.hasSummary(),
             rowFreezeByDefault: (this.options.defaultFreezeRows ?? 0) > 0,
             cardView: !!this.options.cardView || !!this.viewSet,
@@ -1865,19 +1864,18 @@ export class CombGrid<R = AnyRow> {
   }
 
   /**
-   * 행이 많아 사용자가 페이지 스크롤을 고를 수 없는지. 저장해 둔 선택도 따르지 않는다.
-   * 거르기 전의 행 수로 정한다: 거른 결과로 정하면 거를 때마다 스크롤 방식이 바뀐다
+   * 페이지 전체를 스크롤할 때도 보이는 행만 그리는지. 적으면 모두 그려 브라우저의 찾기(Ctrl+F)와 인쇄에 모든 행이 나온다.
+   * 거르기 전의 행 수로 정한다: 거른 결과로 정하면 거를 때마다 그리는 방식이 바뀐다
    */
-  private isPageScrollOff(): boolean {
-    if (!this.isInnerScrollByDefault() || this.options.virtual === false) return false
+  private isPageVirtual(): boolean {
     const _count = this.options.rows?.length ?? 0
-    return (this.pagingOptions()?.mode === 'local' ? Math.min(_count, this.pageLength()) : _count) > PAGE_SCROLL_LIMIT
+    return (this.pagingOptions()?.mode === 'local' ? Math.min(_count, this.pageLength()) : _count) > PAGE_DRAW_LIMIT
   }
 
   /** 사용자 스크롤 선택을 넣은 높이: 표 안이면 개발자 높이(없으면 화면에 맞춤), 페이지면 높이 없음 */
   private effectiveHeight(): { height?: number | string | 'fill'; maxHeight?: number | string } {
     const _mode = this.appearance.scrollMode
-    if (_mode === 'page' && !this.isPageScrollOff()) return {}
+    if (_mode === 'page') return {}
     if (_mode === 'inner' && !this.isInnerScrollByDefault()) return { height: 'fill' }
     return { height: this.options.height, maxHeight: this.options.maxHeight }
   }
@@ -2314,6 +2312,8 @@ export class CombGrid<R = AnyRow> {
     const _size = this.getPageSize()
     const _limitCount = _paging.limit?.count
     const _overCount = _limitCount !== undefined && _total > _limitCount
+    // 한 번에 스크롤하면 넘길 페이지가 없다. 다시 나누는 것은 설정 창에서 하므로, 설정 버튼이 없는 표에는 남겨 둔다
+    if (!_size && !_overCount && this.listedTools().includes('settings')) return null
     const { allPages: _allPages, pages: _pages } = this.countPages(_paging, _total)
     const _t = this.texts
     return {
@@ -3723,6 +3723,7 @@ export class CombGrid<R = AnyRow> {
       freeze: this.isFreezable() ? this.getFreeze() : 0,
       rowFreezable: this.isRowFreezable(),
       freezeRows: this.isRowFreezable() ? this.getFreezeRows() : 0,
+      isPageVirtual: this.isPageVirtual(),
       virtual: this.options.virtual === false ? 0 : typeof this.options.virtual === 'number' ? this.options.virtual : 200,
       texts: { menuSortAsc: this.texts.menuSortAsc, menuSortDesc: this.texts.menuSortDesc, menuSortNone: this.texts.menuSortNone, menuHide: this.texts.menuHide, menuLines: this.texts.menuLines, searchPlaceholder: this.texts.searchPlaceholder, searchClear: this.texts.searchClear, searchRecent: this.texts.searchRecent, searchForget: this.texts.searchForget, rowNumber: this.texts.rowNumber, scrollRow: this.texts.scrollRow, toolbarOneLine: this.texts.toolbarOneLine, toolbarExpandAll: this.texts.toolbarExpandAll, toolbarCollapseAll: this.texts.toolbarCollapseAll, linesDefault: this.texts.linesDefault, linesCount: this.texts.linesCount, linesAll: this.texts.linesAll, linesNext: this.texts.linesNext, pageSortHint: this.texts.pageSortHint, resizeHint: this.texts.resizeHint, selectAll: this.texts.selectAll, selectRow: this.texts.selectRow, freezeHint: this.texts.freezeHint, freezeLabel: this.texts.freezeLabel, freezeToHere: this.texts.freezeToHere, pinHere: this.texts.pinHere, pinnedRight: this.texts.pinnedRight, pinRight: this.texts.pinRight, unpinRight: this.texts.unpinRight, unpinRightAll: this.texts.unpinRightAll,freezeNone: this.texts.freezeNone, freezeRowsHint: this.texts.freezeRowsHint, freezeRowsLabel: this.texts.freezeRowsLabel, viewTable: this.texts.viewTable, viewCard: this.texts.viewCard, viewWebzine: this.texts.viewWebzine, viewGallery: this.texts.viewGallery, viewPick: this.texts.viewPick, sortPick: this.texts.sortPick, sortPickNone: this.texts.sortPickNone, toolbarColumns: this.texts.toolbarColumns, toolbarSettings: this.texts.toolbarSettings, toolbarColumnsNew: this.texts.toolbarColumnsNew, toolbarExcel: this.texts.toolbarExcel, toolbarCsv: this.texts.toolbarCsv, toolbarFilter: this.texts.toolbarFilter, filterClear: this.texts.filterClear, filterText: this.texts.filterText, filterNumber: this.texts.filterNumber, filterDate: this.texts.filterDate, filterAll: this.texts.filterAll, filterPicked: this.texts.filterPicked, filterExcept: this.texts.filterExcept, filterSelectAll: this.texts.filterSelectAll, filterEmptyValue: this.texts.filterEmptyValue, filterSearch: this.texts.filterSearch, filterInvalid: this.texts.filterInvalid, filterLabel: this.texts.filterLabel, copied: this.texts.copied, copiedRow: this.texts.copiedRow, copyFailed: this.texts.copyFailed, copiedLines: this.texts.copiedLines, headMenu: this.texts.headMenu, selectColumn: this.texts.selectColumn, copyColumn: this.texts.copyColumn, copyColumnWithTitle: this.texts.copyColumnWithTitle, summaryLabel: this.texts.summaryLabel, rangeCount: this.texts.rangeCount, rangeSum: this.texts.rangeSum, rangeAvg: this.texts.rangeAvg, sheetTitle: this.texts.sheetTitle, sheetCancel: this.texts.sheetCancel, sheetApply: this.texts.sheetApply, detailTitle: this.texts.detailTitle, detailClose: this.texts.detailClose, imageOpen: this.texts.imageOpen, imageAdd: this.texts.imageAdd, imageBusy: this.texts.imageBusy, imageFailed: this.texts.imageFailed, treeExpand: this.texts.treeExpand, treeCollapse: this.texts.treeCollapse, treeChildren: this.texts.treeChildren, datePick: this.texts.datePick, groupThis: this.texts.groupThis, groupExpandAll: this.texts.groupExpandAll, groupCollapseAll: this.texts.groupCollapseAll },
     })
