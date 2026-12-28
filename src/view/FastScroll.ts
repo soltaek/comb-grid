@@ -21,6 +21,8 @@ export interface FastScrollTarget {
   /** 보이는 자리의 위(-1)나 아래(1)에 더 그려 둔 높이 px */
   spare(side: 1 | -1): number
   body(): HTMLElement | null
+  /** 본문 안에 있지만 미끄러질 때도 제자리에 있을 칸 (고정한 행) */
+  fixed(): HTMLElement[]
   /** 스크롤바를 잡았다 */
   hold(): void
   /** 스크롤바를 놓았다 */
@@ -38,6 +40,8 @@ export class FastScroll {
   private timer = 0
   private tipTimer = 0
   private glide: Animation | null = null
+  /** 본문이 밀린 만큼 고정한 칸을 되돌리는 움직임 */
+  private stays: Animation[] = []
   private readonly tip: HTMLDivElement
 
   constructor(private readonly scroll: HTMLElement, private readonly target: FastScrollTarget) {
@@ -128,13 +132,17 @@ export class FastScroll {
     this.stopGlide()
     // 밀린 본문이 표 밖으로 나온 만큼 전체 높이가 늘면, 스크롤바를 잡고 있는 브라우저가 스크롤 자리를 다시 옮긴다
     this.scroll.classList.add('cg-gliding')
-    this.glide = _body.animate([{ transform: `translateY(${-_side * _shift}px)` }, { transform: 'none' }], { duration: glideTime(lines), easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' })
+    const _timing = { duration: glideTime(lines), easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' }
+    const _from = (shift: number) => [{ transform: `translateY(${shift}px)` }, { transform: 'translateY(0)' }]
+    this.glide = _body.animate(_from(-_side * _shift), _timing)
+    this.stays = this.target.fixed().map((cell) => cell.animate(_from(_side * _shift), _timing))
     this.glide.onfinish = () => this.stopGlide()
   }
 
   private stopGlide(): void {
     this.glide?.cancel()
     this.glide = null
+    for (const _stay of this.stays.splice(0)) _stay.cancel()
     this.scroll.classList.remove('cg-gliding')
   }
 

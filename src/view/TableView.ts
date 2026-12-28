@@ -32,6 +32,10 @@ import { icon, type IconName } from '../icons.js'
 const SELECT_SEARCH_FROM = 10
 /** 가상 스크롤: 보이는 행 위아래로 더 그려 둘 행 수 */
 const VIRTUAL_OVERSCAN = 15
+/** 가상 스크롤 중에 고정하려고 늘 그려 두는 행 수의 한도. 표 높이를 넘는 만큼은 어차피 고정하지 않는다 */
+const FROZEN_LIMIT = 100
+/** 행 고정 손잡이를 표 왼쪽 바깥에 줄여서라도 놓을 수 있는 가장 좁은 자리 px */
+const ROW_HANDLE_MIN = 10
 /** 묶음 제목이 읽히는 최소 폭 px: 고정한 컬럼이 이보다 좁으면 제목 줄은 고정하지 않는다 */
 const MIN_GROUP_TITLE = 120
 /** 칸 안에 호스트가 넣은 누를 것: 누르면 그 동작만 하고 그리드는 편집을 시작하지 않는다 */
@@ -369,6 +373,8 @@ export interface ViewHandlers<R = AnyRow> {
 
 /** 그리기 층 인터페이스: <table> 그리기, 나중에 div 그리드(가상 스크롤·고정 컬럼)를 같은 자리에 */
 export interface View<R = AnyRow> {
+  /** 그리드의 폭이 width보다 좁은지 (안 보이는 동안은 false) */
+  isNarrowerThan(width: number): boolean
   render(state: ViewState<R>): void
   toTop(): void
   /** 그려 둔 행을 다음 그리기에서 모두 새로 만든다 (행 객체가 같아도 안의 값이 바뀌었을 때) */
@@ -514,6 +520,8 @@ export class TableView<R = AnyRow> implements View<R> {
   private rowGuide: HTMLDivElement
   private rowsWanted = 0
   private rowsShown = 0
+  /** 고정한 행의 높이 합 px */
+  private frozenHeight = 0
   private frozenRowEls: HTMLTableRowElement[] = []
   private scroll: HTMLDivElement
   private freezeGuide: HTMLDivElement
@@ -521,6 +529,8 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 카드 보기 (휴대폰) */
   private cards: HTMLDivElement
   private isCardMode = false
+  /** 범위 상태 줄에 지금 적힌 것이 어느 범위의 것인지 */
+  private counted: { rows: R[]; visible: CombGridColumn<R>[]; range: string } | null = null
   /** 그리드 폭이 카드 기준보다 좁은지 (좁으면 보기 바꾸기 단추를 보인다) */
   private isNarrow = false
   private viewBar: HTMLDivElement
@@ -574,7 +584,8 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 지금 활성 셀 (화면에 안 그려져 있어도 — 가상 스크롤) */
   private activeCell: CellAddress | null = null
   /** 가상 스크롤: 켜졌는지, 그린 줄 범위 [start, end) */
-  private virtualWindow = { isOn: false, start: 0, end: 0 }
+  /** frozen = 그린 범위 위에 따로 그려 둔 고정 행 수 (범위가 첫 줄부터면 0) */
+  private virtualWindow = { isOn: false, start: 0, end: 0, frozen: 0 }
   private readonly lineHeights = new LineHeights()
   /** 그리기 직전에 맨 위에 보이던 줄과 그 줄에서 지나간 px. 맨 아래까지 내려가 있었는지 */
   private viewAnchor = { line: 0, inside: 0, isEnd: false }
@@ -1686,7 +1697,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.scroll.style.overflowAnchor = this.virtualWindow.isOn ? 'none' : ''
     if (this.virtualWindow.isOn && this.lineHeights.count !== _lineCount) this.lineHeights.reset(_lineCount)
     // 보던 자리는 본문을 갈아 끼우기 전에 읽는다. 본문이 비면 브라우저가 맨 위로 올린다
-    const [_start, _end] = this.computeWindow(_lineCount)
+    const [_start, _end, _frozen] = this.computeWindow(state)
     if (this.virtualWindow.isOn) this.keepAnchor()
     this.viewShift = 0
     if (!_reuse) {
@@ -1703,12 +1714,14 @@ export class TableView<R = AnyRow> implements View<R> {
     const _body = _table.tBodies[0]
     this.virtualWindow.start = _start
     this.virtualWindow.end = _end
+    this.virtualWindow.frozen = _frozen
     const _next = new Map<string, { row: R; index: number; sig: string; tr: HTMLTableRowElement }>()
     const _nextGroups: typeof this.groupCache = new Map()
     const _trs: HTMLTableRowElement[] = []
     /** 그린 줄의 행 (제목 줄이면 null) */
     const _rows: (R | null)[] = []
-    for (let line = _start; line < _end; line++) {
+    for (let at = _start - _frozen; at < _end; at++) {
+      const line = at < _start ? at - _start + _frozen : at // 고정 행이 먼저, 그다음 그린 범위
       const i = this.lines ? this.lines.at[line] : line
       if (i < 0) {
         const _group = state.groups![-1 - i]
@@ -1731,12 +1744,16 @@ export class TableView<R = AnyRow> implements View<R> {
     this.isRowsStale = false
     // 가상 스크롤: 위·아래 빈 줄로 안 그린 행 자리를 채운다 (스크롤 막대 길이가 맞게)
     const _want: HTMLTableRowElement[] = []
+    const _top = _trs.splice(0, _frozen)
+    const _topRows = _rows.splice(0, _frozen)
+    _want.push(..._top)
     if (this.virtualWindow.isOn && _start > 0) _want.push(this.buildPad('top', _start, _columns.length + this.lead))
     for (const tr of _trs) _want.push(tr)
     if (this.virtualWindow.isOn && _end < _lineCount) _want.push(this.buildPad('bottom', _lineCount - _end, _columns.length + this.lead))
     this.reconcile(_body, _want)
+    if (_frozen) this.applyMerges(state, _columns, _topRows, _top)
     this.applyMerges(state, _columns, _rows, _trs)
-    if (this.virtualWindow.isOn && this.measureRows(_trs) && this.refillCount < 4) {
+    if (this.virtualWindow.isOn && this.measureRows(_trs, _top) && this.refillCount < 4) {
       this.refillCount++
       this.drawTable(state, visible)
       return
@@ -1837,14 +1854,9 @@ export class TableView<R = AnyRow> implements View<R> {
   private applyMerges(state: ViewState<R>, columns: CombGridColumn<R>[], rows: (R | null)[], trs: HTMLTableRowElement[]): void {
     columns.forEach((column, colIndex) => {
       if (!column.mergeSame || (state.edit && column.editable)) return
-      const _by = column.mergeBy === undefined ? [] : Array.isArray(column.mergeBy) ? column.mergeBy : [column.mergeBy]
-      const _byColumns = _by.map((key) => state.columns.find((c) => c.column.key === key)?.column).filter((c): c is CombGridColumn<R> => !!c)
-      const _keyOf = (row: R) => {
-        if (!state.merge) return null // 사용자가 합치기를 껐다: 칸마다 값 (이전 병합은 위에서 지움)
-        const _value = cellValue(column, row)
-        if (_value === null || _value === undefined || _value === '') return null
-        return [_value, ..._byColumns.map((c) => cellValue(c, row))].map((v) => String(v ?? '')).join('\u0001')
-      }
+      const _byColumns = this.mergeByColumns(state, column)
+      // 사용자가 합치기를 껐으면 칸마다 값 (이전 병합은 아래에서 지움)
+      const _keyOf = (row: R) => (state.merge ? this.mergeKeyOf(column, _byColumns, row) : null)
       let _head: HTMLTableCellElement | null = null
       let _headKey: string | null = null
       trs.forEach((tr, i) => {
@@ -1871,6 +1883,18 @@ export class TableView<R = AnyRow> implements View<R> {
         if (_td?.classList.contains('cg-merged')) wrapMergeText(_td)
       })
     })
+  }
+
+  private mergeByColumns(state: ViewState<R>, column: CombGridColumn<R>): CombGridColumn<R>[] {
+    const _by = column.mergeBy === undefined ? [] : Array.isArray(column.mergeBy) ? column.mergeBy : [column.mergeBy]
+    return _by.map((key) => state.columns.find((c) => c.column.key === key)?.column).filter((c): c is CombGridColumn<R> => !!c)
+  }
+
+  /** 이어진 행의 값이 같으면 한 칸으로 합친다. null = 빈 값이라 합치지 않는다 */
+  private mergeKeyOf(column: CombGridColumn<R>, by: CombGridColumn<R>[], row: R): string | null {
+    const _value = cellValue(column, row)
+    if (_value === null || _value === undefined || _value === '') return null
+    return [_value, ...by.map((c) => cellValue(c, row))].map((v) => String(v ?? '')).join('\u0001')
   }
 
   /** 병합으로 숨은 칸이면 그 병합 칸(위쪽 첫 칸) */
@@ -1909,10 +1933,15 @@ export class TableView<R = AnyRow> implements View<R> {
     }
     const _td = _tr.cells[0]
     _td.colSpan = Math.max(1, span)
-    _td.style.height = `${where === 'top' ? this.lineHeights.offsetOf(count) : this.heightBelow()}px`
+    _td.style.height = `${where === 'top' ? this.heightAbove() : this.heightBelow()}px`
     _td.style.setProperty('--cg-pad-line', `${Math.round(this.lineHeights.base)}px`)
     _tr.dataset.rows = String(count)
     return _tr
+  }
+
+  /** 그린 범위 위에 비워 둘 높이 px (늘 그려 두는 고정 행은 뺀다) */
+  private heightAbove(): number {
+    return this.lineHeights.offsetOf(this.virtualWindow.start) - this.lineHeights.offsetOf(this.virtualWindow.frozen)
   }
 
   /** 그린 줄 아래에 남은 높이 px */
@@ -1925,7 +1954,7 @@ export class TableView<R = AnyRow> implements View<R> {
    * 그린 줄의 높이를 재어 빈 줄 높이를 맞추고, 보던 줄이 제자리에 있게 스크롤 자리를 고친다.
    * 짐작보다 낮은 줄이 많아 화면이 덜 찼으면 true (다시 그려야 한다)
    */
-  private measureRows(trs: HTMLTableRowElement[]): boolean {
+  private measureRows(trs: HTMLTableRowElement[], frozen: HTMLTableRowElement[]): boolean {
     const { start: _start, end: _end } = this.virtualWindow
     const _lines = this.lineHeights
     const _tops = trs.map((tr) => tr.offsetTop)
@@ -1939,16 +1968,22 @@ export class TableView<R = AnyRow> implements View<R> {
     const _isReset = _changed * 2 > trs.length || (_isNew && _start === 0)
     if (_isReset) _lines.reset(_lines.count, (_tops[trs.length] - _tops[0]) / trs.length)
     _heights.forEach((h, i) => { if (h > 0) _lines.set(_start + i, h) })
+    let _isTopChanged = false
+    _tops.splice(0, _tops.length, ...frozen.map((tr) => tr.offsetTop), this.padTop?.offsetTop ?? 0)
+    frozen.forEach((_, i) => {
+      const _height = _tops[i + 1] - _tops[i]
+      if (_height <= 0 || (_lines.isMeasured(i) && _lines.heightOf(i) === _height)) return
+      _lines.set(i, _height)
+      _isTopChanged = true
+    })
     // 그린 줄만 다시 쟀으면 빈 줄의 높이는 그대로다. 같은 값도 다시 쓰면 브라우저가 표를 한 번 더 계산한다
-    if (_isReset) {
-      if (this.padTop?.isConnected) this.padTop.cells[0].style.height = `${_lines.offsetOf(_start)}px`
-    }
+    if ((_isReset || _isTopChanged) && this.padTop?.isConnected) this.padTop.cells[0].style.height = `${this.heightAbove()}px`
     if ((_isReset || this.fastScroll.isHeld) && this.padBottom?.isConnected) this.padBottom.cells[0].style.height = `${this.heightBelow()}px`
     const { line: _line, inside: _inside, isEnd: _isEnd } = this.viewAnchor
     const _top = _isEnd ? this.scroll.scrollHeight - this.scroll.clientHeight : _lines.offsetOf(_line) + Math.min(_inside, _lines.heightOf(_line) - 1)
     const _shift = this.scroll.scrollTop - _top
     if (Math.abs(_shift) >= 1) {
-      const _above = _lines.offsetOf(_start) + _shift
+      const _above = this.heightAbove() + _shift
       if (this.fastScroll.isHeld && !_isReset && this.padTop?.isConnected && this.padBottom?.isConnected && _above >= 0 && this.heightBelow() >= _shift) {
         this.viewShift = _shift
         this.padTop.cells[0].style.height = `${_above}px`
@@ -1975,10 +2010,31 @@ export class TableView<R = AnyRow> implements View<R> {
   }
 
   /** 지금 스크롤 위치에서 그릴 줄 범위 [start, end) */
-  private computeWindow(rowCount: number): [number, number] {
-    if (!this.virtualWindow.isOn) return [0, rowCount]
+  private computeWindow(state: ViewState<R>): [start: number, end: number, frozen: number] {
+    const _count = this.lineCount(state)
+    if (!this.virtualWindow.isOn) return [0, _count, 0]
     const [_first, _last] = this.visibleLines()
-    return [Math.max(0, _first - VIRTUAL_OVERSCAN), Math.min(rowCount, _last + 1 + VIRTUAL_OVERSCAN)]
+    const _start = Math.max(0, _first - VIRTUAL_OVERSCAN)
+    const _end = Math.min(_count, _last + 1 + VIRTUAL_OVERSCAN)
+    if (!this.canFreezeRows(state)) return [_start, _end, 0]
+    const _frozen = this.frozenLines(state)
+    // 첫 화면 안에서는 첫 줄부터 그린다: 손잡이를 끌 때 위쪽 행의 경계를 모두 알아야 한다
+    if (_start <= _frozen || this.lineHeights.offsetOf(_start) < this.scroll.clientHeight) return [0, Math.max(_end, _frozen), 0]
+    return [_start, _end, _frozen]
+  }
+
+  /** 늘 그려 둘 고정 행 수. 합친 칸을 가르지 않게 묶음이 끝나는 행까지 */
+  private frozenLines(state: ViewState<R>): number {
+    const _limit = Math.min(state.rows.length, FROZEN_LIMIT)
+    let _count = Math.min(Math.max(0, state.freezeRows), _limit)
+    if (!_count || !state.merge) return _count
+    const _merges = this.resolvedVisible.map((c) => c.column).filter((c) => c.mergeSame && !(state.edit && c.editable)).map((column) => ({ column, by: this.mergeByColumns(state, column) }))
+    const _isJoined = (line: number) => _merges.some(({ column, by }) => {
+      const _key = this.mergeKeyOf(column, by, state.rows[line])
+      return _key !== null && _key === this.mergeKeyOf(column, by, state.rows[line - 1])
+    })
+    while (_count < _limit && _isJoined(_count)) _count++
+    return _count
   }
 
   /** 맨 위에 보이는 줄을 적어 둔다 (그리고 나서 그 줄을 같은 자리에 둔다) */
@@ -2008,8 +2064,8 @@ export class TableView<R = AnyRow> implements View<R> {
       isFar: _isFar,
       label: () => {
         const { state: _state } = this.lastRender!
-        // 묶음 제목 줄이면 그 아래 첫 행
-        const _line = this.visibleLines()[0]
+        // 묶음 제목 줄이면 그 아래 첫 행. 고정한 행이 가린 줄은 뺀다
+        const _line = this.lineHeights.lineAt(this.viewTop() + this.frozenHeight)
         const _row = this.lines ? this.lines.at.slice(_line).find((at) => at >= 0) ?? _state.rows.length - 1 : _line
         const _before = _state.rowNumbers?.offset ?? 0
         return _state.texts.scrollRow.replace('{n}', formatNumber(_before + _row + 1)).replace('{total}', formatNumber(_before + _state.rows.length))
@@ -2026,6 +2082,7 @@ export class TableView<R = AnyRow> implements View<R> {
         return Math.max(0, side < 0 ? _top - this.lineHeights.offsetOf(_start) : this.lineHeights.offsetOf(_end) - _top - this.scroll.clientHeight)
       },
       body: () => this.table.tBodies[0] ?? null,
+      fixed: () => this.frozenRowEls.flatMap((tr) => [...tr.cells]),
       hold: () => {
         this.heldHeight = this.lineHeights.offsetOf(this.lineHeights.count)
         this.heldScroll = this.scroll.scrollHeight
@@ -2035,7 +2092,7 @@ export class TableView<R = AnyRow> implements View<R> {
         this.heldHeight = 0
         this.viewShift = 0
         if (!this.virtualWindow.isOn) return
-        if (this.padTop?.isConnected) this.padTop.cells[0].style.height = `${this.lineHeights.offsetOf(this.virtualWindow.start)}px`
+        if (this.padTop?.isConnected) this.padTop.cells[0].style.height = `${this.heightAbove()}px`
         if (this.padBottom?.isConnected) this.padBottom.cells[0].style.height = `${this.heightBelow()}px`
         if (Math.abs(_top - this.scroll.scrollTop) >= 1) this.scroll.scrollTop = _top
       },
@@ -2063,8 +2120,8 @@ export class TableView<R = AnyRow> implements View<R> {
     // 고치던 칸이 그린 범위 밖으로 나가면 먼저 확정한다 (확정하면 그리드가 다시 그린다)
     if (this.editing && !this.editing.done) {
       const _line = this.lineOfRow(Number((this.editing.td.parentElement as HTMLElement).dataset.row))
-      const [_start, _end] = this.computeWindow(this.lineCount(_last.state))
-      if (_line < _start || _line >= _end) { this.finishEdit(true, null, false); return }
+      const [_start, _end, _frozen] = this.computeWindow(_last.state)
+      if (_line >= _frozen && (_line < _start || _line >= _end)) { this.finishEdit(true, null, false); return }
     }
     const _focus = this.captureFocus()
     this.isRelocating = true
@@ -2076,6 +2133,7 @@ export class TableView<R = AnyRow> implements View<R> {
     this.picker.paint()
     this.restoreFocus(_focus)
     this.layoutFreeze()
+    this.layoutRowFreeze()
     this.handlers.rendered()
   }
 
@@ -2102,12 +2160,13 @@ export class TableView<R = AnyRow> implements View<R> {
   private scrollToRow(index: number): void {
     this.fastScroll.release()
     const _line = this.lineOfRow(index)
+    if (_line < this.rowsShown) return // 고정한 행은 늘 보인다
     const _rowHeight = this.lineHeights.heightOf(_line)
     const _headHeight = this.table.tHead?.offsetHeight ?? 0
     const _offset = this.lineHeights.offsetOf(_line)
     const _top = this.scroll.scrollTop
     const _view = this.scroll.clientHeight - _headHeight
-    if (_offset < _top) this.scroll.scrollTop = _offset
+    if (_offset < _top + this.frozenHeight) this.scroll.scrollTop = _offset - this.frozenHeight
     else if (_offset + _rowHeight > _top + _view) this.scroll.scrollTop = _offset + _rowHeight - _view
   }
 
@@ -2200,6 +2259,11 @@ export class TableView<R = AnyRow> implements View<R> {
     return this.table.querySelector<HTMLTableCellElement>('td.cg-td[tabindex="0"]')
   }
 
+  /** 그리드의 폭이 width보다 좁은지 (안 보이는 동안은 false) */
+  isNarrowerThan(width: number): boolean {
+    return this.wrap.clientWidth > 0 && this.wrap.clientWidth < width
+  }
+
   /**
    * 범위 상태 줄 (rangeSummary): 두 칸 이상 고르면 표 아래에 "개수 n · 합계 x · 평균 y" (엑셀 상태 줄처럼).
    * 개수 = 빈 칸이 아닌 칸, 합계·평균 = 숫자 칸만(원래 값 기준). 가상 스크롤이라도 데이터로 센다
@@ -2216,6 +2280,10 @@ export class TableView<R = AnyRow> implements View<R> {
     const [_rowMin, _rowMax] = [Math.min(..._rows), Math.max(..._rows)]
     const [_colMin, _colMax] = [Math.min(..._cols), Math.max(..._cols)]
     if (_rowMin === _rowMax && _colMin === _colMax) { this.status.hidden = true; return }
+    // 스크롤할 때마다 부른다: 같은 범위면 다시 세지 않는다. visible은 render()마다 새 배열이라 값을 바꾸고 다시 그리면 다시 센다
+    const _range = [_rowMin, _rowMax, _colMin, _colMax].join()
+    if (this.counted?.rows === _state.rows && this.counted.visible === _visible && this.counted.range === _range) { this.status.hidden = false; return }
+    this.counted = { rows: _state.rows, visible: _visible, range: _range }
     let _count = 0
     const _numbers: number[] = []
     for (let r = _rowMin; r <= _rowMax; r++) {
@@ -3553,27 +3621,38 @@ export class TableView<R = AnyRow> implements View<R> {
     return _ends
   }
 
-  /** 표 왼쪽 바깥에 width px만큼 보이는 자리가 있는지 (화면 끝이나 넘친 것을 자르는 바깥 상자까지) */
-  private hasRoomOnLeft(width: number): boolean {
+  /** 표 왼쪽 바깥에 보이는 자리 px (화면 끝이나 넘친 것을 자르는 바깥 상자까지) */
+  private roomOnLeft(): number {
     const _left = this.wrap.getBoundingClientRect().left
+    let _room = _left
     for (let _box = this.wrap.parentElement; _box && _box !== document.body; _box = _box.parentElement) {
-      if (getComputedStyle(_box).overflowX !== 'visible' && _left - _box.getBoundingClientRect().left < width) return false
+      if (getComputedStyle(_box).overflowX !== 'visible') _room = Math.min(_room, _left - _box.getBoundingClientRect().left)
     }
-    return _left >= width
+    return _room
+  }
+
+  /** 고정 행을 고를 때 쓰는, 첫 줄부터 이어진 행 (가상 스크롤로 멀리 내려가 있으면 고정해 둔 행만) */
+  private topRows(): HTMLTableRowElement[] {
+    const { isOn: _isOn, start: _start, frozen: _frozen } = this.virtualWindow
+    return _isOn && _start > 0 ? this.bodyRows().slice(0, _frozen) : this.bodyRows()
+  }
+
+  /** 지금 행을 고정할 수 있는지. 행 묶음 중에는 사이에 묶음 제목이 끼어 "위 n행"이 이어지지 않는다 */
+  private canFreezeRows(state: ViewState<R>): boolean {
+    return state.rowFreezable && !state.groups && this.scroll.classList.contains('cg-scroll-y') && !this.isCardMode && !this.wrap.classList.contains('cg-table-hidden')
   }
 
   /**
    * 행 고정 배치: 위 n개 행의 칸에 position:sticky + top(머리글 높이 + 앞 행 높이 합).
    * - 표 안 세로 스크롤(height·maxHeight)일 때만 붙어 있을 수 있다. 페이지 스크롤이면 손잡이도 숨긴다
-   * - 가상 스크롤 중에는 위 행이 DOM에서 빠지므로 끈다
+   * - 가상 스크롤 중에도 고정한 행은 늘 그려 둔다 (computeWindow)
    * - 고정 높이가 표 높이를 넘으면 나머지를 볼 수 있게 들어가는 만큼만 고정한다(설정은 그대로)
    */
   private layoutRowFreeze(): void {
     const _state = this.lastRender?.state
-    // 행 묶음 중에도 끈다: 사이에 묶음 제목이 끼어 "위 n행"이 이어지지 않는다
-    const _usable = !!_state?.rowFreezable && !_state.groups && this.scroll.classList.contains('cg-scroll-y') && !this.virtualWindow.isOn && !this.isCardMode && !this.wrap.classList.contains('cg-table-hidden')
+    const _usable = !!_state && this.canFreezeRows(_state)
     this.rowBar.hidden = !_usable
-    const _rows = _usable && this.rowsWanted > 0 ? this.bodyRows() : []
+    const _rows = _usable && this.rowsWanted > 0 ? this.topRows() : []
     const _headHeight = this.table.tHead?.offsetHeight ?? 0
     // 합친 칸을 가르지 않게 묶음이 끝나는 행까지. 넘치면 묶음 단위로 줄인다
     const _ends = _rows.length ? this.mergeEnds(_rows) : [0]
@@ -3606,6 +3685,7 @@ export class TableView<R = AnyRow> implements View<R> {
       _top += _heights[i]
     })
     this.frozenRowEls = _frozen
+    this.frozenHeight = _top - _headHeight
     this.table.classList.toggle('cg-has-frozen-rows', _count > 0)
     // 합친 칸 글자 따라오기가 붙을 높이: 머리글 + 고정 행
     this.scroll.style.setProperty('--cg-sticky-top', `${Math.floor(_top)}px`)
@@ -3613,7 +3693,12 @@ export class TableView<R = AnyRow> implements View<R> {
     this.scroll.style.setProperty('--cg-head-height', `${_headHeight}px`)
     this.scroll.style.setProperty('--cg-foot-height', `${_state && this.isFootSticky(_state) ? this.table.tFoot?.offsetHeight ?? 0 : 0}px`)
     if (!_usable) return
-    this.rowBar.classList.toggle('cg-row-inside', !this.hasRoomOnLeft(this.rowHandle.offsetWidth))
+    // 왼쪽 자리가 손잡이보다 좁으면 손잡이를 줄여 바깥에 둔다. 안쪽에 두면 첫 칸을 가린다
+    this.rowBar.style.removeProperty('--cg-handle')
+    const _outside = this.roomOnLeft()
+    const _width = this.rowHandle.offsetWidth
+    if (_outside < _width && _outside >= ROW_HANDLE_MIN) this.rowBar.style.setProperty('--cg-handle', `${(parseFloat(getComputedStyle(this.rowBar).getPropertyValue('--cg-handle')) || _width / 0.62) * _outside / _width}px`)
+    this.rowBar.classList.toggle('cg-row-inside', _outside < Math.min(_width, ROW_HANDLE_MIN))
     // 파란 세로줄·손잡이: 표 상자 왼쪽, 머리글 아래부터 고정 행 높이만큼 (고정 행은 스크롤해도 그 자리라 줄도 그대로)
     this.rowBar.style.top = `${this.scroll.offsetTop + _headHeight}px`
     this.rowTrack.style.height = `${_top - _headHeight}px`
@@ -3634,8 +3719,8 @@ export class TableView<R = AnyRow> implements View<R> {
       if (event.button !== 0) return
       event.preventDefault()
       _button.focus()
-      const _rows = this.bodyRows()
-      if (!_rows.length) return
+      const _rows = this.topRows()
+      if (!_rows.length && !this.lastRender?.state.rows.length) return
       const _box = this.scroll.getBoundingClientRect()
       const _scrollTop = this.scroll.scrollTop
       const _startCount = this.rowsShown
@@ -3698,8 +3783,8 @@ export class TableView<R = AnyRow> implements View<R> {
     })
     _button.addEventListener('keydown', (event) => {
       let _next: number | null = null
-      if (event.key === 'ArrowDown') _next = this.mergeEnds(this.bodyRows()).find((n) => n > this.rowsShown) ?? this.rowsShown
-      else if (event.key === 'ArrowUp') _next = this.mergeEnds(this.bodyRows()).filter((n) => n < this.rowsShown).pop() ?? 0
+      if (event.key === 'ArrowDown') _next = this.mergeEnds(this.topRows()).find((n) => n > this.rowsShown) ?? Math.min(this.rowsShown + 1, this.lastRender?.state.rows.length ?? 0)
+      else if (event.key === 'ArrowUp') _next = this.mergeEnds(this.topRows()).filter((n) => n < this.rowsShown).pop() ?? 0
       else if (event.key === 'Home') _next = 0
       if (_next === null) return
       event.preventDefault()
@@ -3962,10 +4047,10 @@ export class TableView<R = AnyRow> implements View<R> {
       const _line = this.lineOfRow(_index)
       const _place = (): number => {
         const _tr = _find()
-        const _view = scroll.clientHeight - (this.table.tHead?.offsetHeight ?? 0) - (parseFloat(scroll.style.getPropertyValue('--cg-foot-height')) || 0)
-        const _top = this.virtualWindow.isOn ? this.lineHeights.offsetOf(_line) : (_tr?.offsetTop ?? 0) - (this.table.tHead?.offsetHeight ?? 0)
+        const _view = scroll.clientHeight - (this.table.tHead?.offsetHeight ?? 0) - this.frozenHeight - (parseFloat(scroll.style.getPropertyValue('--cg-foot-height')) || 0)
+        const _top = (this.virtualWindow.isOn ? this.lineHeights.offsetOf(_line) : (_tr?.offsetTop ?? 0) - (this.table.tHead?.offsetHeight ?? 0)) - this.frozenHeight
         const _height = this.virtualWindow.isOn ? this.lineHeights.heightOf(_line) : _tr?.offsetHeight ?? 0
-        if (_top < scroll.scrollTop || _top + _height > scroll.scrollTop + _view) scroll.scrollTop = Math.max(0, _top - Math.max(0, (_view - _height) / 3))
+        if (_line >= this.rowsShown && (_top < scroll.scrollTop || _top + _height > scroll.scrollTop + _view)) scroll.scrollTop = Math.max(0, _top - Math.max(0, (_view - _height) / 3))
         return _height
       }
       const _before = scroll.scrollTop

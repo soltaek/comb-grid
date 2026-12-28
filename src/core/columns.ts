@@ -134,7 +134,7 @@ export function normalizeSettings(raw: unknown): GridSettings | null {
   const _wideView = _viewOf(_object.wideView)
   if (_view) _result.view = _view
   if (_wideView) _result.wideView = _wideView
-  if (typeof _object.pageSize === 'number' && Number.isInteger(_object.pageSize) && _object.pageSize > 0) _result.pageSize = _object.pageSize
+  if (typeof _object.pageSize === 'number' && Number.isInteger(_object.pageSize) && _object.pageSize >= 0) _result.pageSize = _object.pageSize
   if (_object.pagingStyle === 'block' || _object.pagingStyle === 'slide' || _object.pagingStyle === 'ellipsis') _result.pagingStyle = _object.pagingStyle
   if (typeof _object.filterRow === 'boolean') _result.filterRow = _object.filterRow
   if (typeof _object.floatingHeader === 'boolean') _result.floatingHeader = _object.floatingHeader

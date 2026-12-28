@@ -181,6 +181,7 @@ export const zh: CombGridLocale = {
     scrollPage: `整页`,
     scrollInner: `表格内（适应屏幕高度）`,
     rowFreezeNeedsInner: `将滚动设为“表格内”后即可冻结行。`,
+    pageScrollTooMany: `超过 {n} 行的表格只能在表格内滚动。`,
     viewSummaryPosition: `合计行位置`,
     summaryStick: `固定在底部`,
     summaryEnd: `表格末尾`,
@@ -288,6 +289,7 @@ export const zh: CombGridLocale = {
     pagerPage: '第 {n} 页',
     pagerSize: '每页',
     pagerSizeOption: '{n} 行',
+    pagerSizeAll: '全部',
     pagerTotal: '共 {n} 条',
     pagerOver: '{n} 条以上',
     pagerTooMany: '结果过多，请缩小查询条件。',
@@ -458,6 +460,7 @@ export const zh: CombGridLocale = {
     confirmOk: '确定',
     confirmCancel: '取消',
     buttonColumn: '操作',
+    selectionColumn: '选择',
     // 输入检查
     required: '必填项',
     notNumber: '不是数字',

@@ -15,6 +15,13 @@ export function numberOf<R>(column: CombGridColumn<R>, row: R): number | null {
   return toNumber(_raw !== undefined ? _raw : cellValue(column, row))
 }
 
+/** 합계와 평균에 넣을 숫자. summaryText: false면 글자로 적힌 숫자는 null */
+export function summaryNumberOf<R>(column: CombGridColumn<R>, row: R): number | null {
+  if (column.summaryText !== false) return numberOf(column, row)
+  const _raw = (row as Record<string, unknown> | null)?.[column.key]
+  return typeof (_raw !== undefined ? _raw : cellValue(column, row)) === 'string' ? null : numberOf(column, row)
+}
+
 /** 값 → 숫자. 글자는 쉼표를 빼고 읽고, 숫자가 아니면 null */
 export function toNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
@@ -34,7 +41,7 @@ export function summarize<R = AnyRow>(column: CombGridColumn<R>, rows: R[]): unk
   if (_kind === 'count') return rows.filter((r) => !isBlank(cellValue(column, r))).length
   const _isRange = _kind === 'min' || _kind === 'max'
   // 날짜 칸은 "20261225"처럼 숫자로 읽히는 글자라도 날짜로 본다
-  const _numbers = _isRange && isDateColumn(column) ? [] : rows.map((r) => numberOf(column, r)).filter((n): n is number => n !== null)
+  const _numbers = _isRange && isDateColumn(column) ? [] : rows.map((r) => summaryNumberOf(column, r)).filter((n): n is number => n !== null)
   if (_isRange) {
     if (_numbers.length) return _numbers.reduce((a, b) => (_kind === 'min' ? Math.min(a, b) : Math.max(a, b)))
     // 날짜처럼 글자로 크기를 비교하는 칸 (YYYY-MM-DD)
