@@ -8,7 +8,7 @@
  *     plugins: [edit({ rowEdit: true, columnAdd: true, onSave: (changes) => api.save(changes) })],
  *   })
  *
- * - 툴바에 [편집 모드] 버튼이 생긴다. 켜면 셀을 한 번 눌러 고치고, 표 위에 긴 입력창이 나온다. 고친 것은 [저장]까지 모은다
+ * - 툴바에 [편집 모드] 버튼이 생긴다. 켜면 셀을 한 번 눌러 고치고, 툴바 위에 편집 줄(긴 입력창과 [저장] [취소])이 나온다. 고친 것은 [저장]까지 모은다
  * - 어느 컬럼을 고칠 수 있는지는 본체와 같이 컬럼의 editable로 정한다. 플러그인을 넣지 않은 표는 본체의 간단한 편집 그대로다
  * - 코드로 켜고 끄고 저장하려면 editOf(grid)
  * - 본체(src/의 나머지)는 이 폴더를 import하지 않는다 (test/model.test.mjs가 검사)
@@ -44,8 +44,8 @@ export interface EditControl {
   getAddedColumns(): AddedColumn[]
   /** 저장해 둔 목록으로 바꾼다 (onAddedColumnsChange는 부르지 않는다) */
   setAddedColumns(columns: AddedColumn[]): void
-  /** 컬럼을 더하고 키를 돌려준다. after = 이 컬럼 바로 뒤 (기본: 보이는 마지막 컬럼 뒤). 키를 안 주면 col1, col2 … */
-  addColumn(column: { title: string; type?: AddedColumnType; key?: string; after?: string }): string
+  /** 컬럼을 더하고 키를 돌려준다. after = 이 컬럼 바로 뒤 (null이면 맨 앞, 기본은 보이는 마지막 컬럼 뒤). 키를 안 주면 col1, col2 … */
+  addColumn(column: { title: string; type?: AddedColumnType; key?: string; after?: string | null }): string
   /** 더한 컬럼의 이름을 바꾼다. 개발자가 정한 컬럼이면 false */
   renameColumn(key: string, title: string): boolean
   /** 더한 컬럼을 지운다. 행에 적은 값은 행에 그대로 남는다. 개발자가 정한 컬럼이면 false */

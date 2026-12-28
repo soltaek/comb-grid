@@ -21,6 +21,8 @@ export interface Inner<R = AnyRow> {
   cellAnchor: CellAddress | null
   arrangedRows: R[]
   filteredRows: R[]
+  /** 행 묶음 (묶지 않았으면 null) */
+  grouped: unknown
   isDestroyed: boolean
   rowKeyOf(row: R): string
   canEdit(row: R, column: CombGridColumn<R>): boolean
@@ -29,7 +31,7 @@ export interface Inner<R = AnyRow> {
   expand(columns: CombGridColumn<R>[]): CombGridColumn<R>[]
   saveSettings(settings: GridSettings): void
   changeSort(sort: SortItem[]): void
-  addRowsBelow(keys: string[], isCopy: boolean): R[]
+  addRowsNear(keys: string[], place: 'below' | 'above' | 'copy'): R[]
   applyRows(next: R[], reason: RowsChangeReason, before?: R[], moved?: Map<string, string>): void
   checkRows(rows: R[]): CellError[]
   rowsInOrder(): R[]

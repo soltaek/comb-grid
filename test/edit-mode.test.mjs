@@ -32,7 +32,8 @@ function make(options = {}, editOptions = {}) {
   const _plugins = editOptions ? [edit({ onSave: () => {}, onModeChange: (on) => _log.push(on), ...editOptions })] : []
   const _grid = new CombGrid(_host, { rowKey: 'id', settings: false, rows: ROWS(), columns: COLUMNS, plugins: _plugins, ...options })
   _grids.push(_grid)
-  const _buttons = () => [..._host.querySelectorAll('.cg-edit-bar:not([hidden]) button:not([hidden])')]
+  const _in = (box) => [..._host.querySelectorAll(`${box}:not([hidden]) button[data-edit]:not([hidden])`)]
+  const _buttons = () => [..._in('.cg-edit-bar'), ..._in('.cg-edit-panel')]
   const _button = (name) => _buttons().find((b) => b.dataset.edit === name)
   return {
     host: _host, grid: _grid, log: _log, mode: editOf(_grid), button: _button,
@@ -148,6 +149,74 @@ test('지운 행도 저장까지 모은다: onRowsRemove를 부르지 않는다'
   assert.equal(_calls, 0)
   await mode.save()
   assert.deepEqual(_saved[0].removed.map((r) => r.rowKey), ['a'])
+})
+
+test('자리: 켜고 끄는 버튼은 툴바의 아이콘 버튼, 나머지와 긴 입력창은 툴바 위의 한 줄', () => {
+  const { host, mode, button, line } = make({ toolbar: ['settings'] })
+  const _panel = host.querySelector('.cg-edit-panel')
+  assert.equal(_panel.hidden, true)
+  assert.equal(button('mode').closest('.cg-view-bar') !== null, true)
+  assert.ok(button('mode').classList.contains('cg-tool'))
+  mode.start()
+  assert.equal(_panel.hidden, false)
+  for (const _el of [button('save'), button('cancel'), line()]) assert.equal(_el.closest('.cg-edit-panel'), _panel)
+  assert.ok(_panel.compareDocumentPosition(host.querySelector('.cg-view-bar')) & Node.DOCUMENT_POSITION_FOLLOWING, '툴바보다 위')
+  assert.equal(host.querySelector('.cg-view-bar').nextElementSibling.className.includes('cg-edit'), false, '툴바와 표 사이에는 없다')
+})
+
+test('고른 행만 고칠 수 있는 칸을 보인다. 고칠 수 없는 셀이면 긴 입력창에 자물쇠', () => {
+  const _columns = [{ key: 'id', title: '번호' }, { key: 'name', title: '이름', editable: (row) => row.id !== 'b' }, { key: 'state', title: '상태', editable: true, editor: 'select', options: ['가', '나'] }]
+  const { host, grid, mode, line } = make({ columns: _columns })
+  const _rows = () => [...host.querySelectorAll('tr.cg-edit-row')].map((tr) => tr.dataset.key).join()
+  const _isLocked = () => line().classList.contains('cg-edit-line-locked')
+  grid.focusCell({ rowKey: 'a', colKey: 'name' })
+  assert.equal(_rows(), '', '꺼져 있으면 없다')
+  mode.start()
+  grid.focusCell({ rowKey: 'a', colKey: 'name' })
+  assert.equal(_rows(), 'a')
+  assert.equal(_isLocked(), false)
+  grid.focusCell({ rowKey: 'a', colKey: 'id' })
+  assert.equal(_isLocked(), true)
+  grid.focusCell({ rowKey: 'b', colKey: 'name' })
+  assert.equal(_rows(), 'b')
+  assert.equal(_isLocked(), true, '행에 따라 막은 셀')
+  assert.equal(host.querySelectorAll('tr.cg-edit-row .cg-editable').length, 1)
+  grid.focusCell({ rowKey: 'b', colKey: 'state' })
+  assert.equal(_isLocked(), false, '목록은 셀에서 고를 수 있다')
+  grid.render()
+  assert.equal(_rows(), 'b', '다시 그려도')
+  mode.stop()
+  assert.equal(_rows(), '')
+})
+
+test('필수 별은 이름 앞에, 켜져 있을 때만', () => {
+  const { host, mode } = make()
+  const _head = () => host.querySelector('th.cg-required')
+  assert.equal(_head(), null)
+  mode.start()
+  assert.ok(_head().textContent.startsWith('이름'), '글자에는 섞이지 않는다')
+  assert.equal(_head().firstElementChild.className, 'cg-required-mark')
+  assert.equal(_head().firstChild, _head().firstElementChild)
+})
+
+test('행의 삭제 버튼은 켜져 있을 때만 지운다. 개발자가 만든 동작은 막지 않는다', async () => {
+  const _columns = [...COLUMNS, { key: 'remove', title: '삭제', type: 'button', buttons: [{ name: 'remove', text: '삭제' }] }]
+  const { host, mode, names } = make({ columns: _columns })
+  const _press = (el) => el.querySelector('tr[data-key="b"] [data-cg-button="remove"]').click()
+  _press(host)
+  await wait()
+  assert.equal(names(), '가,나,다')
+  assert.ok(host.querySelector('.cg-remove-off'))
+  mode.start()
+  assert.equal(host.querySelector('.cg-remove-off'), null)
+  _press(host)
+  await wait()
+  assert.equal(names(), '가,다')
+  let _calls = 0
+  const _own = make({ columns: _columns, actions: { remove: () => { _calls++ } } })
+  _press(_own.host)
+  await wait()
+  assert.equal(_calls, 1)
 })
 
 test('저장하는 동안 고칠 수 없고 두 번 눌러도 한 번만', async () => {
@@ -441,6 +510,10 @@ test('행 번호 메뉴의 추가, 복제, 삭제는 켠 동안만', () => {
   _menu().find((b) => b.textContent === '아래에 행 추가').click()
   assert.equal(names(), '가,나,,다')
   grid.undo()
+  _menu().find((b) => b.textContent === '위에 행 추가').click()
+  assert.equal(names(), '가,,나,다')
+  assert.equal(grid.getActiveCell().rowKey, grid.getRows()[1].id, '새 행의 첫 고칠 칸으로')
+  grid.undo()
   _menu().find((b) => b.textContent === '행 삭제 (1행)').click()
   assert.equal(names(), '가,다')
 })
@@ -509,6 +582,150 @@ test('긴 입력창: Alt+Enter로 줄을 바꾸면 늘어나고, 다른 곳을 �
   lineInput().focus()
   key(lineInput(), 'Enter', { altKey: true })
   assert.equal(lineInput().value, '1', '숫자 칸은 줄을 바꾸지 않는다')
+})
+
+test('한글을 조합하는 중의 Alt+Enter: 글자를 마무리한 뒤 한 번만 바꾼다', async () => {
+  const { grid, mode, td, editor, lineInput } = make()
+  const _compose = (target, type) => target.dispatchEvent(new Event(type, { bubbles: true }))
+  const _composing = { altKey: true, isComposing: true, code: 'Enter' }
+  mode.start()
+  // 입력기가 조합을 끝내고 같은 키를 다시 보내는 경우, 보내지 않는 경우
+  for (const _isAgain of [true, false]) {
+    grid.focusCell({ rowKey: 'a', colKey: 'name' })
+    lineInput().focus()
+    lineInput().setSelectionRange(1, 1)
+    _compose(lineInput(), 'compositionstart')
+    key(lineInput(), 'Process', _composing)
+    assert.equal(lineInput().value, '가', '조합 중에는 값을 건드리지 않는다')
+    _compose(lineInput(), 'compositionend')
+    if (_isAgain) key(lineInput(), 'Enter', { altKey: true })
+    await wait(80)
+    assert.equal(lineInput().value, '가\n')
+    key(lineInput(), 'Escape')
+  }
+  // 셀 편집창에서, 조합이 저절로 끝나지 않을 때
+  click(td(0, 1))
+  editor().setSelectionRange(1, 1)
+  _compose(editor(), 'compositionstart')
+  key(editor(), 'Process', _composing)
+  await wait(180)
+  assert.equal(editor().value, '가\n')
+  key(editor(), 'Escape')
+})
+
+test('줄바꿈이 있는 값은 셀에서도 줄을 나눈다. 한 줄로 자르는 셀은 그대로', () => {
+  const _rows = [{ id: 'a', name: '가\n나', qty: 1 }, { id: 'b', name: '다', qty: 2 }]
+  const _breaks = (cellText) => {
+    const { td } = make({ rows: _rows, defaultAppearance: { cellText } })
+    return [0, 1].map((r) => !!td(r, 1).querySelector('.cg-breaks') || td(r, 1).classList.contains('cg-breaks'))
+  }
+  assert.deepEqual(_breaks('wrap'), [true, false])
+  assert.deepEqual(_breaks('clip'), [false, false])
+})
+
+test('긴 입력창의 아이콘: 줄바꿈은 글자 셀이면 늘, 나머지는 치는 동안에만', () => {
+  const { host, grid, mode, names, lineInput } = make()
+  const _tool = (name) => host.querySelector(`.cg-edit-line-tool[data-line="${name}"]`)
+  const _tools = () => ({ hidden: host.querySelector('.cg-edit-line-tools').hidden || _tool('lineApply').hidden })
+  mode.start()
+  grid.focusCell({ rowKey: 'a', colKey: 'id' })
+  assert.equal(host.querySelector('.cg-edit-line-tools').hidden, true, '고칠 수 없는 셀')
+  grid.focusCell({ rowKey: 'a', colKey: 'name' })
+  assert.equal(_tools().hidden, true)
+  assert.equal(_tool('lineBreak').hidden, false)
+  _tool('lineBreak').click()
+  assert.equal(lineInput().value, '가\n', '고르기만 한 셀에서 누르면 입력을 시작한다')
+  assert.equal(document.activeElement, lineInput())
+  key(lineInput(), 'Escape')
+  lineInput().focus()
+  assert.equal(_tools().hidden, false)
+  assert.match(_tool('lineBreak').title, /Alt\+Enter/)
+  lineInput().setSelectionRange(1, 1)
+  _tool('lineBreak').click()
+  assert.equal(lineInput().value, '가\n')
+  _tool('lineUndo').click()
+  assert.equal(names(), '가,나,다')
+  assert.equal(_tools().hidden, true)
+  lineInput().focus()
+  typed(lineInput(), '확정')
+  _tool('lineApply').click()
+  assert.equal(names(), '확정,나,다')
+  assert.deepEqual(grid.getActiveCell(), { rowKey: 'a', colKey: 'name' }, '아이콘은 셀을 옮기지 않는다')
+  grid.focusCell({ rowKey: 'a', colKey: 'qty' })
+  lineInput().focus()
+  assert.equal(_tool('lineBreak').hidden, true)
+  assert.equal(_tool('lineApply').hidden, false)
+})
+
+test('긴 입력창의 아이콘: 셀 편집창에서 치는 동안에도 쓴다', () => {
+  const { host, mode, names, td, editor } = make()
+  const _tool = (name) => host.querySelector(`.cg-edit-line-tool[data-line="${name}"]`)
+  mode.start()
+  click(td(0, 1))
+  typed(editor(), '버릴 글')
+  _tool('lineUndo').click()
+  assert.equal(names(), '가,나,다')
+  assert.equal(_tool('lineApply').hidden, true)
+  click(td(0, 1))
+  typed(editor(), '넣을 글')
+  _tool('lineApply').click()
+  assert.equal(names(), '넣을 글,나,다')
+})
+
+test('[행 추가]에 올리면 들어갈 자리를 알린다', () => {
+  const { host, grid, mode } = make({}, { rowEdit: true })
+  const _button = () => host.querySelector('[data-edit="addRow"]')
+  const _tip = () => host.querySelector('.cg-add-tip')?.textContent ?? null
+  const _over = () => _button().dispatchEvent(new Event('pointerenter'))
+  const _out = () => _button().dispatchEvent(new Event('pointerleave'))
+  mode.start()
+  _over()
+  assert.equal(_tip(), '맨 끝에 추가')
+  _out()
+  assert.equal(_tip(), null)
+  grid.focusCell({ rowKey: 'b', colKey: 'name' })
+  _over()
+  assert.equal(_tip(), '2행 아래에 추가')
+  _button().click()
+  assert.equal(grid.getRows().findIndex((r) => !['a', 'b', 'c'].includes(r.id)), 2)
+  assert.equal(_tip(), '3행 아래에 추가', '새 행이 다음 기준')
+  mode.cancel()
+  mode.stop()
+  assert.equal(_tip(), null, '끄면 사라진다')
+})
+
+test('[행 추가]의 기준은 마지막에 누른 셀이나 고른 행', () => {
+  const { host, grid, mode, td } = make({}, { rowEdit: true })
+  const _place = () => {
+    const _button = host.querySelector('[data-edit="addRow"]')
+    _button.dispatchEvent(new Event('pointerenter'))
+    const _text = host.querySelector('.cg-add-tip').textContent
+    _button.dispatchEvent(new Event('pointerleave'))
+    return _text
+  }
+  mode.start()
+  grid.focusCell({ rowKey: 'c', colKey: 'name' })
+  grid.setPickedRows(['a'])
+  assert.equal(_place(), '1행 아래에 추가')
+  grid.focusCell({ rowKey: 'b', colKey: 'name' })
+  assert.deepEqual(grid.getPickedRows(), ['a'], '고른 행은 그대로')
+  assert.equal(_place(), '2행 아래에 추가')
+  grid.setPickedRows(['a', 'c'])
+  assert.equal(_place(), '3행 아래에 추가')
+  grid.setPickedRows(['a'])
+  assert.equal(_place(), '1행 아래에 추가', '하나를 빼면 남은 행')
+  td(1, 1).dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  assert.equal(_place(), '2행 아래에 추가', '지금 셀을 다시 눌러도 셀을 따른다')
+})
+
+test('[행 추가]: 정렬한 표에서는 행 번호를 대지 않는다', () => {
+  const { host, grid, mode } = make({ sortMode: 'client', defaultSort: [{ key: 'name', direction: 'desc' }] }, { rowEdit: true })
+  mode.start()
+  grid.setSort?.([{ key: 'name', direction: 'desc' }])
+  assert.ok(grid.getSort().length, '정렬된 표')
+  grid.focusCell({ rowKey: 'b', colKey: 'name' })
+  host.querySelector('[data-edit="addRow"]').dispatchEvent(new Event('pointerenter'))
+  assert.equal(host.querySelector('.cg-add-tip').textContent, '정렬이나 묶음에 맞는 자리에 추가')
 })
 
 test('긴 입력창에서 고치던 채로 저장과 끄기: 값이 들어간다', async () => {

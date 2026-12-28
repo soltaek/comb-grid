@@ -12,7 +12,7 @@ import { toXlsx } from './core/xlsx.js'
 import { groupPath, groupRuns, moveItem, moveRun } from './core/columnOrder.js'
 import { buildTreeIndex, descendantKeys, flattenTree, withAncestors, type TreeIndex } from './core/tree.js'
 import { arrangeGroups, groupedRows, groupMarks, groupRows, MAX_ROW_GROUPS, rowGroupKey, unitOfRow, type GroupedPage, type RowGroup } from './core/rowGroup.js'
-import { appearanceVars, FONT_SIZES, fontSizePx, normalizeAppearance, PRESET_LIMIT, saveAppearance, subscribeAppearance, THEMES, type Appearance, type AppearancePreset, type PickableTool, type SharedAppearance, type TableAppearance } from './core/appearance.js'
+import { appearanceVars, FONT_SIZES, fontSizePx, normalizeAppearance, orderTools, PRESET_LIMIT, saveAppearance, subscribeAppearance, THEMES, type Appearance, type AppearancePreset, type PickableTool, type ToolSlot, type SharedAppearance, type TableAppearance } from './core/appearance.js'
 import { layerAppearance, patchTableAppearance, presetName, presetsOf, sharedFrom, tableFromValues } from './core/layers.js'
 import { searchRows } from './core/search.js'
 import type { SearchView } from './view/SearchBox.js'
@@ -929,14 +929,16 @@ export class CombGrid<R = AnyRow> {
     return keys.flatMap((k) => _rows.get(k) ?? [])
   }
 
-  /** 고른 행 바로 아래에 새 행 하나나 고른 행의 복사본을 넣는다 (되돌리기 한 번에). 복사본은 키만 새로 받는다. 편집 모드가 쓴다 */
-  protected addRowsBelow(keys: string[], isCopy: boolean): R[] {
+  /** 고른 행 바로 아래(위)에 새 행 하나나, 아래에 고른 행의 복사본을 넣는다 (되돌리기 한 번에). 복사본은 키만 새로 받는다. 편집 모드가 쓴다 */
+  protected addRowsNear(keys: string[], place: 'below' | 'above' | 'copy'): R[] {
     const _rows = [...(this.options.rows ?? [])]
     const _picked = new Set(keys)
-    const _at = _rows.reduce((last, r, i) => (_picked.has(this.rowKeyOf(r)) ? i + 1 : last), 0) || _rows.length
+    const _isCopy = place === 'copy'
+    const _first = place === 'above' ? _rows.findIndex((r) => _picked.has(this.rowKeyOf(r))) : -1
+    const _at = _first >= 0 ? _first : _rows.reduce((last, r, i) => (_picked.has(this.rowKeyOf(r)) ? i + 1 : last), 0) || _rows.length
     const _used = new Set(_rows.map(this.rowKeyOf))
     const _new: R[] = []
-    for (const _source of isCopy ? this.rowsOf(keys) : [null]) {
+    for (const _source of _isCopy ? this.rowsOf(keys) : [null]) {
       const _blank = this.tryBuildNewRow(_used)
       if (!_blank) throw new Error('CombGrid: createRow option is required when rowKey is a function')
       const _keyField = this.options.rowKey as keyof R
@@ -1744,6 +1746,7 @@ export class CombGrid<R = AnyRow> {
             // 보기 단추가 늘 나오는 그리드에는 "넓은 화면에서도 카드 단추" 줄이 필요 없다
             hasViews: !!this.viewSet,
             tools: () => this.pickableTools(),
+            orderedTools: (order) => this.orderedTools(order),
             listedTools: [...(this.options.search ? ['search' as const] : []), ...this.listedTools()],
             hasToolbar: this.listedTools().length > 0 || !!this.options.toolbarStart || !!this.options.search,
             fallback: {
@@ -1982,10 +1985,11 @@ export class CombGrid<R = AnyRow> {
 
   /**
    * 사용자가 고를 수 있는 단추: 개발자가 적은 것 + 필터·한 줄로·컬럼·행 이동 (보는 방법만 바꾸는 것이라 늘 됨).
-   * 엑셀·CSV는 일부러 뺀 화면이 있을 수 있어 개발자가 적었을 때만. 툴바가 없는 표는 없음
+   * 엑셀·CSV는 일부러 뺀 화면이 있을 수 있어 개발자가 적었을 때만. 단 엑셀을 적었으면 CSV도 고를 수 있다(처음에는 꺼짐).
+   * 파일을 서버가 만드는 표(onExport)는 CSV를 못 만들 수 있어 빼고 둔다. 툴바가 없는 표는 없음
    */
   private toolChoices(): ToolbarItem[] {
-    const _listed = this.listedTools()
+    const _listed = this.listedTools().flatMap((item, _i, all): ToolbarItem[] => (item === 'excel' && !all.includes('csv') && !this.options.excel?.onExport ? ['excel', 'csv'] : [item]))
     if (!_listed.length) return []
     const _more = (['filter', 'oneLine', 'columns', 'goRow'] as const).filter((item) => !_listed.includes(item) && (item !== 'filter' || this.options.columns.some((c) => !!c.filter)))
     const _at = _listed.indexOf('settings')
@@ -1999,11 +2003,23 @@ export class CombGrid<R = AnyRow> {
     return [...(this.options.search ? ['search' as const] : []), ...this.toolChoices().filter((item): item is Exclude<PickableTool, 'search'> => item !== 'settings' && (item !== 'filter' || this.options.columns.some((c) => !!c.filter)))]
   }
 
+  /** 고를 수 있는 단추와 검색 칸을 정한 순서로. 검색 칸은 처음에 맨 앞 */
+  private orderedTools(order: ToolSlot[] | undefined): ToolSlot[] {
+    return orderTools([...(this.options.search ? ['search' as const] : []), ...this.toolChoices()], order)
+  }
+
+  /** 검색 칸보다 앞에 놓일 단추 수 */
+  private toolsBeforeSearch(shown: ToolbarItem[]): number {
+    const _order = this.orderedTools(this.appearance.toolOrder)
+    return _order.slice(0, Math.max(0, _order.indexOf('search'))).filter((item) => shown.includes(item as ToolbarItem)).length
+  }
+
   /** 툴바에 보일 단추. 단추를 뺀 뒤에 호스트가 필터를 걸면 그동안은 필터 단추를 보인다 (안 보이는 조건으로 행이 빠지지 않게) */
   private toolbarItems(): ToolbarItem[] {
     const _listed = this.listedTools()
     const _picked = this.appearance.tools ?? {}
-    return this.toolChoices().filter((item) => {
+    return this.orderedTools(this.appearance.toolOrder).filter((item): item is ToolbarItem => {
+      if (item === 'search') return false
       if (item === 'settings') return true
       if (item === 'filter' && _listed.includes(item) && Object.keys(this.getFilters()).length) return true
       return _picked[item] ?? _listed.includes(item)
@@ -2867,6 +2883,11 @@ export class CombGrid<R = AnyRow> {
     return !!this.options.readOnly || (!!this.editMode && (!this.editMode.isOn() || this.editMode.isBusy()))
   }
 
+  /** 기본 제공 삭제 버튼을 못 누르는지: 편집 모드를 붙였는데 꺼져 있거나 저장하는 중. 개발자가 만든 동작(actions.remove)은 막지 않는다 */
+  private get isRemoveOff(): boolean {
+    return !!this.editMode && this.isLocked && !this.options.actions?.remove
+  }
+
   /** 행 번호를 보이는지. 편집 모드가 켜져 있으면 늘 보인다 */
   private get hasRowNumbers(): boolean {
     return !!(this.appearance.rowNumbers ?? this.options.rowNumbers) || !!this.editMode?.isOn()
@@ -3580,6 +3601,7 @@ export class CombGrid<R = AnyRow> {
     // 사용자가 고른 행 높이로 남는 자리는 위아래로 나눈다. 개발자가 높이와 위 맞춤을 같이 정했으면 그대로 둔다
     const _centersRows = this.options.valign === 'top' && !!this.appearance.rowHeight && this.appearance.rowHeight !== this.options.defaultAppearance?.rowHeight
     const _track = !!this.options.trackChanges
+    const _toolbar = this.toolbarItems()
     this.view.render({
       columns: this.scaledColumns(),
       rows: this.displayedRows,
@@ -3612,9 +3634,11 @@ export class CombGrid<R = AnyRow> {
       canGroup: !this.isTree(),
       appearanceVars: appearanceVars(this.appearance, this.options.theme, this.options.themes),
       currentRow: !!this.appearance.currentRow,
-      toolbar: this.toolbarItems(),
+      toolbar: _toolbar,
+      toolsBeforeSearch: this.hasSearch() ? this.toolsBeforeSearch(_toolbar) : 0,
       treeOpen: this.treeOpenState(),
       toolbarStyle: this.appearance.toolbarStyle ?? 'bar',
+      toolbarLabel: this.appearance.toolbarLabel ?? 'hover',
       toolbarStart: this.options.toolbarStart,
       filter: this.buildFilterState(),
       hasNewColumns: this.getNewColumns().length > 0,
@@ -3622,7 +3646,7 @@ export class CombGrid<R = AnyRow> {
       columnSelect: !!this.options.columnSelect,
       freezeMenu: !!this.options.freezeMenu && (this.isFreezable() || this.isRightFreezable()),
       headMenu: !!this.options.headMenu || !!this.editMode?.isOn(),
-      editMode: this.editMode ? { bar: this.editMode.bar, line: this.editMode.line, oneClick: this.editMode.isOn() } : null,
+      editMode: this.editMode ? { bar: this.editMode.bar, panel: this.editMode.panel, oneClick: this.editMode.isOn(), removeOff: this.isRemoveOff } : null,
       headPin: this.options.headPin !== false && this.isFreezable(),
       pinRight: this.isRightFreezable() ? this.getPinnedRight() : null,
       summaryRows: this.isSummaryShown() ? this.buildSummaryRows() : [],
@@ -3867,7 +3891,7 @@ export class CombGrid<R = AnyRow> {
    */
   private async handleButtonPress(row: R, rowKey: string, column: CombGridColumn<R>, name: string, event: ActivateEvent): Promise<void> {
     const _button = column.buttons?.find((b) => b.name === name)
-    if (!_button || _button.disabled?.(row)) return
+    if (!_button || _button.disabled?.(row) || (name === 'remove' && this.isRemoveOff)) return
     const _question = typeof _button.confirm === 'function' ? _button.confirm(row) : _button.confirm
     // 사용자가 보기 설정에서 묻기를 껐으면 바로 (개발자가 confirmAlways로 정한 단추는 늘 물음)
     if (_question && (this.appearance.askConfirm !== false || _button.confirmAlways)) {

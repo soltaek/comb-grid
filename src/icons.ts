@@ -9,6 +9,7 @@ export type IconName =
   | 'filter'
   | 'oneLine'
   | 'download'
+  | 'fileDown'
   | 'chevronRight'
   | 'chevronLeft'
   | 'chevronsLeft'
@@ -55,6 +56,8 @@ const BUILT_IN: Record<IconName, string> = {
   filter: '<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>',
   // move-horizontal
   oneLine: '<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>',
+  // file-down (CSV)
+  fileDown: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
   // download
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   // chevrons-up-down, chevrons-down-up

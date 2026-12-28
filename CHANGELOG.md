@@ -7,11 +7,16 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 ### Check when upgrading
 
 - Clicking a cell that is already selected no longer opens its editor. Double-click, press Enter or F2, or just start typing. (Edit mode opens cells with one click.)
+- The red `*` of `required` columns is now before the title, and a little larger. It is an element (`.cg-required-mark`), no longer `.cg-required::after`.
 - The option `rowEditMenu` moved to edit mode: `plugins: [edit({ rowEdit: true, onSave })]` from `comb-grid/edit`. The texts `rowAdd`, `rowDuplicate` and `rowRemove` moved with it.
 
 ### Added
 
-- **Edit mode** (`comb-grid/edit`, loaded separately): a toolbar button turns editing on and off. While it is on, one click edits a cell, a long input above the table shows the whole value, and *Save* hands over all changes at once. Optional: adding rows and columns. See *Edit mode* in the README.
+- **Edit mode** (`comb-grid/edit`, loaded separately): a toolbar button turns editing on and off. While it is on, one click edits a cell, a row above the toolbar shows the whole value in a long input next to the buttons, and *Save* hands over all changes at once. Optional: adding rows and columns. See *Edit mode* in the README.
+- Confirmation windows open in the middle of wide screens. On phones they still come up from the bottom.
+- Toolbar buttons can show their names next to the icons: *Toolbar text* in the settings window, or `defaultAppearance: { toolbarLabel: 'always' }`. The default is still icons only.
+- Users can drag the toolbar buttons and the search box into another order in the settings window (*Appearance* → *Toolbar buttons*). `defaultAppearance: { toolOrder }` sets the starting order.
+- Tables with the `'excel'` button also offer *CSV* in *Toolbar buttons*, off at first. Tables with `excel.onExport` offer it only if you list `'csv'`.
 - `getChangeList()`: the changed rows only, with the old and new value of each cell.
 - `onRowsRemove(rows)`: called right after rows are removed, to delete them on the server at once. Return `false` to put them back.
 - `acceptChanges(keys)`: marks only those rows as saved.
@@ -23,8 +28,10 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 
 ### Fixed
 
+- Line breaks in a cell value were drawn as spaces. Cells and cards now show the lines, up to the column's line limit, so rows with such values become taller.
 - A cell value with line breaks lost them when its editor was opened and closed.
 - While editing a cell, clicking another cell in the same row could need a second click.
+- The blue border of a cell being edited looked doubled at the bottom. The editor now fills the cell.
 - Choosing *Scrolling: Whole page* in the settings window froze the page on tables with many rows, and the saved choice froze it again on every visit. Tables with `height`/`maxHeight` and more than 2,000 rows now always scroll inside the table, and the settings window says why.
 - *Freeze rows* did nothing on tables with 200 or more rows (virtual scrolling), without saying why. Frozen rows now stay on top there too, and can be selected and edited as before.
 - Going to a row by number, or moving up with the arrow keys, could leave that row hidden under the frozen rows.

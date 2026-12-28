@@ -225,6 +225,69 @@ test('툴바 단추 고르기: 더한 단추는 보기 설정 앞에, 엑셀은 
   press('save')
 })
 
+test('툴바 단추의 순서: 키로 옮기고, 처음 순서로 돌아오면 지운다. [설정]도 옮기지만 끄지는 못한다', () => {
+  const { grid, host, saved } = makeGrid({ grid: { toolbar: ['filter', 'columns', 'settings', 'excel'], columns: _filterColumns } })
+  const _first = toolsOf(host)
+  assert.deepEqual(_first, ['filter', 'columns', 'settings', 'excel'])
+  const _arrow = (name, key) => document.querySelector(`dialog [data-key="${name}"]`).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  grid.openSettings('look')
+  press('more:look')
+  _arrow('tools:excel', 'ArrowLeft')
+  assert.ok(toolsOf(host).indexOf('excel') < toolsOf(host).indexOf('settings'))
+  press('tool-settings')
+  assert.ok(toolsOf(host).includes('settings'))
+  _arrow('tools:excel', 'ArrowRight')
+  assert.equal(grid.getAppearance().toolOrder, undefined)
+  _arrow('tools:excel', 'ArrowLeft')
+  press('save')
+  assert.ok(saved.value.appearance.toolOrder.includes('excel'))
+  // 순서에 없는 단추는 원래 앞에 있던 단추 뒤에, 모르는 이름과 겹친 것은 버린다
+  grid.setAppearance({ toolOrder: ['excel', 'settings', 'excel', '없는것'] })
+  assert.deepEqual(grid.getAppearance().toolOrder, ['excel', 'settings'])
+  assert.deepEqual(toolsOf(host), ['filter', 'columns', 'excel', 'settings'])
+})
+
+test('결과 내 검색도 순서를 옮긴다: 앞에 온 단추만 검색 칸 앞에 놓고, 검색 칸은 문서에서 떼지 않는다', () => {
+  const { grid, host } = makeGrid({ grid: { toolbar: ['filter', 'columns', 'settings'], columns: _filterColumns, search: true } })
+  const _bar = () => [...host.querySelectorAll('.cg-view-bar :is(.cg-search, [data-tool])')].map((x) => x.dataset.tool ?? 'search')
+  assert.deepEqual(_bar(), ['search', 'filter', 'columns', 'settings'])
+  const _input = host.querySelector('.cg-search-input')
+  _input.focus()
+  grid.setAppearance({ toolOrder: ['filter', 'columns', 'search', 'settings'] })
+  assert.deepEqual(_bar(), ['filter', 'columns', 'search', 'settings'])
+  assert.equal(document.activeElement, _input)
+  // 앞으로 간 단추도 그대로 듣는다
+  host.querySelector('[data-tool="filter"]').click()
+  assert.equal(host.querySelector('[data-tool="filter"]').getAttribute('aria-pressed'), String(grid.isFilterRowShown()))
+  // 숨긴 단추는 세지 않는다
+  grid.setAppearance({ toolOrder: ['filter', 'columns', 'search', 'settings'], tools: { columns: false } })
+  assert.deepEqual(_bar(), ['filter', 'search', 'settings'])
+  grid.setAppearance({ toolOrder: undefined, tools: undefined })
+  assert.deepEqual(_bar(), ['search', 'filter', 'columns', 'settings'])
+})
+
+test('CSV: 엑셀을 적은 표에서는 꺼진 채로 고를 수 있다. 서버가 파일을 만드는 표와 엑셀이 없는 표에는 없다', () => {
+  const _chip = () => document.querySelector('dialog [data-key="tools:csv"]')
+  const _open = (options) => {
+    const _made = makeGrid({ grid: { columns: _filterColumns, ...options } })
+    _made.grid.openSettings('look')
+    press('more:look')
+    return _made
+  }
+  const { host } = _open({ toolbar: ['excel', 'settings'] })
+  assert.equal(_chip().getAttribute('aria-pressed'), 'false')
+  assert.deepEqual(toolsOf(host), ['excel', 'settings'])
+  press('tools:csv')
+  assert.deepEqual(toolsOf(host), ['excel', 'csv', 'settings'])
+  press('save')
+  _open({ toolbar: ['excel', 'settings'], excel: { onExport() {} } })
+  assert.equal(_chip(), null)
+  press('save')
+  _open({ toolbar: ['settings'] })
+  assert.equal(_chip(), null)
+  press('save')
+})
+
 test('필터 단추를 빼면 필터 줄이 숨고 걸린 필터도 풀린다. 취소하면 필터까지 되돌아온다', () => {
   const _changes = []
   const { grid, host } = makeGrid({ grid: { toolbar: ['filter', 'excel', 'settings'], columns: _filterColumns, onFilterChange: (f) => _changes.push(Object.keys(f).length) } })
@@ -272,6 +335,27 @@ test('툴바 모양: 처음 값은 표에 붙은 툴바, 글자 단추는 개발
   press('more:look')
   assert.equal(document.querySelector('dialog [data-key^="toolbarStyle:"]'), null)
   press('cancel')
+})
+
+test('툴바 글자: 처음 값은 아이콘만, 설정에서 글자를 함께 보이고 기본값이면 저장하지 않는다', () => {
+  const { grid, host } = makeGrid({ grid: { toolbar: true } })
+  const _hasText = () => host.querySelector('.cg-wrap').classList.contains('cg-tools-text')
+  assert.equal(_hasText(), false)
+  grid.openSettings('look')
+  press('more:look')
+  press('toolbarLabel:always')
+  assert.equal(_hasText(), true)
+  press('toolbarStyle:none')
+  assert.equal(document.querySelector('dialog [data-key^="toolbarLabel:"]'), null, '숨긴 툴바에는 항목이 없다')
+  assert.equal(_hasText(), false)
+  press('cancel')
+  assert.equal(_hasText(), false)
+  grid.setAppearance({ toolbarLabel: 'always' })
+  assert.equal(_hasText(), true)
+  grid.setAppearance({ toolbarLabel: 'big' })
+  assert.equal(_hasText(), false, '모르는 값은 버린다')
+  const _dev = makeGrid({ grid: { toolbar: true, defaultAppearance: { toolbarLabel: 'always' } } })
+  assert.ok(_dev.host.querySelector('.cg-wrap').classList.contains('cg-tools-text'))
 })
 
 test('툴바 왼쪽 자리: 글자는 제목으로, 요소는 그대로 옮겨 다시 그려도 같은 요소', () => {

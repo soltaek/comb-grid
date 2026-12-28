@@ -9,11 +9,20 @@ export interface ColumnFormOptions {
   title?: string
   /** 쓸 수 없는 이름 (이미 있는 컬럼) */
   used: readonly string[]
-  texts: { name: string; type: string; types: Record<AddedColumnType, string>; empty: string; used: string; ok: string; cancel: string }
+  /** 새 컬럼이 들어갈 자리의 목록과 처음 값 */
+  places?: { start: string; list: { value: string; text: string }[] }
+  texts: { name: string; type: string; place: string; types: Record<AddedColumnType, string>; empty: string; used: string; ok: string; cancel: string }
 }
 
-/** 컬럼 이름과 종류를 묻는 창. 취소하면 null */
-export function openColumnForm({ heading, title, used, texts }: ColumnFormOptions, windows?: Set<() => void>): Promise<{ title: string; type: AddedColumnType } | null> {
+export interface ColumnFormAnswer {
+  title: string
+  type: AddedColumnType
+  /** places에서 고른 값 */
+  place: string
+}
+
+/** 컬럼 이름과 종류, 자리를 묻는 창. 취소하면 null */
+export function openColumnForm({ heading, title, used, places, texts }: ColumnFormOptions, windows?: Set<() => void>): Promise<ColumnFormAnswer | null> {
   return new Promise((resolve) => {
     const _dialog = document.createElement('dialog')
     _dialog.className = 'cg-sheet cg-confirm cg-column-form'
@@ -31,17 +40,20 @@ export function openColumnForm({ heading, title, used, texts }: ColumnFormOption
     const _name = Object.assign(document.createElement('input'), { type: 'text', value: title ?? '', maxLength: COLUMN_TITLE_LIMIT, autocomplete: 'off' })
     const _type = document.createElement('select')
     _type.append(...ADDED_TYPES.map((type) => new Option(texts.types[type], type)))
+    const _place = document.createElement('select')
+    _place.append(...(places?.list ?? []).map(({ value, text }) => new Option(text, value)))
+    _place.value = places?.start ?? ''
     const _error = Object.assign(document.createElement('p'), { className: 'cg-column-form-error', hidden: true })
     _error.setAttribute('role', 'alert')
     const _foot = document.createElement('div')
     _foot.className = 'cg-sheet-foot'
     const _cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: texts.cancel, className: 'cg-sheet-cancel' })
     _foot.append(_cancel, Object.assign(document.createElement('button'), { type: 'submit', textContent: texts.ok, className: 'cg-sheet-apply' }))
-    _form.append(_heading, _field(texts.name, _name), ...(title === undefined ? [_field(texts.type, _type)] : []), _error, _foot)
+    _form.append(_heading, _field(texts.name, _name), ...(title === undefined ? [_field(texts.type, _type)] : []), ...(places ? [_field(texts.place, _place)] : []), _error, _foot)
     _dialog.appendChild(_form)
 
     let _done = false
-    const _close = (answer: { title: string; type: AddedColumnType } | null) => {
+    const _close = (answer: ColumnFormAnswer | null) => {
       if (_done) return
       _done = true
       windows?.delete(_dismiss)
@@ -64,7 +76,7 @@ export function openColumnForm({ heading, title, used, texts }: ColumnFormOption
       event.preventDefault()
       const _title = _name.value.trim()
       _tell(!_title ? texts.empty : used.includes(_title) ? texts.used : '')
-      if (_error.hidden) _close({ title: _title, type: _type.value as AddedColumnType })
+      if (_error.hidden) _close({ title: _title, type: _type.value as AddedColumnType, place: _place.value })
       else _name.focus()
     })
     closeOnBackdrop(_dialog, _dismiss)
