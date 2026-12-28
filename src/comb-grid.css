@@ -90,7 +90,7 @@
  * 빌드(scripts/build-css.mjs)가 이 목록의 클래스와 설정 창 button을 꾸미는 규칙의 우선순위를 똑같이 클래스 3개만큼 올려 dist에 쓴다.
  * 단추 클래스를 새로 만들면 여기에 더한다. 호스트가 칸이나 창에 직접 넣은 단추는 건드리지 않는다.
  */
-button:where(.cg-go-button, .cg-pick-all, .cg-corner-tool, .cg-search-clear, .cg-search-forget, .cg-sort, .cg-pin, .cg-set-seg, .cg-set-toggles, .cg-head-menu,.cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-set-undo, .cg-set-switch, .cg-set-more, .cg-fmt-tool, .cg-fmt-color, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb, .cg-pick-tool, .cg-pick-color, .cg-map-icon, .cg-map-close, .cg-map-x, .cg-map-add, .cg-map-hide, .cg-toast-action),
+button:where(.cg-go-button, .cg-edit-button, .cg-edit-line-toggle, .cg-pick-all, .cg-corner-tool, .cg-search-clear, .cg-search-forget, .cg-sort, .cg-pin, .cg-set-seg, .cg-set-toggles, .cg-head-menu,.cg-head-lines, .cg-head-menu-item, .cg-chooser-fit, .cg-set-star, .cg-set-preset-apply, .cg-set-swatch-default, .cg-set-sortcolor-default, .cg-tool, .cg-view-switch, .cg-view-choice, .cg-btn, .cg-image, .cg-image-nav, .cg-page, .cg-page-nav, .cg-pager-limit-action, .cg-tree-toggle, .cg-freeze-handle, .cg-row-handle, .cg-side-close, .cg-date-btn, .cg-filter-pick, .cg-sheet-cancel, .cg-sheet-apply, .cg-chooser-num, .cg-chooser-group-name, .cg-chooser-set, .cg-chooser-remove, .cg-chooser-add, .cg-chooser-move, .cg-chooser-width-reset, .cg-chooser-reset, .cg-chooser-apply, .cg-set-tab, .cg-set-back, .cg-set-nav-item, .cg-set-link, .cg-set-theme, .cg-set-swatch, .cg-set-sortcolor, .cg-set-result-head, .cg-set-undo, .cg-set-switch, .cg-set-more, .cg-fmt-tool, .cg-fmt-color, .cg-slicer-tool, .cg-levels-step, .cg-levels-crumb, .cg-pick-tool, .cg-pick-color, .cg-map-icon, .cg-map-close, .cg-map-x, .cg-map-add, .cg-map-hide, .cg-toast-action),
 :where(.cg-chooser) button { all: revert; }
 
 /* 창(컬럼 고르기·카드 편집·붙여넣기 확인)의 단추. 첫 선택자는 호스트가 창에 넣은 단추용이라 호스트의 button 규칙이 있으면 그것을 따른다 */
@@ -613,6 +613,46 @@ td.cg-td.cg-hold-2 { background-image: linear-gradient(var(--cg-hold-bg-2, rgba(
 .cg-tools-bar:not(.cg-tools-start) > .cg-freeze-bar { margin-top: calc(-1 * (var(--cg-handle) + 2px)); pointer-events: none; }
 .cg-tools-bar:not(.cg-tools-start) > .cg-freeze-bar:not(.cg-floating) { background: none; box-shadow: none; }
 .cg-tools-bar:not(.cg-tools-start) > .cg-freeze-bar > .cg-freeze-handle { pointer-events: auto; }
+/* 편집 모드(comb-grid/edit) 단추: 툴바 모양이 무엇이든 글자로 보인다 */
+.cg-edit-bar { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
+.cg-edit-bar[hidden], .cg-edit-button[hidden] { display: none; }
+.cg-edit-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 0 10px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); color: var(--cg-text, #3c4352); font: inherit; font-size: 13px; line-height: 1; white-space: nowrap; cursor: pointer; }
+.cg-edit-button svg { width: 14px; height: 14px; flex: none; opacity: 0.75; }
+.cg-edit-button:hover { border-color: var(--cg-text, #3c4352); }
+.cg-edit-button:focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: 1px; }
+.cg-edit-button[aria-pressed="true"] { border-color: var(--cg-text, #3c4352); background: var(--cg-tool-pressed-bg, #e8ebf0); font-weight: 600; }
+.cg-edit-button.cg-edit-save { border-color: var(--cg-primary, var(--cg-accent, #2f5bd3)); background: var(--cg-primary, var(--cg-accent, #2f5bd3)); color: #fff; }
+.cg-edit-button[aria-disabled="true"] { cursor: default; opacity: 0.45; }
+@media (pointer: coarse) { .cg-edit-button { min-height: 36px; } }
+/* 긴 입력창: 툴바와 고정 손잡이 띠 사이. 손잡이 띠는 툴바와 겹치지 않고 제 줄을 갖는다 */
+.cg-edit-line { display: flex; align-items: stretch; position: relative; z-index: 6; box-sizing: border-box; border: 1px solid var(--cg-border, #dfe3ea); background: var(--cg-bg, #fff); }
+.cg-edit-line[hidden], .cg-card-view > .cg-edit-line { display: none; }
+.cg-edit-line:focus-within { border-color: var(--cg-accent, #4a7cf7); }
+.cg-edit-line-name { flex: none; box-sizing: border-box; width: 150px; padding: 6px 10px; overflow: hidden; border-right: 1px solid var(--cg-border, #dfe3ea); background: var(--cg-head-bg, #edf1f6); color: var(--cg-head-color, #4a5262); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.cg-edit-line-input { flex: 1 1 auto; box-sizing: border-box; min-width: 0; margin: 0; padding: 6px 10px; border: 0; border-radius: 0; outline: 0; background: transparent; color: var(--cg-text, #222); font: inherit; font-size: 13px; line-height: 18px; resize: none; }
+.cg-edit-line-input[rows="1"] { overflow: hidden; }
+.cg-edit-line-input:read-only { color: var(--cg-head-color, #4a5262); }
+.cg-edit-line-toggle { flex: none; display: inline-flex; align-items: flex-start; justify-content: center; width: 30px; padding: 8px 0 0; border: 0; background: none; color: var(--cg-head-color, #4a5262); cursor: pointer; }
+.cg-edit-line-toggle:hover { background: var(--cg-tool-pressed-bg, #e8ebf0); }
+.cg-edit-line-toggle:focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: -2px; }
+.cg-edit-line-toggle svg { width: 14px; height: 14px; }
+.cg-edit-line-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cg-wrap.cg-has-edit-line > .cg-freeze-bar { margin-top: 0; }
+@media (max-width: 600px) { .cg-edit-line { display: none; } }
+/* 긴 입력창에서 고치는 동안 셀 위에 겹치는 글자 */
+.cg-td:has(> .cg-edit-preview):not(.cg-frozen, .cg-pinned) { position: relative; }
+.cg-edit-preview { position: absolute; inset: 0; z-index: 1; box-sizing: border-box; padding: 4px 8px; overflow: hidden; border: 2px solid var(--cg-accent, #4a7cf7); background: var(--cg-bg, #fff); color: var(--cg-text, #222); text-align: left; white-space: pre-wrap; }
+/* 여러 줄 편집창 */
+textarea.cg-editor { display: block; height: auto; min-height: 100%; resize: none; line-height: 1.45; white-space: pre-wrap; }
+/* 컬럼 추가 창과 머리글에서 바로 이름 바꾸기 */
+.cg-column-form-title { margin: 2px 0 10px; font-weight: 600; }
+.cg-column-form .cg-sheet-field + .cg-sheet-field { margin-top: 10px; }
+.cg-column-form .cg-sheet-field :is(input, select) { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--cg-button-border, #cfd5de); border-radius: 6px; background: var(--cg-bg, #fff); color: var(--cg-text, #222); font: inherit; font-size: 14px; }
+.cg-column-form .cg-sheet-field :is(input, select):focus-visible { outline: 2px solid var(--cg-accent, #4a7cf7); outline-offset: 0; }
+.cg-column-form input[aria-invalid="true"], .cg-title-editor[aria-invalid="true"] { border-color: var(--cg-error, #c62828) !important; }
+@media (pointer: coarse) { .cg-column-form .cg-sheet-field :is(input, select) { height: 44px; font-size: 16px; } }
+.cg-column-form-error { margin: 8px 0 0; color: var(--cg-error, #c62828); font-size: 13px; }
+.cg-title-editor { position: absolute; inset: 0; z-index: 3; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 0 6px; border: 2px solid var(--cg-accent, #4a7cf7); border-radius: 0; outline: 0; background: var(--cg-bg, #fff); color: var(--cg-text, #222); font: inherit; }
 /* 검색칸이 보이면 툴바가 조금 넓다: 칸이 표에 붙어 보이지 않게 */
 .cg-tools-bar:not(.cg-tools-start, .cg-tools-none) > .cg-view-bar:has(> .cg-search:not([hidden])) { min-height: 41px; padding-top: 7px; padding-bottom: 7px; }
 .cg-tools-bar:not(.cg-tools-none) > .cg-view-bar:has(> .cg-search:not([hidden])) { padding-right: 8px; }
@@ -1296,6 +1336,10 @@ td.cg-tree-sum { font-weight: 600; }
 .cg-tools-small > .cg-view-bar > .cg-toolbar { flex: 1 1 0; flex-wrap: nowrap; gap: 4px; min-width: 0; }
 .cg-tools-small > .cg-view-bar :is(.cg-tool, .cg-view-switch:not([hidden])) { flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 50px; min-height: 44px; padding: 4px 6px; font-size: 11px; }
 .cg-tools-small > .cg-view-bar .cg-tool[hidden] { display: none; }
+.cg-tools-small > .cg-view-bar > .cg-edit-bar:not([hidden]) { flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-end; margin: 2px 0 0; }
+.cg-tools-small > .cg-view-bar > .cg-edit-bar svg { display: none; }
+.cg-tools-small > .cg-view-bar > .cg-edit-bar { gap: 4px; }
+.cg-tools-small > .cg-view-bar > .cg-edit-bar .cg-edit-button { padding: 0 8px; }
 .cg-tools-small > .cg-view-bar .cg-tool-label { overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
 
 /* ---------- 머리글 메뉴의 접은 항목, 버튼이 있는 알림, 묶음 이름, 이어 그리는 카드 ---------- */

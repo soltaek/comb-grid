@@ -191,6 +191,7 @@ export function renderCards<R>(state: ViewState<R>, view: GridView = 'card', fro
 function isInline<R>(state: ViewState<R>, row: R, column: CombGridColumn<R>): boolean {
   if (!state.edit || column.render || column.cardInline === false || isImageColumn(column)) return false
   if (!(column.cardInline || column.editor === 'checkbox')) return false
+  if (column.editor !== 'checkbox' && state.edit.text(row, column).includes('\n')) return false // 여러 줄은 편집 창에서
   return state.edit.canEdit(row, column)
 }
 
@@ -239,7 +240,7 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
   const _name = _titleCol && !_titleCol.render ? formatValue(_titleCol as CombGridColumn<AnyRow>, cellValue(_titleCol, row)) : ''
   _head.textContent = _name ? `${state.texts.sheetTitle} · ${_name}` : state.texts.sheetTitle
   _form.appendChild(_head)
-  const _fields: { col: CombGridColumn<R>; el: HTMLInputElement | HTMLSelectElement; start: string }[] = []
+  const _fields: { col: CombGridColumn<R>; el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; start: string }[] = []
   for (const _column of _columns) {
     const _label = document.createElement('label')
     _label.className = 'cg-sheet-field'
@@ -248,7 +249,7 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
     _name.textContent = _column.title + (_column.required ? ' *' : '')
     _label.appendChild(_name)
     const _start = _edit.text(row, _column)
-    let _node: HTMLInputElement | HTMLSelectElement
+    let _node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     if (_column.editor === 'select') {
       const _select = document.createElement('select')
       _select.add(new Option('', ''))
@@ -267,9 +268,16 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
       _node = _box
       _label.classList.add('cg-sheet-check')
     } else {
-      const _input = document.createElement('input')
-      _input.type = _column.editor === 'date' && (_start === '' || /^\d{4}-\d{2}-\d{2}$/.test(_start)) ? 'date' : 'text'
-      setupInput(_input, _column)
+      // 줄바꿈이 든 글자는 여러 줄 입력칸으로 (한 줄 입력칸은 줄바꿈을 지운다)
+      const _isLong = _start.includes('\n') && (_column.editor ?? 'text') === 'text'
+      const _input = document.createElement(_isLong ? 'textarea' : 'input')
+      if (_input instanceof HTMLInputElement) {
+        _input.type = _column.editor === 'date' && (_start === '' || /^\d{4}-\d{2}-\d{2}$/.test(_start)) ? 'date' : 'text'
+        setupInput(_input, _column)
+      } else {
+        _input.rows = 4
+        if (_column.maxLength !== undefined && !_column.setValue) _input.maxLength = _column.maxLength
+      }
       _input.value = _start
       _node = _input
     }
@@ -283,7 +291,8 @@ export function openRowSheet<R>(state: ViewState<R>, row: R, rowKey: string, app
       _label.appendChild(_span)
     }
     _form.appendChild(_label)
-    _fields.push({ col: _column, el: _node, start: _column.editor === 'checkbox' ? String(isChecked(_column, row)) : _start })
+    // 입력칸이 다듬은 값(줄바꿈 모양, 달력에 없는 날짜)을 처음 값으로: 손대지 않은 칸이 바뀐 것으로 가지 않게
+    _fields.push({ col: _column, el: _node, start: _column.editor === 'checkbox' ? String(isChecked(_column, row)) : _node.value })
   }
   const _valueOf = (field: (typeof _fields)[number]) => (field.el instanceof HTMLInputElement && field.el.type === 'checkbox' ? String(field.el.checked) : field.el.value)
   const _conditional = _fields.filter((f) => typeof f.col.editable === 'function')

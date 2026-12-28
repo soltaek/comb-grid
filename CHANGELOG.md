@@ -2,16 +2,29 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
-## 0.4.1 (not released)
+## 0.4.1 (2026-12-28)
+
+### Check when upgrading
+
+- Clicking a cell that is already selected no longer opens its editor. Double-click, press Enter or F2, or just start typing. (Edit mode opens cells with one click.)
+- The option `rowEditMenu` moved to edit mode: `plugins: [edit({ rowEdit: true, onSave })]` from `comb-grid/edit`. The texts `rowAdd`, `rowDuplicate` and `rowRemove` moved with it.
 
 ### Added
 
+- **Edit mode** (`comb-grid/edit`, loaded separately): a toolbar button turns editing on and off. While it is on, one click edits a cell, a long input above the table shows the whole value, and *Save* hands over all changes at once. Optional: adding rows and columns. See *Edit mode* in the README.
+- `getChangeList()`: the changed rows only, with the old and new value of each cell.
+- `onRowsRemove(rows)`: called right after rows are removed, to delete them on the server at once. Return `false` to put them back.
+- `acceptChanges(keys)`: marks only those rows as saved.
+- Values with line breaks open in an editor with several lines, in cells and on cards. Alt+Enter adds a line there, and in any text cell in edit mode.
+- Plugins may have `update(next, grid)`, called when a new object with the same name is passed.
 - `defaultMerge: false` starts with `mergeSame` columns not merged; users turn on *Merge equal values* in the settings window. The default is still merged.
 - `paging: { pageSizes: [0, 20, 50, 100] }`: `0` puts **All** in the rows-per-page list (local paging only). With more than 200 rows, card view still splits them into pages.
 - Column option `summaryText: false` leaves numbers written as text (`'1,000'`) out of totals and averages. They are still counted in by default.
 
 ### Fixed
 
+- A cell value with line breaks lost them when its editor was opened and closed.
+- While editing a cell, clicking another cell in the same row could need a second click.
 - Choosing *Scrolling: Whole page* in the settings window froze the page on tables with many rows, and the saved choice froze it again on every visit. Tables with `height`/`maxHeight` and more than 2,000 rows now always scroll inside the table, and the settings window says why.
 - *Freeze rows* did nothing on tables with 200 or more rows (virtual scrolling), without saying why. Frozen rows now stay on top there too, and can be selected and edited as before.
 - Going to a row by number, or moving up with the arrow keys, could leave that row hidden under the frozen rows.

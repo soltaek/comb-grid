@@ -14,6 +14,8 @@ export interface CombGridPlugin<R = AnyRow> {
   /** 이름 (같은 이름은 한 번만 붙음, hasPlugin으로 확인) */
   name: string
   install(grid: CombGrid<R>, host: HTMLElement): void | (() => void)
+  /** 이미 붙은 플러그인에 같은 이름의 새 것을 넘겼을 때 붙은 쪽에 부른다 (React가 다시 그리며 새 옵션을 줄 때). next = 새 것 */
+  update?(next: CombGridPlugin<R>, grid: CombGrid<R>): void
 }
 /**
  * CombGrid 공개 타입.
@@ -467,6 +469,33 @@ export interface GridViewSet<R = AnyRow> {
   sortPick?: boolean
 }
 
+/**
+ * 편집 모드가 본체에 끼어드는 자리 (`comb-grid/edit`이 grid.setEditMode로 넘긴다).
+ * 넘긴 동안에는 isOn이 true일 때만 고칠 수 있다
+ */
+export interface GridEditMode<R = AnyRow> {
+  /** 편집 모드가 켜져 있는지: 셀을 한 번 누르면 고치고, 행 번호를 늘 보이고, 지운 행을 onRowsRemove로 알리지 않는다 */
+  isOn(): boolean
+  /** 켜져 있지만 지금은 고칠 수 없는지 (저장하는 중) */
+  isBusy(): boolean
+  /** 개발자가 정한 컬럼에 더할 것을 끼운다 */
+  columns(columns: CombGridColumn<R>[]): CombGridColumn<R>[]
+  /** 키 칸을 고쳐 행 키가 바뀜 (옛 키 → 새 키) */
+  keysMoved(moved: ReadonlyMap<string, string>): void
+  /** 행을 새로 불러옴 (rowsVersion, setRows의 reset) */
+  loaded(): void
+  /** 머리글 ⋮ 메뉴에 더할 항목 */
+  headItems(column: CombGridColumn<R>): { label: string; run(): void }[]
+  /** 행 번호 오른쪽 클릭 메뉴에 더할 항목 */
+  rowItems(keys: string[]): { label: string; run(): void }[]
+  /** 그리기 직전: bar와 line을 지금 상태로 맞춘다. locale = 표의 언어 코드 */
+  draw(locale: string): void
+  /** 툴바 오른쪽 끝에 놓을 것 */
+  bar: HTMLElement
+  /** 툴바와 표 사이에 놓을 것 */
+  line: HTMLElement
+}
+
 /** 트리 보기 모양: tree = 부모 아래 자식(접기·들여쓰기), flat = 평평하게(정렬하면 자식이 자기 자리에) */
 export type TreeView = 'tree' | 'flat'
 
@@ -540,8 +569,34 @@ export interface CellError {
   message: string
 }
 
-/** 행 바뀜 이유 */
-export type RowsChangeReason = 'edit' | 'paste' | 'clear' | 'fill' | 'add' | 'remove' | 'undo' | 'redo'
+/** 행 바뀜 이유. restore = onRowsRemove가 거절해 지운 행을 되살림, cancel = 편집 모드의 [취소]로 되돌아감 */
+export type RowsChangeReason = 'edit' | 'paste' | 'clear' | 'fill' | 'add' | 'remove' | 'undo' | 'redo' | 'restore' | 'cancel'
+
+/** 고친 행 하나 (getChangeList) */
+export interface ModifiedRow<R = AnyRow> {
+  rowKey: string
+  /** 고치기 전 행 */
+  oldRow: R
+  /** 고친 뒤 행 */
+  row: R
+  /** 값이 달라진 필드마다 전과 후 */
+  cells: { key: string; oldValue: unknown; value: unknown }[]
+}
+
+/** 바뀐 것만 모은 목록 (getChangeList) */
+export interface ChangeList<R = AnyRow> {
+  added: { rowKey: string; row: R }[]
+  modified: ModifiedRow<R>[]
+  removed: { rowKey: string; row: R }[]
+}
+
+/** onRowsRemove가 받는 지운 행 */
+export interface RemovedRow<R = AnyRow> {
+  rowKey: string
+  row: R
+  /** 불러온 적이 없는 새 행 (서버에 없으므로 보통 건너뛴다) */
+  isNew: boolean
+}
 
 /** 붙여넣기 결과 */
 export interface PasteResult {
@@ -832,9 +887,8 @@ export interface CombGridTexts {
   rowUncheck: string
   rowFreezeHere: string
   rowFreezeNone: string
-  rowAdd: string
-  rowDuplicate: string
-  rowRemove: string
+  /** onRowsRemove가 거절해 지운 행을 되살렸을 때 */
+  rowsRestored: string
   /** 번호를 끌 때 마우스를 따라다니는 글 */
   ghostKeep: string
   ghostUnkeep: string
@@ -1333,8 +1387,6 @@ export interface CombGridOptions<R = AnyRow> {
   rowKeep?: boolean
   /** 행 번호로 이동 (기본 true, 행 번호를 켠 표에서만): Ctrl+G나 행 번호의 오른쪽 클릭 메뉴에서 번호를 넣는다. 함수는 goToRow() */
   rowGo?: boolean
-  /** 행 번호 오른쪽 클릭 메뉴에 행 추가, 복제, 삭제를 넣는다 (기본 false, 고치는 표에서). rowKey가 함수면 복제는 나오지 않는다 */
-  rowEditMenu?: boolean
   /** 행 번호 오른쪽 클릭 메뉴의 맨 아래에 더할 항목 */
   rowMenu?: (rows: R[], keys: string[]) => RowMenuItem<R>[]
   /** 모든 칸의 기본 가로 정렬 (컬럼 align이 이긴다) */
@@ -1558,6 +1610,12 @@ export interface CombGridOptions<R = AnyRow> {
    */
   rowsVersion?: unknown
   onRowsChange?: (rows: R[], reason: RowsChangeReason) => void
+  /**
+   * 행을 지우자마자 알린다: 지울 때마다 서버에서도 바로 지우는 화면용. 저장 버튼으로 한꺼번에 지우는 화면은 쓰지 않고 getChangeList()의 removed를 본다.
+   * false를 돌려주거나 오류를 던지면(Promise도 됨) 지운 행을 제자리에 되살리고 알림을 보인다.
+   * 그 밖이면 지운 것으로 끝나, 되돌리기(Ctrl+Z)로 되살아나지 않고 getChangeList()에도 나오지 않는다. 편집 모드가 켜져 있으면 부르지 않는다
+   */
+  onRowsRemove?: (rows: RemovedRow<R>[]) => void | boolean | Promise<void | boolean>
   onPaste?: (result: PasteResult) => void
   /** 엑셀 붙여넣기가 이 줄 수 이상이면 미리보기(칸 맞춤·앞 5줄)를 보이고 확인받는다. 기본 100(true도 100), false = 안 보임 (pasteText()는 늘 바로 붙임) */
   pastePreview?: boolean | number

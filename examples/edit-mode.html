@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CombGrid — 편집 모드 예제</title>
+  <link rel="stylesheet" href="../src/comb-grid.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+    .muted { color: #5f6368; font-size: 13px; }
+    .bar { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+    pre { background: #f6f8fb; padding: 8px; font-size: 12px; max-height: 220px; overflow: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <!-- comb-grid 폴더에서 npm run build 후, 이 폴더를 아무 정적 서버로 연다 -->
+  <h1>편집 모드</h1>
+  <p class="muted">평소에는 보기만 합니다. [편집 모드]를 누르면 셀을 한 번 눌러 고치고, 표 위의 긴 입력창에서도 고칠 수 있습니다. [저장]은 바뀐 것을 한꺼번에 넘기고, [취소]는 켰을 때로 돌아갑니다. 켜져 있는 동안 [행 추가]와 [컬럼 추가]도 나옵니다. 저장은 흉내만 냅니다(0.8초).</p>
+  <div class="bar">
+    <label><input type="checkbox" id="fail"> 저장 실패 흉내</label>
+  </div>
+  <div id="grid"></div>
+  <h2>저장한 내용</h2>
+  <pre id="out">아직 없습니다</pre>
+</main>
+<script type="module">
+  import { CombGrid } from '../dist/index.js'
+  import { edit, editOf } from '../dist/edit/index.js'
+
+  let seq = 0
+  const $ = (id) => document.getElementById(id)
+  const grid = new CombGrid($('grid'), {
+    rowKey: 'id',
+    trackChanges: true,
+    toolbar: ['filter', 'columns', 'settings'],
+    search: true,
+    toolbarStart: '품목',
+    cardView: 560,
+    createRow: () => ({ id: `n${++seq}`, item: '', qty: null, price: null, due: null, state: null, urgent: false }),
+    rows: [
+      { id: 'r1', item: '볼펜', qty: 10, price: 800, due: '2026-12-20', state: 'OPEN', urgent: false },
+      { id: 'r2', item: 'A4 용지', qty: 5, price: 5200, due: '2026-12-22', state: 'OPEN', urgent: true },
+      { id: 'r3', item: '스테이플러', qty: 2, price: 12000, due: null, state: 'DONE', urgent: false },
+      { id: 'r4', item: '클립', qty: 30, price: 450, due: '2026-12-28', state: 'OPEN', urgent: false },
+    ],
+    columns: [
+      { key: 'item', title: '품명', editable: true, required: true, maxLength: 20, width: 180, card: 'title', filter: true },
+      { key: 'qty', title: '수량', editable: true, editor: 'number', width: 90, validate: (v) => (v !== null && v <= 0 ? '1 이상이어야 합니다' : null) },
+      { key: 'price', title: '단가', editable: true, editor: 'money', width: 110 },
+      { key: 'due', title: '납기', editable: true, editor: 'date', width: 130 },
+      { key: 'state', title: '상태', editable: true, editor: 'select', options: [{ value: 'OPEN', label: '진행' }, { value: 'DONE', label: '완료' }], width: 100 },
+      { key: 'urgent', title: '긴급', editable: true, editor: 'checkbox', width: 70 },
+    ],
+    plugins: [edit({
+      rowEdit: true,
+      columnAdd: true,
+      onSave: async (changes) => {
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        if ($('fail').checked) throw new Error('저장 실패 흉내')
+        $('out').textContent = JSON.stringify(changes, null, 2)
+      },
+    })],
+  })
+  window.grid = grid
+  window.mode = editOf(grid)
+  window.ready = true
+</script>
+</body>
+</html>
