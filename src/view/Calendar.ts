@@ -343,7 +343,16 @@ export function openCalendar(options: CalendarOptions): CalendarHandle {
     if (_isInTime) options.left?.(_target)
   }
   const _place = () => { if (options.anchor.isConnected) placePopup(_pop, options.anchor, 'left'); else _close() }
-  const _onScroll = (event: Event) => { if (!_pop.contains(event.target as Node)) _place() }
+  const _onScroll = (event: Event) => {
+    const _area = event.target as Node
+    if (_pop.contains(_area)) return
+    // 표를 굴려 칸이 가려지면 달력만 떠 있지 않게 닫는다
+    if (_area instanceof Element && _area.contains(options.anchor)) {
+      const _cell = options.anchor.getBoundingClientRect(), _view = _area.getBoundingClientRect()
+      if (_cell.bottom <= _view.top || _cell.top >= _view.bottom || _cell.right <= _view.left || _cell.left >= _view.right) return _close()
+    }
+    _place()
+  }
 
   let _isClosed = false
   const _close = () => {
