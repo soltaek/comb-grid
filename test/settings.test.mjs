@@ -266,6 +266,20 @@ test('결과 내 검색도 순서를 옮긴다: 앞에 온 단추만 검색 칸 
   assert.deepEqual(_bar(), ['search', 'filter', 'columns', 'settings'])
 })
 
+test('툴바 버튼 목록: 필터할 컬럼이 없는 표에는 필터가 나오지 않고, 순서를 옮겼다 되돌리면 지워진다', () => {
+  const { grid } = makeGrid({ grid: { toolbar: ['filter', 'columns', 'settings'] } })
+  const _chips = () => [...document.querySelectorAll('dialog [data-sort]')].map((x) => x.dataset.sort)
+  const _arrow = (name, key) => document.querySelector(`dialog [data-key="${name}"]`).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  grid.openSettings('look')
+  press('more:look')
+  assert.deepEqual(_chips(), ['columns', 'oneLine', 'settings'])
+  _arrow('tools:columns', 'ArrowRight')
+  assert.deepEqual(_chips(), ['oneLine', 'columns', 'settings'])
+  _arrow('tools:columns', 'ArrowLeft')
+  assert.equal(grid.getAppearance().toolOrder, undefined)
+  press('save')
+})
+
 test('CSV: 엑셀을 적은 표에서는 꺼진 채로 고를 수 있다. 서버가 파일을 만드는 표와 엑셀이 없는 표에는 없다', () => {
   const _chip = () => document.querySelector('dialog [data-key="tools:csv"]')
   const _open = (options) => {
