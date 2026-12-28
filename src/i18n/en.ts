@@ -342,6 +342,8 @@ export const en: CombGridLocale = {
     formatComma: 'Separator',
     formatCommaHint: 'Thousands separator',
     formatSummary: 'Total row',
+    formatMerge: 'Merge equal values',
+    formatMergeOff: 'Merging is off in View',
     summaryNone: 'None',
     summaryDefault: 'Default',
     linesDefault: 'Default lines',

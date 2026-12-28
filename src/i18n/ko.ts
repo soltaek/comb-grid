@@ -342,6 +342,8 @@ export const ko: CombGridLocale = {
     formatComma: '쉼표',
     formatCommaHint: '천 단위 쉼표',
     formatSummary: '합계 줄',
+    formatMerge: '같은 값 합치기',
+    formatMergeOff: '[보기]의 "같은 값 합쳐 보기"가 꺼져 있습니다',
     summaryNone: '없음',
     summaryDefault: '기본',
     linesDefault: '기본 줄 수',

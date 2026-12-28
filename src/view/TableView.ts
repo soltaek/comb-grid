@@ -27,6 +27,7 @@ import { RowScroll } from './RowScroll.js'
 import { isAltEnter, LineBreaker } from './LineBreaker.js'
 import { closeGoRow, openGoRow, type GoRange } from './GoRow.js'
 import { formatNumber } from '../i18n/index.js'
+import { isMergedColumn } from '../core/columnMerge.js'
 import { icon, type IconName } from '../icons.js'
 
 /** 편집 상태 (그리기에 필요한 만큼만). 읽기 전용 그리드면 null */
@@ -1989,7 +1990,8 @@ export class TableView<R = AnyRow> implements View<R> {
       if (!column.mergeSame || (state.edit && column.editable)) return
       const _byColumns = this.mergeByColumns(state, column)
       // 사용자가 합치기를 껐으면 칸마다 값 (이전 병합은 아래에서 지움)
-      const _keyOf = (row: R) => (state.merge ? this.mergeKeyOf(column, _byColumns, row) : null)
+      const _isOn = isMergedColumn(column, state.merge)
+      const _keyOf = (row: R) => (_isOn ? this.mergeKeyOf(column, _byColumns, row) : null)
       let _head: HTMLTableCellElement | null = null
       let _headKey: string | null = null
       trs.forEach((tr, i) => {

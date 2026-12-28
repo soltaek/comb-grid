@@ -342,6 +342,8 @@ export const zh: CombGridLocale = {
     formatComma: '分隔符',
     formatCommaHint: '千位分隔符',
     formatSummary: '合计行',
+    formatMerge: '合并相同值',
+    formatMergeOff: '"显示"中的合并已关闭',
     summaryNone: '无',
     summaryDefault: '默认',
     linesDefault: '默认行数',

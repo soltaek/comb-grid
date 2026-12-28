@@ -84,6 +84,12 @@ test('틀린 값은 버리고, columnFormat: false면 저장된 표시를 쓰지
   assert.equal(cell('name').classList.contains('cg-bold'), false)
   grid.openSettings('columns')
   document.querySelector('dialog [data-key="set:name"]').click()
+  assert.equal(document.querySelector('.cg-fmt-row .cg-fmt-tool'), null)
+  assert.ok(document.querySelector('[data-key="merge:name"]'), '같은 값 합치기는 columnMerge로 따로 끈다')
+  document.querySelector('dialog').remove()
+  const _none = makeGrid({ columnFormat: false, columnMerge: false })
+  _none.grid.openSettings('columns')
+  document.querySelector('dialog [data-key="set:name"]').click()
   assert.equal(document.querySelector('.cg-fmt-row'), null)
 })
 

@@ -28,7 +28,10 @@ export interface ChooserTarget<R = AnyRow> {
   /** 긴 글자를 자르는 중인지 (줄 수 "기본"이 뜻하는 것) */
   clip?(): boolean
   /** 컬럼마다 표시(굵게·글자색·합계 줄 등)를 바꿀 수 있을 때만. align = 표의 기본 글자 위치, hasSummary = 합계 줄을 고를 수 있는 컬럼인지 */
-  format?: { align?: Align; locale?: string; hasSummary(column: CombGridColumn<R>): boolean }
+  format?: { align?: Align; hasSummary(column: CombGridColumn<R>): boolean }
+  /** 같은 값 합치기를 바꿀 수 있을 때만. has = 고를 수 있는 컬럼인지, isOn = 표 전체의 합쳐 보기가 켜져 있는지 */
+  merge?: { has(column: CombGridColumn<R>): boolean; isOn(): boolean }
+  locale?: string
   /** 미리 보기: 바꿀 때마다 뒤의 표를 바로 바꿈. cancelPreview = 원래대로 */
   preview?(columns: ColumnSetting[] | null, extra: { freeze?: number; headerRows?: number }): void
   cancelPreview?(): void
@@ -319,8 +322,9 @@ export function buildColumnPanel<R = AnyRow>(target: ChooserTarget<R>): ColumnPa
     }
     _tools.push(buildElement('span', { className: 'cg-chooser-size' }, [_moveButton(-1), _moveButton(1)]))
     const _column = _definitions.get(item.key)
-    const _controls = target.format && _column ? buildFormatControls({
-      column: _column, format: item.format, texts: _texts, locale: target.format.locale, align: target.format.align, hasSummary: target.format.hasSummary(_column),
+    const _controls = _column ? buildFormatControls({
+      column: _column, format: item.format, texts: _texts, locale: target.locale, align: target.format?.align, hasLook: !!target.format, hasSummary: !!target.format?.hasSummary(_column),
+      ...(target.merge?.has(_column) ? { merge: { isOn: target.merge.isOn() } } : {}),
       change: (format) => _patchItem(item.key, { format }),
     }) : null
     return buildElement('div', { className: 'cg-chooser-set-panel' }, _controls ? [..._tools, _controls] : _tools)
