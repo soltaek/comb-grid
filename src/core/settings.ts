@@ -46,6 +46,33 @@ export function pickStore(option: 'local' | false | SettingsStore | undefined): 
   return option
 }
 
+/** 지금 떠 있는 표들이 쓰는 저장 이름 */
+const claims = new Map<string, Set<{ store: SettingsStore }>>()
+/** 겹친다고 이미 알린 이름 (이름마다 한 번만) */
+const toldIds = new Set<string>()
+
+/**
+ * 저장 이름을 쓴다고 알린다 (돌려주는 함수 = 그만 쓴다). 떠 있는 다른 표가 같은 저장소에 같은 이름을 쓰면 shared를 부른다:
+ * 나중에 저장한 표가 앞의 표 설정을 덮어쓴다. 화면을 바꾸며 새 표를 먼저 만들고 옛 표를 없애는 때가 있어 조금 뒤에 다시 본다
+ */
+export function claimSettingsId(store: SettingsStore, id: string, shared: () => void): () => void {
+  const _claim = { store }
+  const _list = claims.get(id) ?? new Set<{ store: SettingsStore }>()
+  claims.set(id, _list.add(_claim))
+  const _isShared = () => _list.has(_claim) && [..._list].some((each) => each !== _claim && each.store === store)
+  const _tell = () => {
+    if (toldIds.has(id) || !_isShared()) return
+    toldIds.add(id)
+    shared()
+  }
+  const _timer = _isShared() ? setTimeout(_tell, 1000) : undefined
+  return () => {
+    clearTimeout(_timer)
+    _list.delete(_claim)
+    if (!_list.size && claims.get(id) === _list) claims.delete(id)
+  }
+}
+
 /** 직접 만든 저장소가 돌려준 값도 같은 모양으로 다듬어 쓴다 */
 export async function loadSettings(store: SettingsStore, id: string): Promise<GridSettings | null> {
   try {

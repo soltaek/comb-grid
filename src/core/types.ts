@@ -1558,7 +1558,7 @@ export interface CombGridOptions<R = AnyRow> {
    * settingsId가 없으면 저장하지 않는다
    */
   settings?: 'local' | false | SettingsStore
-  /** 설정 저장 이름 (화면마다 다르게. 예: 'app.notice') */
+  /** 설정 저장 이름. 표마다 다르게 준다 (예: 'app.notice'). 한 화면의 표 둘이 같은 이름을 쓰면 나중에 저장한 표가 앞의 설정을 덮어쓴다 */
   settingsId?: string
   /** 정렬 상태도 설정에 기억할지 (기본 false) */
   rememberSort?: boolean

@@ -26,7 +26,7 @@ const grid = new CombGrid(document.querySelector('#list'), {
   ],
   rows: [],
   sortMode: 'server',
-  settingsId: 'my-app.board.list', // saved in localStorage by default
+  settingsId: 'my-app.board.list', // saved in localStorage by default; use a different name for every grid
 })
 grid.on('sortChange', ({ sort }) => load(sort))
 grid.setRows(rows)

@@ -2,7 +2,7 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
-## 0.4.2 (2026-12-28)
+## 0.4.2 (2026-12-29)
 
 ### Check when upgrading
 
@@ -33,6 +33,8 @@ CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior
 - With whole-page scrolling, selecting rows by dragging past the edge of the screen did not scroll.
 - The line count in the column settings said "Default (Show all)" for text columns that show at most 3 lines. It now shows the count in effect, without the word "Default". The text `linesAll` is shorter ("All").
 - *Freeze rows* did nothing when the first rows shared one long merged cell.
+- With several grids on a page, removing one grid closed the filter list, calendar or *Go to row* box that was open in another.
+- Two grids on a page with the same `settingsId` overwrite each other's saved settings. The console now warns about it.
 
 ## 0.4.1 (2026-12-28)
 

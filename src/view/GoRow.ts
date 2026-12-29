@@ -21,12 +21,8 @@ export function parseRowNumber(text: string, range: GoRange): number | null {
 
 let openBox: { close(): void } | null = null
 
-export function closeGoRow(): void {
-  openBox?.close()
-}
-
-/** anchor 아래에 입력칸을 띄운다 (align = anchor의 어느 끝에 맞출지). 닫으면 focusBack으로 포커스를 돌려준다 */
-export function openGoRow(anchor: Element, align: 'left' | 'right', range: GoRange, texts: CombGridTexts, go: (no: number) => void, focusBack: () => void): void {
+/** anchor 아래에 입력칸을 띄운다 (align = anchor의 어느 끝에 맞출지). 닫으면 focusBack으로 포커스를 돌려준다. 페이지에 하나만 열린다 */
+export function openGoRow(anchor: Element, align: 'left' | 'right', range: GoRange, texts: CombGridTexts, go: (no: number) => void, focusBack: () => void): { close(): void } {
   openBox?.close()
   const _box = document.createElement('form')
   _box.className = 'cg-go'
@@ -82,4 +78,5 @@ export function openGoRow(anchor: Element, align: 'left' | 'right', range: GoRan
   document.addEventListener('pointerdown', _onDown, true)
   openBox = _handle
   _input.focus({ preventScroll: true })
+  return _handle
 }

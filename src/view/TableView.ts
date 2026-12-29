@@ -8,8 +8,8 @@ import { ColumnPins } from './ColumnPins.js'
 import { openHeaderMenu, type HeaderMenuItem } from './HeaderMenu.js'
 import { RowPicker, type KeptRow, type RowPickState } from './RowPicker.js'
 import { renderPager, type PagerModel } from './Pager.js'
-import { closeCalendar, openCalendar, parseDay, type CalendarHandle, type CalendarTexts } from './Calendar.js'
-import { closeFilterPopup, openFilterPopup } from './FilterPopup.js'
+import { openCalendar, parseDay, type CalendarHandle, type CalendarTexts } from './Calendar.js'
+import { openFilterPopup } from './FilterPopup.js'
 import { isSearchable } from '../core/search.js'
 import { isFilterTextValid, normalizeDateText, type ColumnFilter, type FilterKind, type GridFilters } from '../core/filter.js'
 import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, requiredMark, setupInput } from './CardView.js'
@@ -27,7 +27,7 @@ import { LineHeights } from '../core/lineHeights.js'
 import { FastScroll } from './FastScroll.js'
 import { RowScroll } from './RowScroll.js'
 import { isAltEnter, LineBreaker } from './LineBreaker.js'
-import { closeGoRow, openGoRow, type GoRange } from './GoRow.js'
+import { openGoRow, type GoRange } from './GoRow.js'
 import { formatNumber } from '../i18n/index.js'
 import { isMergedColumn, mergeKeyer } from '../core/columnMerge.js'
 import { icon, type IconName } from '../icons.js'
@@ -689,6 +689,8 @@ export class TableView<R = AnyRow> implements View<R> {
   private editing: EditSession | null = null
   /** 날짜 칸에 열어 둔 달력 */
   private calendar: CalendarHandle | null = null
+  /** 이 표에서 마지막으로 연 것들. 표를 없앨 때 이것만 닫는다 (같은 페이지의 다른 표가 연 것은 둔다) */
+  private readonly popups: { goRow?: { close(): void }; filter?: { close(): void }; filterDays?: { close(): void } } = {}
   /** 붙여 둔 편집 모드의 화면 조각 */
   private editParts: { bar: HTMLElement; panel: HTMLElement } | null = null
   /** 고칠 수 있는 칸을 보이는 행 (편집 모드) */
@@ -4424,7 +4426,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _focused = document.activeElement as HTMLElement | null
     const _tool = fromTool ? this.viewBar.querySelector<HTMLElement>('.cg-tool-goRow') : null
     const _isToolShown = !!_tool?.getClientRects().length
-    openGoRow(_isToolShown ? _tool! : this.table.tHead?.querySelector('.cg-num.cg-th') ?? this.scroll, _isToolShown ? 'right' : 'left', _range, _state.goTexts, (no) => this.handlers.goToRow(no), () => _focused?.focus?.({ preventScroll: true }))
+    this.popups.goRow = openGoRow(_isToolShown ? _tool! : this.table.tHead?.querySelector('.cg-num.cg-th') ?? this.scroll, _isToolShown ? 'right' : 'left', _range, _state.goTexts, (no) => this.handlers.goToRow(no), () => _focused?.focus?.({ preventScroll: true }))
   }
 
   /** 보이는 높이의 1/3 자리에 오게 스크롤한다. 이미 다 보이면 그대로 둔다 */
@@ -4462,7 +4464,8 @@ export class TableView<R = AnyRow> implements View<R> {
   }
 
   destroy(): void {
-    closeGoRow()
+    for (const _popup of Object.values(this.popups)) _popup.close()
+    this.calendar?.close()
     this.corner.close()
     this.picker.destroy()
     this.columnMap?.close()
@@ -4472,8 +4475,6 @@ export class TableView<R = AnyRow> implements View<R> {
     if (this.floatFrame) cancelAnimationFrame(this.floatFrame)
     this.searchBox.destroy()
     this.searchMarks.clear()
-    closeFilterPopup()
-    closeCalendar()
     this.headMenu?.close()
     for (const timer of this.filterTimers.values()) window.clearTimeout(timer)
     this.filterTimers.clear()
@@ -4723,7 +4724,7 @@ export class TableView<R = AnyRow> implements View<R> {
           const _except = new Set(_filter?.except ?? [])
           // 고른 값·뺀 값은 다른 거르기로 행에서 빠졌어도 목록에 남긴다 (풀 수 있게)
           const _list = [...new Set([..._options, ...(_values ?? []), ..._except])]
-          openFilterPopup(_button, {
+          this.popups.filter = openFilterPopup(_button, {
             label: _name,
             values: _list,
             selected: _values ?? (_except.size ? _list.filter((v) => !_except.has(v)) : undefined),
@@ -4782,6 +4783,7 @@ export class TableView<R = AnyRow> implements View<R> {
         // 손가락이면 글자판이 올라와 달력을 가리므로 입력칸에 포커스를 두지 않는다
         if (!window.matchMedia?.('(pointer: coarse)').matches) _input.focus({ preventScroll: true })
         _calendar = openCalendar({ input: _input, anchor: _box, mode: 'range', texts: _texts, done: _apply, closed: () => { _calendar = null } })
+        this.popups.filterDays = _calendar
       }
       _pick.addEventListener('pointerdown', (event) => event.preventDefault())
       _pick.addEventListener('click', _open)

@@ -18,10 +18,7 @@ export interface FilterPopupOptions {
 
 let openPopup: { close(): void } | null = null
 
-export function closeFilterPopup(): void {
-  openPopup?.close()
-}
-
+/** 페이지에 하나만 열린다 */
 export function openFilterPopup(button: HTMLElement, options: FilterPopupOptions): { close(): void } {
   openPopup?.close()
   const _all = options.values

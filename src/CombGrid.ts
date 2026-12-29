@@ -3,7 +3,7 @@ import { applyMergePick, canPickMerge, isMergedColumn } from './core/columnMerge
 import { cellValue, groupOf, isTableColumn, normalizeSettings, resolveColumns, toColumnSettings } from './core/columns.js'
 import { boolLike, boolOf, checkValue, convertText, displayText, formatValue, isBlank, isDateColumn, isNumeric, optionLabel, parseTsv, planPaste, toTsv, valueText, type EditTexts } from './core/edit.js'
 import { Emitter } from './core/emitter.js'
-import { loadSettings, noSettingsStore, pickStore } from './core/settings.js'
+import { claimSettingsId, loadSettings, noSettingsStore, pickStore } from './core/settings.js'
 import { allState, isSelectColumn, rangeSelect, selectionModeOf, toggleAll, toggleKey } from './core/selection.js'
 import { isSortable, nextSort, sortRows, sortValueOf } from './core/sort.js'
 import { formatSummary, numberOf, summarize, sumOf, summaryNumberOf } from './core/summary.js'
@@ -2799,6 +2799,7 @@ export class CombGrid<R = AnyRow> {
     this.plugins.clear()
     this.unsubscribeAppearance?.()
     this.unsubscribeLocale?.()
+    this.releaseSettingsId?.()
     this.images.destroy()
     this.view.destroy()
     this.events.clear()
@@ -3393,9 +3394,20 @@ export class CombGrid<R = AnyRow> {
     return this.options.settings === false ? undefined : this.options.settingsId
   }
 
+  /** 저장 이름을 그만 쓴다고 알리는 함수 */
+  private releaseSettingsId: (() => void) | null = null
+
   private loadInitialSettings(): void {
     const _id = this.settingsId
+    this.releaseSettingsId?.()
+    this.releaseSettingsId = null
     if (!_id) return
+    if (this.store !== noSettingsStore) {
+      this.releaseSettingsId = claimSettingsId(this.store, _id, () => {
+        console.warn(`CombGrid: two grids on this page use the same settingsId "${_id}", so they overwrite each other's saved settings. Give each grid its own settingsId.`)
+        this.note('설정', `저장 이름 "${_id}"를 다른 표도 쓰고 있음: 서로의 설정을 덮어쓴다`)
+      })
+    }
     // 동기 저장소(local)는 바로 반영해 처음 그릴 때 깜빡이지 않게 한다
     let _raw: ReturnType<SettingsStore['load']>
     try {

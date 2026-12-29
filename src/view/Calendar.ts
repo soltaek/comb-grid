@@ -79,10 +79,7 @@ export function parseDays(text: string): { from: Day | null; to: Day | null } | 
 let serial = 0
 let opened: CalendarHandle | null = null
 
-export function closeCalendar(): void {
-  opened?.close()
-}
-
+/** 페이지에 하나만 열린다 */
 export function openCalendar(options: CalendarOptions): CalendarHandle {
   opened?.close()
   const { input: _input, mode: _mode, texts: _texts } = options
