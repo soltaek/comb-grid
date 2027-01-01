@@ -871,7 +871,8 @@ export class CombGrid<R = AnyRow> {
     this.events.emit('rowKeepChange', { keys: this.getKeptRows() })
   }
 
-  private isRowPickable(): boolean {
+  /** 행 번호를 눌러 행을 고를 수 있는지. 사용자가 보기 설정에서 행 번호를 끄면 false */
+  canPickRows(): boolean {
     return this.options.rowPick !== false && this.hasRowNumbers
   }
 
@@ -1914,6 +1915,7 @@ export class CombGrid<R = AnyRow> {
     this.events.emit('filterChange', { filters: _next })
     this.options.onFilterChange?.(_next)
     if (this.options.filters === undefined) this.render()
+    this.view.toTop()
   }
 
   /** 칸 하나 거르기 (null = 풀기) */
@@ -1928,8 +1930,53 @@ export class CombGrid<R = AnyRow> {
     this.setFilters({})
   }
 
+  private readonly rowFilters = new Set<(row: R) => boolean>()
+
+  /**
+   * 화면 밖의 조건으로 행을 거른다 (지도에서 고른 지역, 직접 만든 조건 창 등). keeps가 false인 행은 필터, 검색과 함께 걸러져
+   * 정렬, 페이지, 합계, 엑셀 저장에도 빠진다. 서버가 거르는 표에서도 받은 행을 거르고, 상단 고정 행은 늘 남는다.
+   * 걸 때와 풀 때는 필터를 바꿀 때처럼 첫 페이지의 첫 행부터 보인다 (서버가 나눈 페이지는 그대로 두고 첫 행만 보인다).
+   * 조건이 바뀌면 refresh()를 부른다: 보던 페이지와 자리를 지킨다. 돌려주는 함수를 부르면 풀린다
+   */
+  addRowFilter(keeps: (row: R) => boolean): () => void {
+    // 같은 함수를 두 번 걸어도 따로 풀리게
+    const _keeps = (row: R) => keeps(row)
+    const _page = this.currentPage
+    this.rowFilters.add(_keeps)
+    try {
+      this.renderFromStart()
+    } catch (error) {
+      // 조건이 던지면 걸지 않는다: 풀 함수를 돌려주지 못하므로 걸린 채로 두면 표를 다시 그릴 수 없다
+      this.rowFilters.delete(_keeps)
+      this.currentPage = _page
+      throw error
+    }
+    return () => {
+      if (this.rowFilters.delete(_keeps)) this.renderFromStart()
+    }
+  }
+
+  /** 거르는 조건이 생기거나 없어진 뒤: 첫 페이지로 가서 다시 그리고 첫 행이 보이게 올린다. 서버가 나눈 페이지는 받은 행만 거르므로 그대로 둔다 */
+  private renderFromStart(): void {
+    if (this.pagingOptions()?.mode === 'local') this.currentPage = 1
+    this.render()
+    this.view.toTop()
+  }
+
+  private applyRowFilters(rows: R[]): R[] {
+    if (!this.rowFilters.size) return rows
+    const _filters = [...this.rowFilters]
+    return rows.filter((row) => this.options.isPinned?.(row) || _filters.every((keeps) => keeps(row)))
+  }
+
+  /** 필터와 검색에 맞는 행 모두, 정렬하거나 페이지로 나누기 전. 서버가 거르는 표면 받은 행 */
+  getFilteredRows(): R[] {
+    return [...this.narrowRows(this.options.rows ?? [], this.getFilters())]
+  }
+
   /** 필터와 결과 내 검색으로 좁힌 행. 서버가 거르는 표면 받은 행 그대로 */
-  private narrowRows(rows: R[], filters: GridFilters): R[] {
+  private narrowRows(all: R[], filters: GridFilters): R[] {
+    const rows = this.applyRowFilters(all)
     if (this.filterModeOf() !== 'local') return rows
     const _rows = filterRows(rows, this.options.columns, filters, this.options.isPinned)
     const _text = this.getSearch()
@@ -2359,6 +2406,21 @@ export class CombGrid<R = AnyRow> {
     return [...(this.options.rows ?? [])]
   }
 
+  /** 행의 키 (rowKey 옵션으로 읽은 것). CellAddress의 rowKey와 같다 */
+  getRowKey(row: R): string {
+    return this.rowKeyOf(row)
+  }
+
+  /** 셀의 편집 칸이 열려 있는지 */
+  isCellEditing(): boolean {
+    return this.view.openEditor() !== null
+  }
+
+  /** 열린 편집 칸을 닫는다. commit이 false면 친 것을 버린다 (Esc와 같음) */
+  closeEditor(commit = true): void {
+    if (this.isCellEditing()) this.view.closeEditor(commit)
+  }
+
   /** 칸 하나를 글자로 고친다 (붙여넣기·편집창과 같은 형식 변환·검사) */
   setCellText(cell: CellAddress, text: string): void {
     this.editCell(cell, text)
@@ -2485,10 +2547,19 @@ export class CombGrid<R = AnyRow> {
     return this.showInvalid([...this.revalidateAll(), ...this.images.pendingErrors()])
   }
 
+  /** 틀린 칸으로 옮긴다. 필터나 검색에 가려지지 않은 것부터 가고, 모두 가려졌으면 그렇다고 알린다 */
+  private goToError(list: CellError[]): void {
+    if (!list.length) return
+    const _shown = new Set(this.filteredRows.map((row) => this.rowKeyOf(row)))
+    const _first = list.find((error) => _shown.has(error.rowKey))
+    if (_first) this.focusCell(_first)
+    else this.view.showToast(this.texts.errorsHidden.replace('{n}', formatNumber(new Set(list.map((error) => error.rowKey)).size)))
+  }
+
   /** 검사 결과를 그리고 첫 틀린 칸으로 옮긴다 */
   private showInvalid(list: CellError[]): CellError[] {
     this.render()
-    if (list.length) this.focusCell(list[0])
+    this.goToError(list)
     this.view.announce(list.length ? `${this.texts.liveErrors.replace('{n}', String(list.length))}: ${list[0].message}` : this.texts.liveValid)
     return list
   }
@@ -2514,7 +2585,7 @@ export class CombGrid<R = AnyRow> {
       _shown.push({ rowKey: _rowKey, colKey: _colKey, message: _item.message })
     }
     this.render()
-    if (_shown.length) this.focusCell(_shown[0])
+    this.goToError(_shown)
     return _shown.length
   }
 
@@ -3619,7 +3690,7 @@ export class CombGrid<R = AnyRow> {
     }
     this.arrangedRows = this.displayedRows
     const _numbering = this.rowNumbering()
-    this.isKeeping = this.isRowPickable() && this.options.rowKeep !== false && !_treeOn && !this.grouped
+    this.isKeeping = this.canPickRows() && this.options.rowKeep !== false && !_treeOn && !this.grouped
     const _kept = this.takeKeptRows(this.isKeeping, _numbering)
     const _selected = new Set(this.selectedKeys)
     // 사용자가 고른 행 높이로 남는 자리는 위아래로 나눈다. 개발자가 높이와 위 맞춤을 같이 정했으면 그대로 둔다
@@ -3638,7 +3709,7 @@ export class CombGrid<R = AnyRow> {
       rowNumbers: _numbering,
       goTexts: this.texts,
       rowColors: this.options.marks === false ? {} : this.settings?.marks?.color ?? {},
-      rowPick: !this.isRowPickable() ? null : {
+      rowPick: !this.canPickRows() ? null : {
         mark: this.appearance.rowMark ?? 'plain', canKeep: this.isKeeping, canMark: this.options.marks !== false, ..._kept,
         arranged: this.arrangedRows, texts: this.texts,
       },

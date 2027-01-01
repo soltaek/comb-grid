@@ -3,9 +3,10 @@ import { closeOnBackdrop } from './popup.js'
 /**
  * 단추 확인 대화창 (브라우저 confirm 대신): 그리드 편집창(cg-sheet)과 같은 모양, 휴대폰에서는 아래에서 올라온다.
  * Esc·[취소] = 아니오, [확인]·Enter = 예. 확인 단추에 포커스(브라우저 confirm과 같게).
+ * focus: 'cancel' = [취소]에 포커스. 되돌릴 수 없는 일이라 Enter 한 번으로 실행되면 안 될 때
  * windows = 열려 있는 동안 취소로 닫는 함수를 넣어 둘 곳
  */
-export function openConfirm(text: string, options: { ok: string; cancel: string; danger?: boolean }, windows?: Set<() => void>): Promise<boolean> {
+export function openConfirm(text: string, options: { ok: string; cancel: string; danger?: boolean; focus?: 'ok' | 'cancel' }, windows?: Set<() => void>): Promise<boolean> {
   return new Promise((resolve) => {
     const _dialog = document.createElement('dialog')
     _dialog.className = 'cg-sheet cg-confirm'
@@ -39,7 +40,7 @@ export function openConfirm(text: string, options: { ok: string; cancel: string;
     closeOnBackdrop(_dialog, _dismiss)
     document.body.appendChild(_dialog)
     _dialog.showModal()
-    _ok.focus()
+    ;(options.focus === 'cancel' ? _cancel : _ok).focus()
   })
 }
 

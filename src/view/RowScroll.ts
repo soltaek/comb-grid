@@ -35,7 +35,25 @@ export class RowScroll {
     if (this.isInner) { this.scroll.scrollTop = value; return }
     const _passed = this.passed()
     if (value <= 0 && _passed <= 0) return // 표의 처음이 이미 보인다
-    let _rest = value - _passed
+    this.moveBy(value - _passed)
+  }
+
+  /**
+   * 페이지 전체를 스크롤하는 표에서 표의 처음이 머리글부터 보이게 올린다. 첫 줄이 지나갔을 때만.
+   * headLine = 머리글이 놓일 화면 높이, lead = 머리글 위에 같이 보일 띠의 높이.
+   * 스크롤하는 상자 안이면 상자의 위쪽 끝 아래에 놓는다 (그 위는 상자에 잘려 보이지 않는다)
+   */
+  showStart(headLine: number, lead = 0): void {
+    if (this.isInner) return
+    const _boxTop = Math.max(-Infinity, ...this.scrollers().map((box) => box.getBoundingClientRect().top + box.clientTop))
+    const _tableTop = this.table.getBoundingClientRect().top
+    if (_tableTop + (this.table.tHead?.offsetHeight ?? 0) >= Math.max(this.bodyLine(), _boxTop)) return
+    this.moveBy(_tableTop - Math.max(headLine, _boxTop + lead))
+  }
+
+  /** 바깥 상자를 안쪽부터 움직여 표를 rest px만큼 위로 보낸다 (음수면 아래로) */
+  private moveBy(rest: number): void {
+    let _rest = rest
     for (const _box of [...this.scrollers(), document.scrollingElement ?? document.documentElement]) {
       if (Math.abs(_rest) < 0.5) return
       const _before = _box.scrollTop

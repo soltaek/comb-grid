@@ -2,6 +2,7 @@ import { cellValue, groupOf, isTableColumn } from '../core/columns.js'
 import { paintFormat } from '../core/columnFormat.js'
 import { alignOf, boolOf, formatValue, numberIn, optionLabel, displayText, isBlank } from '../core/edit.js'
 import { sortKeyOf } from '../core/sort.js'
+import { isAllSized, spareWidthPlace } from '../core/spareWidth.js'
 import { writeClipboard } from './clipboard.js'
 import { ColumnMap, type ColumnMapTarget } from './ColumnMap.js'
 import { ColumnPins } from './ColumnPins.js'
@@ -11,6 +12,7 @@ import { renderPager, type PagerModel } from './Pager.js'
 import { openCalendar, parseDay, type CalendarHandle, type CalendarTexts } from './Calendar.js'
 import { openFilterPopup } from './FilterPopup.js'
 import { isSearchable } from '../core/search.js'
+import { isSelectColumn } from '../core/selection.js'
 import { isFilterTextValid, normalizeDateText, type ColumnFilter, type FilterKind, type GridFilters } from '../core/filter.js'
 import { buildDetail, canEditText, getCardLayout, openDetailSheet, openRowSheet, renderCards, requiredMark, setupInput } from './CardView.js'
 import { fillImages, type ImageUploadView } from './images.js'
@@ -1469,6 +1471,7 @@ export class TableView<R = AnyRow> implements View<R> {
     const _visible = state.columns.filter((c) => c.visible && isTableColumn(c.column))
     const _table = this.table
     _table.className = ['cg-table', state.tableClassName].filter(Boolean).join(' ')
+    _table.classList.toggle('cg-exact-width', this.spareOf(_visible, state) === 'none')
     _table.dataset.sortMode = state.sortMode
     this.floating = state.floating
     this.applyColors(state)
@@ -1602,7 +1605,7 @@ export class TableView<R = AnyRow> implements View<R> {
   /** 머리글·컬럼이 그대로인지 알아보는 글자 (같으면 머리글을 두고 바뀐 행만 다시 그린다) */
   private signatureOfHead(state: ViewState<R>, visible: ResolvedColumn<R>[]): string {
     return [
-      visible.map((c) => `${c.column.key}:${c.width ?? ''}${c.group ? `:${c.group.join('/')}` : ''}`).join(','), JSON.stringify(state.sort), state.sortMode,
+      visible.map((c) => `${c.column.key}:${c.width ?? ''}${c.ownWidth === undefined ? '' : '!'}${c.group ? `:${c.group.join('/')}` : ''}`).join(','), JSON.stringify(state.sort), state.sortMode,
       state.selection.mode, state.selection.all, state.rows.some((r) => state.selection.isSelectable(r)), !!state.edit,
       state.tableClassName ?? '', state.emptyText, state.resizable, state.columnMove, state.columnSelect, state.freezeMenu, state.headMenu, this.hasCorner(state), this.hasMenuSettings(state), state.headPin, !!state.pinRight, JSON.stringify(state.aligns),
       state.filter?.shown ? JSON.stringify(state.filter.kinds) : '', state.groupLevels,
@@ -2279,10 +2282,12 @@ export class TableView<R = AnyRow> implements View<R> {
     this.searchMarks.paint([...this.keptRowEls(), ...this.table.tBodies, this.cards],state.search?.text ?? '')
   }
 
-  /** 맨 위로 (검색 결과는 처음부터 보인다) */
+  /** 첫 행이 보이게 (필터와 검색의 결과는 처음부터 보인다). 페이지를 스크롤하는 표는 첫 행이 지나갔을 때만 머리글부터 보이게 올린다 */
   toTop(): void {
     this.fastScroll.release()
-    if ((this.rowScroll.isInner || this.virtualWindow.isOn) && this.rowScroll.top) this.rowScroll.top = 0
+    if (this.rowScroll.isInner) {
+      if (this.rowScroll.top) this.rowScroll.top = 0
+    } else if (!this.isCardMode) this.rowScroll.showStart(this.stickyLine(), this.stickyLine() - this.stickyTop())
   }
 
   /** 행 범위만 다시 그린다 (스크롤·키보드로 안 그린 행에 갈 때) */
@@ -4511,6 +4516,16 @@ export class TableView<R = AnyRow> implements View<R> {
     return column.align ?? state.aligns.align ?? alignOf(column)
   }
 
+  /** 남는 자리를 받을 곳. 한 줄로 보기와 컬럼 너비를 고정한 표(table-layout: fixed)는 스스로 나눈다 */
+  private spareOf(visible: ResolvedColumn<R>[], state: ViewState<R> | undefined = this.lastRender?.state): ReturnType<typeof spareWidthPlace> {
+    const _place = spareWidthPlace(visible)
+    return _place === 'all' || state?.display.fit || this.isFixedLayout() ? 'all' : _place
+  }
+
+  private isFixedLayout(): boolean {
+    return getComputedStyle(this.table).tableLayout === 'fixed'
+  }
+
   /**
    * 머리글. 컬럼에 group이 있으면 묶음 단계 수 + 1줄: 이어진 같은 묶음은 그 단계 줄에 한 칸(colspan), 칸 제목은 자기 묶음 아래 줄부터
    * 맨 아래까지(rowspan). 묶음이 없는 칸은 모든 줄을 차지한다
@@ -4518,6 +4533,7 @@ export class TableView<R = AnyRow> implements View<R> {
   /** keptFilterRow = 떼지 않고 그대로 쓸 거르기 줄 (돌려주는 머리글에는 넣지 않는다) */
   private buildHead(state: ViewState<R>, visible: ResolvedColumn<R>[], keptFilterRow: HTMLTableRowElement | null = null): HTMLTableSectionElement {
     this.groupLevels = state.groupLevels
+    const _spare = this.spareOf(visible, state)
     const _thead = document.createElement('thead')
     const _paths = visible.map((v) => this.pathOf(v))
     const _depth = Math.max(0, ..._paths.map((p) => p.length))
@@ -4565,7 +4581,7 @@ export class TableView<R = AnyRow> implements View<R> {
       _th.className = ['cg-th', column.className, column.headerClassName].filter(Boolean).join(' ')
       if (_depth > 0 && index < visible.length - 1) _th.classList.add('cg-inner-end')
       _th.dataset.col = String(index)
-      if (width !== undefined) _th.style.width = toCssSize(width)!
+      if (width !== undefined && index !== _spare) _th.style.width = toCssSize(width)!
       // 숫자 너비는 줄지 않게: 칸이 모자라면 표가 옆으로 스크롤된다 (좁혀서 글자가 꺾이는 대신)
       if (typeof width === 'number') _th.style.minWidth = `${width}px`
       const _align = this.headAlign(state, column) ?? this.cellAlign(state, column)
@@ -5033,27 +5049,58 @@ export class TableView<R = AnyRow> implements View<R> {
     _grip.title = hint
     _grip.setAttribute('aria-hidden', 'true')
     const _min = column.minWidth ?? 40
-    /** 끈 칸 왼쪽의 폭 없는 칸들: 지금 폭으로 굳혀 저장할 값 (끄는 동안·맞춤 뒤에 끈 칸의 왼쪽 끝이 움직이지 않게) */
-    const _leftWidths = (index: number) => {
-      const _others: Record<string, number> = {}
+    /** 이 컬럼의 너비를 바꾼 뒤에 남는 자리를 받을 컬럼 (없으면 -1) */
+    const _spareAfter = (index: number) => {
+      const _place = this.spareOf(this.resolvedVisible.map((v, i) => (i === index ? { ...v, width: 1, ownWidth: 1 } : i < index ? { ...v, width: 1 } : v)))
+      return typeof _place === 'number' ? _place : -1
+    }
+    /**
+     * 너비를 바꿀 때 같이 정할 다른 칸들 (끄는 동안·맞춤 뒤에 끈 칸의 왼쪽 끝이 움직이지 않게).
+     * others = 지금 폭으로 굳혀 저장할 칸: 왼쪽의 폭 없는 칸, 그리고 모든 칸이 비율대로 늘어나 있었으면 남는 자리를 받을 칸만 빼고 모두.
+     * plain = 늘어나 있었지만 너비를 저장할 수 없는 왼쪽 칸(선택 칸, resizable: false)의 원래 폭. 줄어드는 만큼은 바로 왼쪽의 저장할 칸이,
+     * 그런 칸이 없으면 끈 칸이(extra) 넓어져서 마우스 아래의 끝이 제자리에 있다
+     */
+    const _otherWidths = (index: number) => {
+      const _others: Record<string, number> = {}, _plain = new Map<number, number>()
+      const _result = { others: _others, plain: _plain, extra: 0 }
       // 한 줄로 보기로 늘어난 폭은 원래 폭이 아니므로 저장하지 않는다
-      if (this.lastRender?.state.display.fit) return _others
+      if (this.lastRender?.state.display.fit) return _result
+      const _isStretched = isAllSized(this.resolvedVisible) && this.spareOf(this.resolvedVisible) === 'all' && !this.isFixedLayout()
+      const _spare = _spareAfter(index)
+      let _nearest: string | null = null
       this.columnHeads.forEach((head, i) => {
-        if (i >= index) return
         const _resolved = this.resolvedVisible[i]
-        if (_resolved && typeof _resolved.width !== 'number' && _resolved.column.resizable !== false) _others[_resolved.column.key] = Math.round(contentWidthOf(head))
+        if (!_resolved || i === index) return
+        const _width = Math.round(contentWidthOf(head)), _isNumber = typeof _resolved.width === 'number'
+        if (_resolved.column.resizable === false || isSelectColumn(_resolved.column)) {
+          const _own = _isNumber ? _resolved.width as number : parseFloat(getComputedStyle(head).minWidth)
+          if (!_isStretched || i > index || !(_width - _own > 1)) return
+          _plain.set(i, _own)
+          _result.extra += _width - _own
+          return
+        }
+        const _isWider = _isStretched && _isNumber && i !== _spare && Math.abs(_width - (_resolved.width as number)) > 1
+        if (!_isWider && !(i < index && !_isNumber)) return
+        _others[_resolved.column.key] = _width
+        if (i < index) _nearest = _resolved.column.key
       })
-      return _others
+      if (_nearest !== null) {
+        _others[_nearest] += _result.extra
+        _result.extra = 0
+      }
+      return _result
     }
     _grip.addEventListener('pointerdown', (event) => {
       event.preventDefault()
       event.stopPropagation()
       const _startX = event.clientX
       // style.width는 안쪽 너비(content-box)라 바깥 폭에서 여백·테두리를 뺀다 (안 빼면 끌기 시작할 때 여백만큼 튄다)
-      const _startW = contentWidthOf(th)
-      let _width = _startW
       const _index = this.columnHeads.indexOf(th)
-      const _others = _leftWidths(_index)
+      const { others: _others, plain: _plain, extra: _extra } = _otherWidths(_index)
+      let _startW = contentWidthOf(th) + _extra
+      let _width = _startW
+      const _leftOf = () => th.getBoundingClientRect().left - this.table.getBoundingClientRect().left
+      const _startLeft = _leftOf()
       // 끌기는 4px 넘게 움직여야 시작한다. 누르기만 해서는 표 배치를 건드리지 않는다
       // (누르자마자 표 폭을 바꾸면 칸이 밀려 손잡이가 마우스 아래에서 비켜 가고, 손떨림 2px이 너비 변경으로 저장돼 더블클릭이 안 됐다)
       let _dragging = false
@@ -5061,17 +5108,21 @@ export class TableView<R = AnyRow> implements View<R> {
       const _own = [th.style.width, th.style.minWidth]
       const _startDrag = () => {
         _dragging = true
-        // 한쪽으로만: 왼쪽 칸은 지금 폭으로 붙잡는다. 오른쪽에 폭 없는 칸이 있으면 그 칸이 늘고 줄고, 없으면 표 폭이 바뀐다(넘치면 가로 스크롤)
+        // 한쪽으로만: 왼쪽 칸은 지금 폭으로 붙잡는다. 오른쪽에 남는 자리를 받을 칸이 있으면 그 칸이 늘고 줄고, 없으면 표 폭이 바뀐다(넘치면 가로 스크롤)
+        const _spare = _spareAfter(_index)
+        const _widths = this.columnHeads.map((head, i) => _others[this.resolvedVisible[i]?.column.key] ?? _plain.get(i) ?? Math.round(contentWidthOf(head)))
         this.columnHeads.forEach((head, i) => {
-          if (i >= _index) return
-          const _w = Math.round(contentWidthOf(head))
+          if (i === _index || (i > _index && i !== _spare && _others[this.resolvedVisible[i]?.column.key] === undefined)) return
           _restore.push([head, head.style.width, head.style.minWidth])
-          head.style.width = `${_w}px`
-          head.style.minWidth = `${_w}px`
+          if (i === _spare) { head.style.width = ''; return }
+          head.style.width = `${_widths[i]}px`
+          head.style.minWidth = `${_widths[i]}px`
         })
-        const _flexRight = this.resolvedVisible.slice(_index + 1).some((v) => v.width === undefined)
-        if (!_flexRight) this.table.style.width = 'auto'
+        const _flexRight = _spare > _index || this.resolvedVisible.slice(_index + 1).some((v) => v.width === undefined)
+        this.table.style.width = _spare > _index ? '100%' : _flexRight ? '' : 'auto'
         this.table.classList.add('cg-resizing')
+        // 늘어나 있던 행 번호 칸은 제 폭으로 줄어든다. 그만큼 끈 칸이 넓어져서 마우스 아래의 끝이 제자리에 있다
+        _startW += Math.round(_startLeft - _leftOf()) - _extra
       }
       const _release = () => {
         this.table.style.width = ''
@@ -5125,7 +5176,7 @@ export class TableView<R = AnyRow> implements View<R> {
     _grip.addEventListener('dblclick', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      this.handlers.resizeEnd(column, this.computeFitWidth(th, column), _leftWidths(this.columnHeads.indexOf(th)))
+      this.handlers.resizeEnd(column, this.computeFitWidth(th, column), _otherWidths(this.columnHeads.indexOf(th)).others)
     })
     return _grip
   }
@@ -5517,8 +5568,9 @@ export class TableView<R = AnyRow> implements View<R> {
   }
 }
 
-/** 칸의 안쪽 너비 (바깥 폭 - 좌우 여백·테두리): th.style.width에 넣는 값과 같은 기준 */
+/** 칸의 안쪽 너비 (바깥 폭 - 좌우 여백·테두리): th.style.width에 넣는 값과 같은 기준. 바깥 폭으로 재는 칸(border-box)이면 바깥 폭 */
 function contentWidthOf(cell: HTMLElement): number {
   const _style = getComputedStyle(cell)
+  if (_style.boxSizing === 'border-box') return cell.getBoundingClientRect().width
   return cell.getBoundingClientRect().width - parseFloat(_style.paddingLeft) - parseFloat(_style.paddingRight) - parseFloat(_style.borderLeftWidth) - parseFloat(_style.borderRightWidth)
 }

@@ -447,6 +447,7 @@ export const ko: CombGridLocale = {
     filterDatePick: '달력에서 기간 고르기',
     livePaste: '{rows}줄을 붙였습니다',
     liveErrors: '확인할 칸 {n}개',
+    errorsHidden: '확인할 행 {n}개가 필터나 검색에 가려져 있습니다. 필터나 검색을 풀어 주세요',
     liveValid: '틀린 칸이 없습니다',
     pasteTitle: '붙여넣기 확인',
     pasteSummary: '{rows}줄을 붙입니다',

@@ -447,6 +447,7 @@ export const en: CombGridLocale = {
     filterDatePick: 'Pick dates in the calendar',
     livePaste: 'Pasted {rows} lines',
     liveErrors: '{n} cells to check',
+    errorsHidden: 'Rows to check hidden by the filter or search: {n}. Clear the filter or search to see them',
     liveValid: 'No invalid cells',
     pasteTitle: 'Confirm paste',
     pasteSummary: 'Pasting {rows} lines',

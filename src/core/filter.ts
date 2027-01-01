@@ -85,7 +85,7 @@ function numberOf<R>(column: CombGridColumn<R>, row: R): number | null {
   return Number(_text)
 }
 
-/** 날짜 글 다듬기: 20250101 · 2025.01.01 · 2025/1/1 → 2025-01-01 (달까지만이면 2025-01) */
+/** 날짜 글 다듬기: 20250101 · 2025.01.01 · 2025/1/1 → 2025-01-01 (달까지만이면 2025-01). 시각 앞의 T는 빈칸으로 */
 export function normalizeDateText(text: string): string {
   const _text = text.trim()
   const _compact = /^(\d{4})(\d{2})(\d{2})?$/.exec(_text)
@@ -93,7 +93,7 @@ export function normalizeDateText(text: string): string {
   const _parts = /^(\d{4})[-./](\d{1,2})(?:[-./](\d{1,2}))?/.exec(_text)
   if (_parts) {
     const _month = _parts[2].padStart(2, '0')
-    const _rest = _text.slice(_parts[0].length)
+    const _rest = _text.slice(_parts[0].length).replace(/^T(?=\d)/i, ' ')
     return _parts[3] ? `${_parts[1]}-${_month}-${_parts[3].padStart(2, '0')}${_rest}` : `${_parts[1]}-${_month}`
   }
   return _text

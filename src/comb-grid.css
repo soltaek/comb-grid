@@ -20,6 +20,7 @@
  * 칸·머리글은 클래스 선택자라 호스트의 th·td 요소 규칙보다 앞선다. 호스트가 바꾸려면 클래스로(예: .my-grid .cg-td).
  */
 .cg-table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+.cg-table.cg-exact-width { width: auto; } /* 사용자가 끝 컬럼까지 너비를 정한 표: 남는 자리를 비워 둔다 */
 .cg-th, .cg-td, .cg-summary-cell { text-align: left; padding: var(--cg-cell-padding, 7px 10px); border: 0; border-bottom: 1px solid var(--cg-line, #edf0f4); border-right: 1px solid var(--cg-line-v, #e3e7ec); vertical-align: middle; line-height: 1.45; }
 /* 묶음 머리글은 여러 줄이라 줄의 마지막 칸이 표의 마지막 컬럼이 아닐 수 있다(cg-inner-end): 그 칸은 선을 남긴다 */
 .cg-th:last-child:where(:not(.cg-inner-end)), .cg-td:last-child, .cg-summary-cell:last-child { border-right: 0; }

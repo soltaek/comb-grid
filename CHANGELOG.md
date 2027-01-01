@@ -2,6 +2,29 @@
 
 CombGrid is in 0.x: a minor version (0.2 → 0.3) may change options or behavior, and this file says what to check. Dates are Korea time.
 
+## 0.4.3 (2027-01-01)
+
+### Check when upgrading
+
+- When all columns have a width and the user has resized one, only the last column takes the space left in the table (before, all columns grew in proportion). If the user has also sized the last column, the space stays empty.
+- After the filters change, the table starts at the first row again.
+
+### Added
+
+- `addRowFilter(keeps)`: filter rows by a condition outside the table, together with the header filters and the search. It returns a function that removes the filter. Adding or removing it shows the result from the first row of the first page, like a header filter; `refresh()` keeps the page and the scroll position.
+- `getFilteredRows()`, `getRowKey(row)`, `canPickRows()`, `isCellEditing()`, `closeEditor(commit?)`.
+- `placePopup(popup, anchor, align)` is exported: place your own popup next to a button, inside the screen.
+- `CHANGELOG.md` is in the npm package.
+
+### Fixed
+
+- Resizing a column when all columns have a width: the column stays where you drop it. Before, it jumped to another width.
+- Resizing keeps the exact width when your CSS gives header cells `box-sizing: border-box`. Before, the column lost its padding on every drag.
+- Date filters treat `2026-12-15T10:00` like `2026-12-15 10:00`. Before, a filter with a time also matched earlier times of the same day.
+- After filtering a long table you could land at the end of the result.
+- Edit mode: when the invalid cells are in rows hidden by a filter or the search, saving now says so. If some invalid rows are visible, it goes to the first of those.
+- Edit mode: when asked whether to discard changes, *Keep editing* has the focus, so Enter does not discard them.
+
 ## 0.4.2 (2026-12-29)
 
 ### Check when upgrading

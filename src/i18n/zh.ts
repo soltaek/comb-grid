@@ -447,6 +447,7 @@ export const zh: CombGridLocale = {
     filterDatePick: '在日历中选择期间',
     livePaste: '已粘贴 {rows} 行',
     liveErrors: '有 {n} 个单元格需要检查',
+    errorsHidden: '有 {n} 行需要检查，但被筛选或搜索隐藏。请清除筛选或搜索',
     liveValid: '没有错误的单元格',
     pasteTitle: '确认粘贴',
     pasteSummary: '将粘贴 {rows} 行',

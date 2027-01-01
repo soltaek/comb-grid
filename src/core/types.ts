@@ -1263,6 +1263,8 @@ export interface CombGridTexts {
   /** 화면 읽기 알림: 붙여넣기({rows}), 틀린 칸({n}), 검사 통과 */
   livePaste: string
   liveErrors: string
+  /** 틀린 칸이 있는 행이 모두 필터나 검색에 가려졌을 때 ({n} = 행 수) */
+  errorsHidden: string
   liveValid: string
   /** 붙여넣기 미리보기 */
   pasteTitle: string

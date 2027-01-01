@@ -126,12 +126,13 @@ for (const name of ['latest', 'debug']) {
   for (const target of Object.values(_manifest.exports).flatMap((e) => (typeof e === 'string' ? [e] : Object.values(e)))) assert.ok(existsSync(join(_installed, target)), target)
   assert.equal(_paths.some((path) => /\.map$|^src\//.test(path)), _isDebug, '소스맵·원본은 debug 판에만')
   assert.ok(!_paths.some((path) => /^(docs|test|scripts|examples)\/|\.tgz$|tsconfig/.test(path)), '올리지 않을 파일')
+  assert.ok(_paths.includes('CHANGELOG.md'), '바뀐 내역')
   assert.match(readFileSync(join(_installed, 'dist/core/types.d.ts'), 'utf8'), /\/\*\*/, '타입 설명')
   if (_isDebug) {
     const _map = JSON.parse(readFileSync(join(_installed, 'dist/CombGrid.js.map'), 'utf8'))
     assert.ok(existsSync(join(_installed, 'dist', _map.sourceRoot ?? '', _map.sources[0])), '소스맵이 가리키는 원본')
   } else {
-    assert.ok(_info.size < 512 * 1024, `기본 판이 너무 큼: ${_info.size}`)
+    assert.ok(_info.size < 560 * 1024, `기본 판이 너무 큼: ${_info.size}`)
     // 줄여도 단추 규칙의 우선순위가 그대로인지
     assert.match(readFileSync(join(_installed, 'dist/comb-grid.css'), 'utf8'), /:not\(\.cg-x\.cg-x\.cg-x\)/)
     // react·vue가 섞여 들어가지 않았는지

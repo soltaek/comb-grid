@@ -29,7 +29,7 @@ const files = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }
 function writeManifest(dir, version, extraFiles = []) {
   const { devDependencies: _dev, scripts: _scripts, ..._rest } = SOURCE
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ ..._rest, version, files: [...SOURCE.files, ...extraFiles] }, null, 2) + '\n')
-  for (const name of ['README.md', 'LICENSE']) cpSync(join(ROOT, name), join(dir, name))
+  for (const name of ['README.md', 'CHANGELOG.md', 'LICENSE']) cpSync(join(ROOT, name), join(dir, name))
 }
 
 /** 원본을 그 폴더에 복사하고 거기서 tsc를 돌린다 (소스맵의 원본 경로가 폴더 안을 가리키게) */

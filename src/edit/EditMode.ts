@@ -402,7 +402,7 @@ export class EditMode<R = AnyRow> implements GridEditMode<R> {
   private async askCancel(): Promise<void> {
     this.finishTyping()
     const _texts = this.texts
-    if (this.hasChanges() && !await openConfirm(this.askText(_texts.cancelAsk), { ok: _texts.discard, cancel: _texts.keep, danger: true }, this.inner.openWindows)) {
+    if (this.hasChanges() && !await openConfirm(this.askText(_texts.cancelAsk), { ok: _texts.discard, cancel: _texts.keep, danger: true, focus: 'cancel' }, this.inner.openWindows)) {
       if (!this.inner.isDestroyed) this.buttons.cancel.focus()
       return
     }
